@@ -632,3 +632,9 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .block-head { align-items: center; }
 .block-head .time-btn { flex-shrink: 0; min-height: 44px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
 .block-main { font-size: 22px; }
+/* ブロックのカード:ボタンは上段の右(区分と本数の行にそろえる)、詳しい内容は横いっぱい */
+.block-card { padding: 10px 12px 12px; gap: 4px; }
+.block-head { display: flex; align-items: center; gap: 8px; }
+.block-head .info { gap: 2px; }
+.block-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; align-self: center; }
+.block-detail { display: block; width: 100%; background: none; border: none; padding: 0; text-align: left; font: inherit; font-size: 13px; color: var(--muted); }

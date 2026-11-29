@@ -256,13 +256,15 @@ export async function renderPool({ params }) {
     const inf = cutoffInfo(mine);
     const secs = b.intensity === 'AO' ? blockSeconds(b, mine) : null;
     return h('article', { class: `block-card${b.intensity === 'AO' ? ' ao' : ''}`, 'data-key': b.key },
+      // 上段:区分と本数×距離(左)・タイムを記録と︙(右)。下段:強度などの詳しい内容を横いっぱいに
       h('div', { class: 'block-head' },
         h('button', { type: 'button', class: 'info', onclick: () => editBlock(b), 'aria-label': `${categoryLabel(b.category)} ${blockMain(b)} を編集` },
           h('span', { class: 'tag-mini' }, categoryLabel(b.category)),
-          h('span', { class: 'block-main num' }, blockMain(b)),
-          h('span', { class: 'block-detail' }, blockDetail(b))),
-        h('a', { class: 'btn btn-ghost time-btn', href: `#/pool/${session.id}/time?block=${encodeURIComponent(b.key)}` }, 'タイムを記録'),
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'ブロックのメニュー', onclick: () => blockMenu(b, i) }, icon('more'))),
+          h('span', { class: 'block-main num' }, blockMain(b))),
+        h('div', { class: 'block-actions' },
+          h('a', { class: 'btn btn-ghost time-btn', href: `#/pool/${session.id}/time?block=${encodeURIComponent(b.key)}` }, 'タイムを記録'),
+          h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'ブロックのメニュー', onclick: () => blockMenu(b, i) }, icon('more')))),
+      h('button', { type: 'button', class: 'block-detail', onclick: () => editBlock(b), tabindex: '-1', 'aria-hidden': 'true' }, blockDetail(b)),
       b.memo ? h('p', { class: 'detail-memo' }, b.memo) : null,
       mine.length ? h('p', { class: 'block-times' },
         h('span', { class: 'num' }, mine.map((t) => (t.valid === false ? `(${formatSeconds(t.seconds)})` : formatSeconds(t.seconds))).join(' · ')),
