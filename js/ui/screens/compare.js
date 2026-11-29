@@ -4,7 +4,7 @@ import { openOverlay } from '../components/overlay.js';
 import { overlayChart, lineSwatch } from '../components/overlayChart.js';
 import {
   getSettings, saveSettings, listSeries, getSeriesProgress, getSeriesSummary, saveSeries, getExerciseMap,
-  listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate,
+  listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
 import { toShape, toRate, changeOf, isSparse, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, normalizeConditions } from '../../domain/swim.js';
@@ -19,6 +19,12 @@ const MODES = [
 ];
 const RANGES = [[90, '3か月'], [180, '6か月'], [365, '1年'], [0, 'すべて']];
 const keyOf = (it) => `${it.type}:${it.id ?? ''}`;
+/** スイム練習の量:[id, 名前, 説明, 単位] */
+const SWIM_WEEK = [
+  ['distance', '総距離(週ごと)', 'スイム練習の総距離の週の合計', 'm'],
+  ['ao', 'AO の距離(週ごと)', 'AO(全力)で泳いだ距離の週の合計', 'm(AO)'],
+  ['aosec', 'AO の秒数(週ごと)', 'AO(全力)で泳いだ秒数の週の合計', '秒(AO)'],
+];
 
 /* ---------- 候補と、その値の読み込み ---------- */
 
@@ -45,6 +51,10 @@ async function candidates() {
   }
   for (const ex of [...exMap.values()].filter((e) => e.recordType === 'trials')) {
     if ((await listTrials(ex.id)).length) out.push({ type: 'trial', id: ex.id, name: ex.name, sub: '試技の最高', group: '試技' });
+  }
+  // スイム練習の量(週ごとの合計)
+  for (const [id, name, sub] of SWIM_WEEK) {
+    if ((await getSwimWeekly(id)).length) out.push({ type: 'swimweek', id, name, sub, group: 'スイム練習の量(週ごと)' });
   }
   if ((await listBodyweights()).length) out.push({ type: 'bodyweight', id: null, name: '体重', sub: '', group: '体重' });
   for (const g of await listGoals()) out.push({ type: 'goal', id: g.id, name: `目標:${g.title}`, sub: '目標値の履歴(実数の表示で出します)', group: '目標' });
@@ -88,6 +98,11 @@ async function load(item, rep, color, exMap, seriesMap, goals) {
     if (!ex) return null;
     const pts = (await listTrials(ex.id)).map((t) => ({ date: t.date, value: trialStats(t.attempts).best })).filter((p) => p.value != null).reverse();
     return { name: ex.name, sub: '試技の最高', unit: ex.unit || 'cm', better: 'higher', color, dash: 'dot', points: pts };
+  }
+  if (item.type === 'swimweek') {
+    const def = SWIM_WEEK.find(([id]) => id === item.id);
+    if (!def) return null;
+    return { name: def[1], sub: def[2], unit: def[3], better: 'higher', color, dash: 'dash', points: await getSwimWeekly(item.id) };
   }
   if (item.type === 'bodyweight') {
     return { name: '体重', sub: '', unit: 'kg', better: 'higher', color, dash: 'dot', points: (await listBodyweights()).map((b) => ({ date: b.date, value: b.kg })) };
@@ -201,7 +216,7 @@ export async function compareSection(rerender) {
         },
         h('span', { class: 'legend-check', 'aria-hidden': 'true' }, visible ? icon('check', 14, 3) : null),
         lineSwatch({ color: d.color, dash: d.dash, step: d.step, pointsOnly: !d.step && isSparse(pts) }),
-        h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}回分`].filter(Boolean).join(' · '))),
+        h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${d.item.type === 'swimweek' ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
         h('span', { class: 'num delta' }, d.step ? '' : changeText(change, d))))]).filter(Boolean)),
     h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => chooseItems(ov, save) }, `系統を選ぶ(最大${MAX_LINES})`),
     h('p', { class: 'caution' }, '同時に伸びていても因果とは限りません。期分けや技術練習の記録と合わせて判断してください。'));

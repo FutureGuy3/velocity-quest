@@ -6,6 +6,7 @@ import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
 import {
   normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, cutoffInfo, DEFAULT_CONDITIONS, matchesSwimGoal,
 } from '../domain/swim.js';
+import { practiceTotals, practiceDistance, weeklySums } from '../domain/swimPractice.js';
 
 export { IS_PREVIEW };
 
@@ -178,8 +179,9 @@ export function deleteGear(id) { return remove('gear', id); }
 
 /* ===================== ルーティン ===================== */
 
+/** ジムのルーティン(スイムのルーティンは kind: 'swim' で同じ表に入れ、ここには出さない) */
 export async function listRoutines() {
-  return (await db.routines.toArray()).filter(alive)
+  return (await db.routines.toArray()).filter((r) => alive(r) && r.kind !== 'swim')
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt.localeCompare(b.createdAt));
 }
 export function getRoutine(id) { return getAlive('routines', id); }
@@ -846,13 +848,74 @@ export function deleteGoal(id) { return remove('goals', id); }
 /* ===================== プール(段階2) ===================== */
 
 /** スイム記録を始める(date を渡すと過去の日付で記録できる) */
-export async function startPoolSession({ date = null } = {}) {
+export async function startPoolSession({ date = null, routineId = null, fromSessionId = null } = {}) {
   const last = await getLastConditions();
+  // メニュー:ルーティンから/前回の練習から/空
+  let blocks = [];
+  let pool = last.pool || 'short';
+  if (routineId) blocks = copyBlocks((await db.routines.get(routineId))?.blocks || []);
+  else if (fromSessionId) {
+    const src = await db.poolSessions.get(fromSessionId);
+    blocks = copyBlocks(src?.blocks || []);
+    if (src?.pool) pool = src.pool;
+  }
   return put('poolSessions', {
     date: date || localDate(), startedAt: nowIso(), endedAt: null, status: 'active', memo: '',
-    pool: last.pool || 'short', blocks: [], durationMin: null, distanceManual: null, face: null,
+    pool, blocks, durationMin: null, distanceManual: null, face: null, routineId: routineId || null,
     backfill: !!date && date !== localDate(),
   });
+}
+
+/* ---------- スイムのルーティン(ブロックの並び。routines 表に kind: 'swim' で入れる) ---------- */
+
+export async function listSwimRoutines() {
+  return (await db.routines.toArray()).filter((r) => alive(r) && r.kind === 'swim')
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt.localeCompare(b.createdAt));
+}
+/** ブロックを写す(key は新しくする。ルーティン ↔ 練習で使い回すため) */
+function copyBlocks(blocks = []) {
+  return blocks.map((b) => ({ ...b, key: newId(), interval: { ...(b.interval || { type: 'none', sec: null }) } }));
+}
+export async function saveSwimRoutine(r) {
+  const order = r.order ?? (await listSwimRoutines()).length + 1;
+  return put('routines', { items: [], blocks: [], ...r, kind: 'swim', order });
+}
+/** 練習のメニューから、スイムのルーティンを作る */
+export async function createSwimRoutineFromPractice(sessionId, name) {
+  const s = await db.poolSessions.get(sessionId);
+  return saveSwimRoutine({ name, blocks: copyBlocks(s?.blocks || []) });
+}
+/** 練習のメニューで、元のルーティンを上書きする */
+export async function applyPracticeToRoutine(session) {
+  const r = session.routineId ? await db.routines.get(session.routineId) : null;
+  if (!r || !alive(r)) return null;
+  return put('routines', { ...r, blocks: copyBlocks(session.blocks || []) });
+}
+/** スイムのルーティンを最後に使った日 */
+export async function getSwimRoutineLastDates() {
+  const out = new Map();
+  for (const s of await listPoolSessions()) if (s.routineId && !out.has(s.routineId)) out.set(s.routineId, s.date);
+  return out;
+}
+/**
+ * スイム練習の週ごとの合計(重ねるグラフ用)。kind = 'distance'(総距離)/ 'ao'(AO の距離)/ 'aosec'(AO の秒数)
+ * ブロックのない今までの記録(総距離を手で入れていないもの)は数えない
+ */
+export async function getSwimWeekly(kind) {
+  const rows = [];
+  for (const s of await listPoolSessions()) {
+    if (!(s.blocks || []).length && s.distanceManual == null) continue;
+    const times = await listSwimTimes(s.id);
+    const t = practiceTotals(s.blocks || [], (k) => times.filter((x) => x.blockKey === k));
+    const value = kind === 'distance' ? practiceDistance(s, t) : kind === 'ao' ? t.aoDistance : t.aoSeconds;
+    rows.push({ date: s.date, value });
+  }
+  return weeklySums(rows);
+}
+
+/** 前回のメニュー(ブロックのある、終えた練習のうち最も新しいもの) */
+export async function getLastPracticeWithBlocks() {
+  return (await listPoolSessions()).find((s) => (s.blocks || []).length) || null;
 }
 
 /** ブロックの key(練習の中で一意) */

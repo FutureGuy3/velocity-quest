@@ -117,3 +117,25 @@ export function blockConditions(b, pool, timing) {
     pool, distance: num(b.distance) ?? 25, stroke: b.stroke, start: b.start, gear: b.gear, gearOther: b.gearOther, timing,
   });
 }
+
+/* ---------- 週ごとの集計(重ねるグラフ用) ---------- */
+
+/** その日を含む週の月曜日('YYYY-MM-DD') */
+export function weekStart(date) {
+  const [y, mo, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  const back = (t.getUTCDay() + 6) % 7; // 月曜=0
+  t.setUTCDate(t.getUTCDate() - back);
+  return t.toISOString().slice(0, 10);
+}
+
+/** [{date, value}] を週(月曜日の日付)ごとに足す → 古い順 */
+export function weeklySums(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    if (r.value == null) continue;
+    const k = weekStart(r.date);
+    map.set(k, (map.get(k) || 0) + r.value);
+  }
+  return [...map].sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => ({ date, value: round(value, 1) }));
+}

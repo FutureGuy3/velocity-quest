@@ -1,5 +1,5 @@
 // スイム:スイムタブ、スイム練習(ブロック=練習メニュー・総距離・感触・メモ)、タイムを測る画面(試作 design/TimeEntry.dc.html)
-import { h, icon, mount, toast, formatDateJa, faceIcon, FACE_COLORS } from '../dom.js';
+import { h, icon, mount, toast, formatDateJa, formatDateShort, faceIcon, FACE_COLORS } from '../dom.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { openValuePad, openRestPicker, cellButton } from '../components/pads.js';
 import { seriesSection } from './compare.js';
@@ -7,6 +7,8 @@ import {
   startPoolSession, getActivePoolSession, getPoolSession, savePoolSession, finishPoolSession, deletePoolSession,
   addSwimTime, listSwimTimes, saveSwimTime, deleteSwimTime, getLastConditions, listSeries, seriesIdOf,
   setPoolSessionDate, localDate, changeSwimTimeConditions, newBlockKey, deletePracticeBlock,
+  listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates,
+  getLastPracticeWithBlocks, getRoutine, deleteRoutine,
 } from '../../db/repo.js';
 import { formatSeconds } from '../../domain/calc.js';
 import { FACES } from '../../domain/recordTypes.js';
@@ -19,12 +21,46 @@ import {
 } from '../../domain/swimPractice.js';
 import { navigate, back } from '../../router.js';
 
-/** スイム練習を始める(date を渡すと過去の日付で記録)。今日の分で記録中があればそれを開く */
-export async function startPool({ date = null } = {}) {
+/** スイム練習を始める(date を渡すと過去の日付で記録)。今日の分で記録中があればそれを開く
+ *  routineId:スイムのルーティンのメニューで/fromSessionId:その練習のメニューで/どちらもなし:空 */
+export async function startPool({ date = null, routineId = null, fromSessionId = null } = {}) {
+  const active = await getActivePoolSession();
+  if (active && !date) {
+    if (routineId || fromSessionId) toast('記録中のスイム練習があります。そちらを開きます');
+    navigate(`/pool/${active.id}`); return;
+  }
+  const s = await startPoolSession({ date, routineId, fromSessionId });
+  navigate(`/pool/${s.id}`);
+}
+
+/** 始め方を選ぶ:空の練習/前回のメニュー/スイムのルーティン */
+async function chooseStart({ date = null } = {}) {
   const active = await getActivePoolSession();
   if (active && !date) { navigate(`/pool/${active.id}`); return; }
-  const s = await startPoolSession({ date });
-  navigate(`/pool/${s.id}`);
+  const last = await getLastPracticeWithBlocks();
+  const routines = await listSwimRoutines();
+  actionSheet({
+    title: date ? `${formatDateJa(date)} のスイム練習:メニューを選んでください` : 'スイム練習を始めます。メニューを選んでください',
+    actions: [
+      { label: '空の練習から(ブロックを1つずつ入れる)', onSelect: () => startPool({ date }) },
+      last ? { label: `前回のメニューから(${formatDateShort(last.date)} · ${last.blocks.length}ブロック)`, onSelect: () => startPool({ date, fromSessionId: last.id }) } : null,
+      ...routines.map((r) => ({ label: `ルーティン:${r.name}(${(r.blocks || []).length}ブロック)`, onSelect: () => startPool({ date, routineId: r.id }) })),
+    ].filter(Boolean),
+  });
+}
+
+/** ルーティンの集計の文字(例「12ブロック · 3,200m · AO 210m」) */
+function routineSummary(blocks = []) {
+  const t = practiceTotals(blocks, () => []);
+  return [`${blocks.length}ブロック`, m(t.distance), t.aoDistance ? `AO ${m(t.aoDistance)}` : null].filter(Boolean).join(' · ');
+}
+
+/** 新しいスイムのルーティンを作って編集を開く */
+export async function newSwimRoutine() {
+  const name = prompt('ルーティンの名前', 'スプリント練習');
+  if (!name || !name.trim()) return;
+  const r = await saveSwimRoutine({ name: name.trim(), blocks: [] });
+  navigate(`/swim-routine/${r.id}`);
 }
 
 const m = (v) => `${Math.round(v).toLocaleString('ja-JP')}m`;
@@ -33,6 +69,8 @@ const m = (v) => `${Math.round(v).toLocaleString('ja-JP')}m`;
 
 export async function renderSwimTab() {
   const active = await getActivePoolSession();
+  const routines = await listSwimRoutines();
+  const lastDates = await getSwimRoutineLastDates();
   const series = await seriesSection(renderSwimTab);
   const startPast = () => openOverlay({
     title: '日付を選んで記録',
@@ -40,7 +78,7 @@ export async function renderSwimTab() {
       const dIn = h('input', { id: 'swim-date', class: 'input', type: 'date', max: localDate(), value: localDate() });
       return h('div', { class: 'form' },
         h('div', { class: 'field' }, h('label', { for: 'swim-date' }, '泳いだ日'), dIn),
-        h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: () => { const d = dIn.value || localDate(); api.close(); startPool({ date: d }); } }, 'この日のスイム練習を記録する'));
+        h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: () => { const d = dIn.value || localDate(); api.close(); chooseStart({ date: d }); } }, 'この日のスイム練習を記録する'));
     },
   });
   mount(h('div', {},
@@ -52,13 +90,20 @@ export async function renderSwimTab() {
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', onclick: () => navigate(`/pool/${active.id}`) }, '再開'))) : null,
     h('div', { class: 'section-head', style: { paddingTop: '8px' } }, h('h2', {}, 'スイム練習')),
     h('div', { class: 'stack' },
-      h('button', { class: 'btn btn-primary btn-block pool-start', onclick: () => startPool() }, active ? 'スイム練習を再開' : 'スイム練習を始める'),
+      h('button', { class: 'btn btn-primary btn-block pool-start', onclick: () => chooseStart() }, active ? 'スイム練習を再開' : 'スイム練習を始める'),
       h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)'),
       h('p', { class: 'hint', style: { padding: '0 4px' } }, '練習メニューをブロック(例:メイン 6 × 15m AO)で入れ、ブロックの中でタイムを測れます。終えた練習は「履歴」タブに並びます。')),
     h('div', { class: 'section-head' }, h('h2', {}, '練習タイムの系統')),
     series,
-    h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン')),
-    h('p', { class: 'empty', style: { paddingTop: 0 } }, 'スイムのルーティンと「前回のメニューから始める」は、次の更新で作ります。'),
+    h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン'),
+      h('button', { class: 'link-btn', type: 'button', onclick: newSwimRoutine }, '+ 作る')),
+    h('div', { class: 'stack' },
+      routines.length ? routines.map((r) => h('div', { class: 'routine-row' },
+        h('a', { class: 'info', href: `#/swim-routine/${r.id}`, 'aria-label': `${r.name}を編集` },
+          h('span', { class: 'name' }, r.name),
+          h('span', { class: 'meta' }, `${routineSummary(r.blocks)} · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
+        h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play'))))
+        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '練習メニューをルーティンにしておくと、▶ で同じメニューから始められます。「+ 作る」か、練習の画面の「このメニューをルーティンとして保存」で作れます。')),
   ), { showNav: true, navKey: 'swim' });
 }
 
@@ -99,9 +144,25 @@ export async function renderPool({ params }) {
     const empty = !session.blocks.length && !times.length;
     if (empty && !confirm('ブロックもタイムもまだありません。終了しますか?(この練習は残りません)')) return;
     if (empty) { await deletePoolSession(session.id); navigate('/swim', { replace: true }); return; }
+    // ルーティンから始めてメニューを変えたら、ルーティンにも反映するか聞く
+    if (session.routineId) {
+      const r = await getRoutine(session.routineId);
+      const shape = (bs) => JSON.stringify((bs || []).map(({ key, ...rest }) => rest));
+      if (r && shape(r.blocks) !== shape(session.blocks) && confirm(`メニューを変えました。ルーティン「${r.name}」にも反映しますか?`)) {
+        await applyPracticeToRoutine(session);
+        toast(`ルーティン「${r.name}」に反映しました`);
+      }
+    }
     await finishPoolSession(session.id);
     toast('お疲れさまでした');
     navigate('/history', { replace: true });
+  }
+  async function saveAsRoutine() {
+    if (!session.blocks.length) { toast('ブロックがまだありません'); return; }
+    const name = prompt('ルーティンの名前', `${formatDateShort(session.date)} のメニュー`);
+    if (!name || !name.trim()) return;
+    const r = await createSwimRoutineFromPractice(session.id, name.trim());
+    toast(`ルーティン「${r.name}」を作りました`);
   }
   async function onDelete() {
     if (!confirm('このスイム練習を削除しますか?ブロックとタイムも消えます。')) return;
@@ -246,6 +307,7 @@ export async function renderPool({ params }) {
         h('div', { class: 'field' },
           h('label', { for: 'pool-memo' }, 'この練習のメモ'),
           h('textarea', { id: 'pool-memo', class: 'input textarea', rows: 3, onchange: async (e) => { await save({ memo: e.target.value }); } }, session.memo || '')),
+        session.blocks.length ? h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: saveAsRoutine }, 'このメニューをルーティンとして保存') : null,
         h('button', { class: 'btn btn-danger btn-block', onclick: onDelete }, live ? 'この練習を破棄' : 'この練習を削除')),
     ), { showNav: false, keepScroll: keepScroll && !first, redraw: !first });
     first = false;
@@ -271,6 +333,82 @@ export async function renderPool({ params }) {
         h('span', { class: 'hint' }, ` ${mine.length}本 · 最高 ${formatSeconds(inf.best)}${secs?.seconds != null ? ` · AO ${secs.estimated ? '≈' : ''}${Math.round(secs.seconds)}秒` : ''}`)) : null);
   }
 
+  draw();
+}
+
+/* ======================= #/swim-routine/:id(スイムのルーティンの編集) ======================= */
+
+export async function renderSwimRoutineEdit({ params }) {
+  let r = await getRoutine(params.id);
+  if (!r || r.kind !== 'swim') { toast('ルーティンが見つかりません'); navigate('/swim', { replace: true }); return; }
+  r = { blocks: [], ...r };
+  const save = async (patch) => { r = await saveSwimRoutine({ ...r, ...patch }); };
+
+  function blockMenu(b, i) {
+    const list = r.blocks;
+    const move = async (d) => { const next = list.slice(); [next[i], next[i + d]] = [next[i + d], next[i]]; await save({ blocks: next }); draw(true); };
+    actionSheet({
+      title: `${categoryLabel(b.category)} ${blockMain(b)}`,
+      actions: [
+        { label: '編集', onSelect: () => edit(b) },
+        i > 0 ? { label: '上へ移動', onSelect: () => move(-1) } : null,
+        i < list.length - 1 ? { label: '下へ移動', onSelect: () => move(1) } : null,
+        { label: '複製(すぐ下に同じブロック)', onSelect: async () => { const next = list.slice(); next.splice(i + 1, 0, { ...b, key: newBlockKey() }); await save({ blocks: next }); draw(true); } },
+        { label: 'このブロックを削除', danger: true, onSelect: async () => { await save({ blocks: list.filter((x) => x.key !== b.key) }); draw(true); } },
+      ].filter(Boolean),
+    });
+  }
+  function edit(b) {
+    openBlockEditor({
+      block: b, isNew: false,
+      onSave: async (nb) => { await save({ blocks: r.blocks.map((x) => (x.key === b.key ? nb : x)) }); draw(true); },
+      onDelete: async () => { if (!confirm('このブロックを削除しますか?')) return false; await save({ blocks: r.blocks.filter((x) => x.key !== b.key) }); draw(true); return true; },
+    });
+  }
+  function add() {
+    openBlockEditor({
+      block: newBlock(newBlockKey(), r.blocks[r.blocks.length - 1] || null), isNew: true,
+      onSave: async (b) => { await save({ blocks: [...r.blocks, b] }); draw(true); },
+    });
+  }
+
+  let first = true;
+  function draw(keepScroll = false) {
+    const t = practiceTotals(r.blocks, () => []);
+    mount(h('div', {},
+      h('header', { class: 'topbar' },
+        h('button', { class: 'icon-btn', 'aria-label': '戻る', onclick: () => back('/swim') }, icon('back')),
+        h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-sub' }, 'スイムのルーティン'), h('span', { class: 'topbar-h' }, r.name)),
+        h('button', { class: 'btn btn-primary', onclick: () => startPool({ routineId: r.id }) }, '始める')),
+      h('div', { class: 'form-actions', style: { paddingTop: '4px' } },
+        h('div', { class: 'field' }, h('label', { for: 'sr-name' }, '名前'),
+          h('input', { id: 'sr-name', class: 'input', value: r.name, onchange: async (e) => { const v = e.target.value.trim(); if (!v) { toast('名前を入れてください'); return; } await save({ name: v }); draw(true); } }))),
+      h('section', { class: 'card practice-sum', 'aria-label': 'メニューの集計' },
+        h('div', { class: 'calc-box' },
+          h('div', { class: 'cb grow' }, h('span', { class: 'k' }, '総距離'), h('span', { class: 'num big' }, m(t.distance))),
+          h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の距離'), h('span', { class: 'num big' }, m(t.aoDistance))),
+          h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の秒数'), h('span', { class: 'num big' }, `${t.aoUnknown && !t.aoSeconds ? '—' : `${Math.round(t.aoSeconds)}秒`}`)))),
+      h('div', { class: 'section-head' }, h('h2', {}, 'メニュー'), h('span', { class: 'label' }, `${r.blocks.length}ブロック`)),
+      h('div', { class: 'stack' },
+        r.blocks.length ? r.blocks.map((b, i) => h('article', { class: `block-card${b.intensity === 'AO' ? ' ao' : ''}` },
+          h('div', { class: 'block-head' },
+            h('button', { type: 'button', class: 'info', onclick: () => edit(b), 'aria-label': `${categoryLabel(b.category)} ${blockMain(b)} を編集` },
+              h('span', { class: 'tag-mini' }, categoryLabel(b.category)),
+              h('span', { class: 'block-main num' }, blockMain(b))),
+            h('div', { class: 'block-actions' },
+              h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'ブロックのメニュー', onclick: () => blockMenu(b, i) }, icon('more')))),
+          h('button', { type: 'button', class: 'block-detail', onclick: () => edit(b), tabindex: '-1', 'aria-hidden': 'true' }, blockDetail(b)),
+          b.memo ? h('p', { class: 'detail-memo' }, b.memo) : null))
+          : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '「+ ブロックを追加」から、メニューを1行ずつ入れてください。'),
+        h('button', { class: 'btn btn-dashed btn-block', type: 'button', onclick: add }, '+ ブロックを追加')),
+      h('div', { class: 'form-actions' },
+        h('button', {
+          class: 'btn btn-danger btn-block', type: 'button',
+          onclick: async () => { if (!confirm(`ルーティン「${r.name}」を削除しますか?(これまでの練習の記録は残ります)`)) return; await deleteRoutine(r.id); toast('削除しました'); navigate('/swim', { replace: true }); },
+        }, 'このルーティンを削除')),
+    ), { showNav: false, keepScroll: keepScroll && !first, redraw: !first });
+    first = false;
+  }
   draw();
 }
 

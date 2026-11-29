@@ -4,11 +4,12 @@ import {
   localDate, IS_PREVIEW,
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLatestBodyweight, saveBodyweight,
-  listRoutines, getRoutineLastDates,
+  listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates,
   getActiveWorkout, startWorkout, deleteWorkout, getActivePoolSession,
 } from '../../db/repo.js';
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
+import { startPool } from './pool.js';
 import { actionSheet } from '../components/overlay.js';
 import { PRESETS } from '../../domain/presets.js';
 import { createRoutineFromPreset } from '../../db/repo.js';
@@ -35,6 +36,7 @@ export async function renderHome() {
     getBodyweightOn(today), getLatestBodyweight(), getActivePoolSession(),
   ]);
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
+  const [swimRoutines, swimLast] = await Promise.all([listSwimRoutines(), getSwimRoutineLastDates()]);
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
@@ -54,9 +56,17 @@ export async function renderHome() {
       h('h2', {}, 'ルーティン'),
       h('a', { href: '#/workout' }, 'ジムで編集')),
     h('div', { class: 'stack' },
-      routines.length
-        ? routines.map((r) => routineRow(r, lastDates.get(r.id), active))
-        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。ジムタブで作れます。')),
+      routines.length || swimRoutines.length
+        ? [
+          ...routines.map((r) => routineRow(r, lastDates.get(r.id), active)),
+          // スイムのルーティン(編集はスイムタブ)
+          ...swimRoutines.map((r) => h('div', { class: 'routine-row' },
+            h('div', { class: 'info' },
+              h('span', { class: 'name' }, h('span', { class: 'tag-mini', style: { marginRight: '6px' } }, 'スイム'), r.name),
+              h('span', { class: 'meta' }, `${(r.blocks || []).length}ブロック · ${swimLast.get(r.id) ? `前回 ${formatDateShort(swimLast.get(r.id))}` : '未実施'}`)),
+            h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play')))),
+        ]
+        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。ジムタブ・スイムタブで作れます。')),
 
     h('p', { class: 'version-note' }, `版 ${self.VQ_VERSION}`),
   ), { showNav: true, navKey: 'home' });

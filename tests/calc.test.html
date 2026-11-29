@@ -170,6 +170,8 @@ eq('練習:AO の秒数 60+80', pt.aoSeconds, 140);
 eq('練習:強度ごと(ビルド)', pt.byIntensity.build, 400);
 eq('練習:手で直した総距離が優先', sp.practiceDistance({ distanceManual: 3200 }, pt), 3200);
 eq('練習:タイムの条件はブロックから', sw.seriesKey(sp.blockConditions(dash15, 'short', 'hand')), sw.seriesKey({ pool: 'short', distance: 15, stroke: 'free', start: 'dive', timing: 'hand', gear: 'none' }));
+eq('週:月曜日から(日曜は前の週)', [sp.weekStart('2026-11-30'), sp.weekStart('2026-11-29'), sp.weekStart('2026-12-06')].join(','), '2026-11-30,2026-11-23,2026-11-30');
+eq('週:合計', JSON.stringify(sp.weeklySums([{ date: '2026-11-24', value: 3000 }, { date: '2026-11-26', value: 2500 }, { date: '2026-12-01', value: 4000 }])), JSON.stringify([{ date: '2026-11-23', value: 5500 }, { date: '2026-11-30', value: 4000 }]));
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');
 eq('水泳の目標:大会公式は数える', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), true);
