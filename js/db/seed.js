@@ -37,6 +37,8 @@ export async function seedIfNeeded() {
       if (done < 6 && cur.builtin && cur.id === 'care-baar-protocol' && cur.equipment === 'ダンベル') upd = { ...(upd || cur), equipment: 'その他' };
       // 版7:スパニッシュ・スクワットを秒数で行う種目(時間)に(利用者が変えていなければ)
       if (done < 7 && cur.builtin && cur.id === 'leg-spanish-squat' && cur.recordType === 'reps') upd = { ...(upd || cur), recordType: 'time' };
+      // 版8:ケーブルの刻み 1.25kg を 2.5kg に(ボタンを 2.5・5・10 にそろえる。利用者が変えた刻みは残す)
+      if (done < 8 && cur.builtin && cur.equipment === 'ケーブル' && cur.increment === 1.25) upd = { ...(upd || cur), increment: 2.5 };
       if (upd) await s.putExercise(upd);
       continue;
     }

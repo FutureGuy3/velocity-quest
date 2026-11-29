@@ -49,7 +49,7 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
         h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: st[key], onchange: (e) => { st[key] = e.target.checked; } }), h('span', {})));
 
       function form() {
-        const usesWeight = ['weight_reps', 'bw_plus', 'bw_minus'].includes(st.recordType);
+        const usesWeight = ['weight_reps', 'bw_plus', 'bw_minus', 'weight_time'].includes(st.recordType);
         return h('form', { class: 'form', novalidate: true, onsubmit: (e) => { e.preventDefault(); save(api); } },
           field('名前', h('input', { id: 'ex-name', class: 'input', value: st.name, autocomplete: 'off', placeholder: '例:スミス・ランジ', oninput: (e) => { st.name = e.target.value; } })),
           h('div', { class: 'row2' },
@@ -98,7 +98,7 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
       equipment: st.equipment,
       recordType: st.recordType,
       unilateral: st.unilateral,
-      increment: ['weight_reps', 'bw_plus', 'bw_minus'].includes(st.recordType) ? (inc && inc > 0 ? inc : 2.5) : null,
+      increment: ['weight_reps', 'bw_plus', 'bw_minus', 'weight_time'].includes(st.recordType) ? (inc && inc > 0 ? inc : 2.5) : null,
       restSec: Number(st.restSec),
       gearId: st.recordType === 'weight_reps' ? (st.gearId || null) : null,
       unit: st.recordType === 'trials' ? st.unit : null,
