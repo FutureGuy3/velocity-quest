@@ -1,6 +1,6 @@
 // 目標の表示用の文字を作る(ホームと指標の画面で共通)
 import { goalProgress, formatSeconds, fmt } from '../domain/calc.js';
-import { formatDateShort } from './dom.js';
+import { formatDateShort, formatDateAuto } from './dom.js';
 
 export const GOAL_UNITS = ['秒', 'm', 'cm', 'm/s', 'kg', '回'];
 const UNIT_DIGITS = { '秒': 2, 'm': 2, 'cm': 1, 'm/s': 2, 'kg': 1, '回': 0 };
@@ -26,7 +26,7 @@ export function goalTexts(goal, best, today) {
     suffix: unit,
     bestLabel: best?.source === 'latest' ? '現在' : 'ベスト',
     best: best ? fmtGoalValue(best.value, unit) : '記録なし',
-    bestDate: best?.date ? formatDateShort(best.date) : '',
+    bestDate: best?.date ? formatDateAuto(best.date, today) : '',
     remain,
     days,
     achieved: p.achieved,

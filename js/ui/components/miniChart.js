@@ -22,7 +22,7 @@ const toDay = (d) => Date.UTC(...d.split('-').map((n, i) => (i === 1 ? Number(n)
  * points: 値の点 [{ date, value }](線で結ぶ)
  * steps:  目標値の段差 [{ from, to, value, result }](to が null ならいまの日付まで)
  */
-export function miniChart({ points = [], steps = [], better = 'higher', unit = '', format = (v) => fmt(v, 2), today, label }) {
+export function miniChart({ points = [], steps = [], better = 'higher', unit = '', format = (v) => fmt(v, 2), today, label, tickStep = null }) {
   const W = 340, H = 180, L = 40, R = 10, T = 12, B = 22;
   const dates = [...points.map((p) => p.date), ...steps.flatMap((s) => [s.from, s.to || today])].filter(Boolean);
   const values = [...points.map((p) => p.value), ...steps.map((s) => s.value)].filter((v) => v != null);
@@ -37,7 +37,9 @@ export function miniChart({ points = [], steps = [], better = 'higher', unit = '
   if (x1 === x0) { x0 -= 1; x1 += 1; }
   // 縦軸:きりの良い目盛り(例:タイムなら 1秒刻み)。軸の範囲も目盛りにそろえる
   const vMin = Math.min(...values), vMax = Math.max(...values);
-  const step = niceStep((vMax - vMin) || Math.abs(vMax) * 0.05 || 1);
+  // tickStep(例:タイムは1秒)があれば、線が多くなりすぎない範囲(30本まで)でその刻みで線を引く
+  const auto = niceStep((vMax - vMin) || Math.abs(vMax) * 0.05 || 1);
+  const step = tickStep && (vMax - vMin) / tickStep <= 30 ? tickStep : auto;
   let y0 = Math.floor(vMin / step) * step, y1 = Math.ceil(vMax / step) * step;
   if (y1 - y0 < step) { y0 -= step; y1 += step; }
   const X = (d) => L + ((toDay(d) - x0) / (x1 - x0)) * (W - L - R);
@@ -53,10 +55,12 @@ export function miniChart({ points = [], steps = [], better = 'higher', unit = '
     return Number.isInteger(Math.round(v * 1000) / 1000) ? String(t).replace(/\.0+(?=\D*$)/, '') : t;
   };
   const n = Math.round((y1 - y0) / step);
+  // 線はすべての目盛りに。数字は重ならないよう、間が詰まるときは間引く(12px 以上あける)
+  const every = Math.max(1, Math.ceil(12 / ((H - T - B) / n)));
   for (let i = 0; i <= n; i++) {
     const v = Math.round((y0 + i * step) * 1000) / 1000;
-    html += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="2 4"/>`;
-    html += `<text x="${L - 4}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10" fill="var(--muted)" font-family="Barlow Condensed, sans-serif">${tickText(v)}</text>`;
+    html += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--text-2)" stroke-opacity="0.22" stroke-width="1"/>`;
+    if (i % every === 0) html += `<text x="${L - 4}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10" fill="var(--muted)" font-family="Barlow Condensed, sans-serif">${tickText(v)}</text>`;
   }
   // 年の切り替わり(1月1日)に縦線と年。近すぎる年の文字は省く
   const firstDate = dates.reduce((a, b) => (a < b ? a : b));

@@ -1,5 +1,5 @@
 // 目標の作成・編集
-import { h, icon, mount, toast, formatDateShort } from '../dom.js';
+import { h, icon, mount, toast, formatDateYmd } from '../dom.js';
 
 /** 2026-10-15 → 2026/10/15(過去の記録は年もわかるように) */
 const formatDateJaShort = (d) => d.replace(/-/g, '/');
@@ -216,9 +216,9 @@ export async function renderGoalEdit({ params }) {
     };
     const notCounted = sameEvent.filter((t) => !matchesSwimGoal(t.conditions, sw)).sort((a, b) => b.date.localeCompare(a.date));
     const rec = counted[0] || null;
-    const used = rec ? `${formatSeconds(rec.seconds)}秒(${formatDateShort(rec.date)})` : '—(まだありません)';
+    const used = rec ? `${formatSeconds(rec.seconds)}秒(${formatDateYmd(rec.date)})` : '—(まだありません)';
     const line = (t, extra) => h('div', { class: 'swim-check-row' },
-      h('span', {}, formatDateShort(t.date)), h('span', { class: 'num' }, `${formatSeconds(t.seconds)}秒`), h('span', { class: 'k' }, extra));
+      h('span', {}, formatDateYmd(t.date)), h('span', { class: 'num' }, `${formatSeconds(t.seconds)}秒`), h('span', { class: 'k' }, extra));
     return h('div', { class: 'card swim-check' },
       h('p', { class: 'label' }, 'ホームに出るベスト'),
       h('p', { class: 'num', style: { fontSize: '18px', fontWeight: 700 } }, used),
@@ -334,7 +334,7 @@ export async function renderGoalEdit({ params }) {
                 if (eIn.value < sIn.value) { toast('終えた日は、立てた日と同じか後にしてください'); return; }
               }
               const cur = targets[targets.length - 1];
-              if (isAdd && cur && sIn.value > cur.setOn) { toast(`いまの目標(${formatDateShort(cur.setOn)}に立てた)より前の日付で入れてください`); return; }
+              if (isAdd && cur && sIn.value > cur.setOn) { toast(`いまの目標(${formatDateYmd(cur.setOn)}に立てた)より前の日付で入れてください`); return; }
               const entry = { value, setOn: sIn.value, endedOn: isCurrent ? null : eIn.value, result: isCurrent ? null : seg.get(), deadline: dIn.value || null };
               const next = targets.slice();
               if (isAdd) next.push(entry); else next[i] = entry;
@@ -396,7 +396,7 @@ export async function renderGoalEdit({ params }) {
           !isAdd ? h('button', {
             class: 'btn btn-danger btn-block', type: 'button',
             onclick: async () => {
-              if (!confirm(`${formatDateShort(x.date)} の ${f(x.value)}${unit} を消しますか?`)) return;
+              if (!confirm(`${formatDateYmd(x.date)} の ${f(x.value)}${unit} を消しますか?`)) return;
               await saveGoalBestLog(existing.id, bestLog.filter((_, k) => k !== i));
               toast('消しました'); api.close(); reload();
             },
@@ -421,15 +421,17 @@ export async function renderGoalEdit({ params }) {
         miniChart({
           points: hist.bests.map((b) => ({ date: b.date, value: b.value })), steps, today,
           better: lower ? 'lower' : 'higher', format: f, label: '目標値とベストの推移',
+          // タイムの目標は1秒ごとに線を引く
+          tickStep: existing.unit === '秒' ? 1 : null,
         }),
         h('p', { class: 'hint' }, '破線が目標値(○は達成)、オレンジの点と線がベスト。行を押すと直せます。'),
         h('div', { class: 'trial-past' },
           targets.map((t, i) => ({ t, i })).reverse().map(({ t, i }) => h('button', {
             class: 'target-row', type: 'button', onclick: () => editTarget(i), 'aria-label': `${f(t.value)}${unit} の目標を直す`,
           },
-          h('span', {}, `${formatDateShort(t.setOn)}〜${t.endedOn ? formatDateShort(t.endedOn) : 'いま'}`),
+          h('span', {}, `${formatDateYmd(t.setOn)}〜${t.endedOn ? formatDateYmd(t.endedOn) : 'いま'}`),
           h('span', { class: 'num' }, `${f(t.value)}${unit}`),
-          h('span', { class: `tag-mini${t.result === 'achieved' ? ' accent' : ''}` }, t.result ? RESULT[t.result] : (t.deadline ? `期限 ${formatDateShort(t.deadline)}` : 'いまの目標'))))),
+          h('span', { class: `tag-mini${t.result === 'achieved' ? ' accent' : ''}` }, t.result ? RESULT[t.result] : (t.deadline ? `期限 ${formatDateYmd(t.deadline)}` : 'いまの目標'))))),
         h('div', { class: 'card-actions' },
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => editTarget(null) }, '+ 過去の目標'),
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: openNext }, '次の目標を立てる'))),
@@ -438,7 +440,7 @@ export async function renderGoalEdit({ params }) {
           h('span', { class: 'label' }, existing.metric?.type === 'manual' ? '' : '記録からのベストとは別')),
         bestLog.length ? h('div', { class: 'trial-past' },
           bestLog.map((x, i) => ({ x, i })).reverse().map(({ x, i }) => h('button', {
-            class: 'target-row', type: 'button', onclick: () => editBest(i), 'aria-label': `${formatDateShort(x.date)} のベストを直す`,
+            class: 'target-row', type: 'button', onclick: () => editBest(i), 'aria-label': `${formatDateYmd(x.date)} のベストを直す`,
           },
           h('span', {}, formatDateJaShort(x.date)),
           h('span', { class: 'num' }, `${f(x.value)}${unit}`),

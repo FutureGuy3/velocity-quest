@@ -109,6 +109,17 @@ export function formatDateJa(date) {
   return `${m}月${d}日(${w})`;
 }
 /** 2026-11-08 → 11/8 */
+/** 年つきの日付 '2023/12/4' */
+export function formatDateYmd(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  return `${y}/${m}/${d}`;
+}
+/** 今年なら '12/4'、ほかの年なら '2023/12/4' */
+export function formatDateAuto(date, today = null) {
+  const now = today || new Date().toISOString().slice(0, 10);
+  return date.slice(0, 4) === now.slice(0, 4) ? formatDateShort(date) : formatDateYmd(date);
+}
+
 export function formatDateShort(date) {
   const [, m, d] = date.split('-').map(Number);
   return `${m}/${d}`;
