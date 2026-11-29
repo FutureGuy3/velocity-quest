@@ -5,6 +5,7 @@ import {
   exportSelected, localDate,
 } from '../../db/repo.js';
 import { trialStats, fmt, workoutTotals, fmtTrial } from '../../domain/calc.js';
+import { practiceTotals, practiceDistance } from '../../domain/swimPractice.js';
 import { FACES } from '../../domain/recordTypes.js';
 import { formatSet } from '../setFormat.js';
 import { navigate, back } from '../../router.js';
@@ -34,6 +35,14 @@ export async function renderHistory() {
       return [`${fmt(t.volume, 0)}kg`, `${t.exercises}種目`, `${t.sets}セット`, `${t.reps}回`, mins != null ? `${mins}分` : null].filter(Boolean).join(' · ');
     }
     const times = await listSwimTimes(r.item.id);
+    const s = r.item;
+    // ブロックのある練習:総距離・AO・タイムの本数/ブロックのない練習(今までの記録):タイムの本数と系統の数
+    if ((s.blocks || []).length || s.distanceManual != null) {
+      const t = practiceTotals(s.blocks || [], (k) => times.filter((x) => x.blockKey === k));
+      const dist = practiceDistance(s, t);
+      return [`総距離 ${dist.toLocaleString('ja-JP')}m`, t.aoDistance || t.aoSeconds ? `AO ${t.aoDistance}m/${t.aoEstimated ? '≈' : ''}${Math.round(t.aoSeconds)}秒` : null,
+        times.length ? `タイム ${times.length}本` : null].filter(Boolean).join(' · ');
+    }
     const series = new Set(times.map((t) => t.seriesId));
     return `${times.length}本 · ${series.size}系統`;
   }));
@@ -70,7 +79,7 @@ export async function renderHistory() {
     const body = [
       h('div', { class: 'hist-date' }, h('span', { class: 'd' }, String(d)), h('span', { class: 'w' }, `${m}月 ${wd}`)),
       h('div', { class: 'info' },
-        h('span', { class: 'name' }, h('span', { class: `kind ${r.kind}` }, gym ? 'ジム' : 'スイム'), gym ? (r.item.title || 'ジム') : 'スイム記録'),
+        h('span', { class: 'name' }, h('span', { class: `kind ${r.kind}` }, gym ? 'ジム' : 'スイム'), gym ? (r.item.title || 'ジム') : 'スイム練習'),
         h('span', { class: 'meta' }, meta)),
     ];
     if (pick.on) {

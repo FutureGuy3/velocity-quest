@@ -196,10 +196,10 @@ function activeCard(w) {
 }
 
 function activePoolCard(s) {
-  return h('section', { class: 'active-card', 'aria-label': '記録中のスイム記録' },
+  return h('section', { class: 'active-card', 'aria-label': '記録中のスイム練習' },
     h('div', {},
       h('p', { class: 'label', style: { color: 'var(--accent)', fontWeight: 700 } }, '記録中'),
-      h('p', { style: { fontSize: '15px', fontWeight: 700 } }, 'スイム記録'),
+      h('p', { style: { fontSize: '15px', fontWeight: 700 } }, 'スイム練習'),
       h('p', { class: 'label' }, formatDateShort(s.date))),
     h('div', { class: 'row' },
       h('button', { class: 'btn btn-primary', onclick: () => navigate(`/pool/${s.id}`) }, '再開')));

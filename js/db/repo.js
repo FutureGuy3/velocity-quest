@@ -847,7 +847,21 @@ export function deleteGoal(id) { return remove('goals', id); }
 
 /** スイム記録を始める(date を渡すと過去の日付で記録できる) */
 export async function startPoolSession({ date = null } = {}) {
-  return put('poolSessions', { date: date || localDate(), startedAt: nowIso(), endedAt: null, status: 'active', memo: '' });
+  const last = await getLastConditions();
+  return put('poolSessions', {
+    date: date || localDate(), startedAt: nowIso(), endedAt: null, status: 'active', memo: '',
+    pool: last.pool || 'short', blocks: [], durationMin: null, distanceManual: null, face: null,
+    backfill: !!date && date !== localDate(),
+  });
+}
+
+/** ブロックの key(練習の中で一意) */
+export function newBlockKey() { return newId(); }
+
+/** ブロックを消す(そのブロックで測ったタイムも消す) */
+export async function deletePracticeBlock(session, blockKey) {
+  for (const t of (await db.swimTimes.where('sessionId').equals(session.id).toArray()).filter((x) => alive(x) && x.blockKey === blockKey)) await remove('swimTimes', t.id);
+  return put('poolSessions', { ...session, blocks: (session.blocks || []).filter((b) => b.key !== blockKey) });
 }
 
 /** スイム記録の日付を変える(タイムの日付も合わせる) */
@@ -907,13 +921,13 @@ export async function ensureSeries(conditions) {
 }
 
 /** タイムを1本記録する */
-export async function addSwimTime(session, conditions, seconds) {
+export async function addSwimTime(session, conditions, seconds, { blockKey = null } = {}) {
   const c = normalizeConditions(conditions);
   const s = await ensureSeries(c);
   const mine = await listSwimTimes(session.id);
   return put('swimTimes', {
     sessionId: session.id, seriesId: s.id, date: session.date, order: mine.length + 1,
-    seconds, valid: true, conditions: c,
+    seconds, valid: true, conditions: c, blockKey,
   });
 }
 export async function listSwimTimes(sessionId) {

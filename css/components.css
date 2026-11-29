@@ -614,3 +614,14 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .baar-check input { width: 22px; height: 22px; accent-color: var(--accent); flex-shrink: 0; }
 .baar-part { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; font-size: 14px; }
 .done-btn.hold-start { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+/* スイム練習:集計とブロック */
+.practice-sum { margin: 12px var(--gutter) 0; display: flex; flex-direction: column; gap: 10px; }
+.block-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.block-card.ao { border-color: var(--accent); }
+.block-head { display: flex; align-items: flex-start; gap: 8px; }
+.block-head .info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; background: none; border: none; color: inherit; text-align: left; padding: 0; font: inherit; }
+.block-main { font-size: 26px; font-weight: 700; line-height: 1.1; color: var(--text); }
+.block-detail { font-size: 13px; color: var(--muted); }
+.block-times { font-size: 15px; }
+.block-form .cond-opts { margin-top: 2px; }

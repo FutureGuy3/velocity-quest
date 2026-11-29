@@ -19,6 +19,7 @@
 <script type="module">
 import * as c from '../js/domain/calc.js';
 import * as sw from '../js/domain/swim.js';
+import * as sp from '../js/domain/swimPractice.js';
 
 const results = [];
 function eq(name, actual, expected) {
@@ -148,6 +149,27 @@ eq('種目:長水路と短水路は同じ種目', sw.eventKey({ pool: 'long', di
 eq('重さ×秒数:良さは重さ', c.setScore('weight_time', { weight: 12, seconds: 30 }), 12);
 eq('重さ×秒数:片側は重い方', c.setScore('weight_time', { sideMode: 'split', left: { weight: 10, seconds: 30 }, right: { weight: 12, seconds: 30 } }), 12);
 eq('重さ×秒数:総挙上重量には数えない(回数なし)・セットは数える', JSON.stringify((({ volume, sets }) => ({ volume, sets }))(c.workoutTotals([{ exerciseId: 'b', weight: 10, seconds: 30, done: true }], () => 'weight_time'))), JSON.stringify({ volume: 0, sets: 1 }));
+// スイム練習(ブロック)
+const dash15 = { key: 'a', count: 6, unit: 'distance', distance: 15, seconds: 10, intensity: 'AO', stroke: 'free', start: 'dive', gear: 'none', interval: { type: 'rest', sec: 45 } };
+const dash10s = { key: 'b', count: 8, unit: 'time', seconds: 10, distance: 15, intensity: 'AO', stroke: 'free', start: 'dive', gear: 'none', interval: { type: 'rest', sec: 50 } };
+const build = { key: 'c', count: 4, unit: 'distance', distance: 100, seconds: null, intensity: 'build', intensityTo: 'H', stroke: 'free', start: 'push', gear: 'none', interval: { type: 'cycle', sec: 120 } };
+const wup = { key: 'd', count: 1, unit: 'distance', distance: 400, intensity: 'E', stroke: 'free', start: 'push', gear: 'none', interval: { type: 'none' } };
+const noEst = { key: 'e', count: 8, unit: 'time', seconds: 10, distance: null, intensity: 'AO', stroke: 'free', start: 'dive', gear: 'none', interval: { type: 'none' } };
+eq('練習:15mダッシュの表示', sp.blockMain(dash15) + ' / ' + sp.blockDetail(dash15), '6 × 15m / AO · 自由形 · 飛び込み · レスト 0:45 · 目安 10秒');
+eq('練習:10秒ダッシュの表示', sp.blockMain(dash10s) + ' / ' + sp.blockDetail(dash10s), '8 × 10秒 / AO · 自由形 · 飛び込み · レスト 0:50 · 目安 15m');
+eq('練習:ビルドの表示', sp.blockDetail(build), 'ビルド→H · 自由形 · 壁を蹴って · サイクル 2:00');
+eq('練習:10秒ダッシュの距離は目安で数える', sp.blockDistance(dash10s), 120);
+eq('練習:目安の距離がなければ距離に数えない', sp.blockDistance(noEst), 0);
+eq('練習:15mダッシュの秒数(目安)', JSON.stringify(sp.blockSeconds(dash15, [])), JSON.stringify({ seconds: 60, estimated: true }));
+eq('練習:測ったタイムを使い、残りを目安で', JSON.stringify(sp.blockSeconds(dash15, [{ seconds: 9.5 }, { seconds: 9.8 }, { seconds: 12, valid: false }])), JSON.stringify({ seconds: 59.3, estimated: true }));
+eq('練習:全部測れば見積もりなし', sp.blockSeconds(dash15, Array.from({ length: 6 }, () => ({ seconds: 9.5 }))).estimated, false);
+const pt = sp.practiceTotals([wup, build, dash15, dash10s], () => []);
+eq('練習:総距離 400+400+90+120', pt.distance, 1010);
+eq('練習:AO の距離 90+120', pt.aoDistance, 210);
+eq('練習:AO の秒数 60+80', pt.aoSeconds, 140);
+eq('練習:強度ごと(ビルド)', pt.byIntensity.build, 400);
+eq('練習:手で直した総距離が優先', sp.practiceDistance({ distanceManual: 3200 }, pt), 3200);
+eq('練習:タイムの条件はブロックから', sw.seriesKey(sp.blockConditions(dash15, 'short', 'hand')), sw.seriesKey({ pool: 'short', distance: 15, stroke: 'free', start: 'dive', timing: 'hand', gear: 'none' }));
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');
 eq('水泳の目標:大会公式は数える', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), true);

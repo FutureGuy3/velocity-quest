@@ -96,6 +96,23 @@ export function openDb() {
     });
   });
 
+
+  // 版7:スイム記録を「練習」(ブロック=練習メニュー、総距離、感触)にする。今までの記録はブロックなしの練習として残す
+  //  poolSessions に blocks / pool(短水路・長水路) / durationMin / distanceManual / face を足す。swimTimes に blockKey(なければ null)
+  db.version(7).stores({}).upgrade(async (tx) => {
+    const firstPool = new Map();
+    await tx.table('swimTimes').toCollection().each((t) => {
+      if (!firstPool.has(t.sessionId) && t.conditions?.pool) firstPool.set(t.sessionId, t.conditions.pool);
+    });
+    await tx.table('poolSessions').toCollection().modify((s) => {
+      if (!Array.isArray(s.blocks)) s.blocks = [];
+      if (!s.pool) s.pool = firstPool.get(s.id) || (s.environment === 'long' ? 'long' : 'short');
+      if (s.durationMin === undefined) s.durationMin = null;
+      if (s.distanceManual === undefined) s.distanceManual = null;
+      if (s.face === undefined) s.face = null;
+    });
+    await tx.table('swimTimes').toCollection().modify((t) => { if (t.blockKey === undefined) t.blockKey = null; });
+  });
   return db;
 }
 
