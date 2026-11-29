@@ -9,6 +9,11 @@ import { startHoldTimer } from '../components/countdown.js';
 /** 秒数で行う記録の型(各セットに ▶ を出して秒数を数える) */
 const HOLD_TYPES = ['time', 'weight_time'];
 const HOLD_DEFAULT_SEC = 30;
+/** 秒数の種目の入れ方:'timer'(▶ で数える)/ 'quick'(すぐ完了にする。練習のあとにまとめて入れるとき)。種目ごとにこの端末で覚える */
+const HOLD_MODE_KEY = (exerciseId) => `vq.holdMode.${exerciseId}`;
+function savedHoldMode(exerciseId) {
+  try { return localStorage.getItem(HOLD_MODE_KEY(exerciseId)) === 'quick' ? 'quick' : 'timer'; } catch { return 'timer'; }
+}
 import { keepScreenOn, allowScreenOff } from '../components/wakeLock.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restText } from '../components/pads.js';
 import {
@@ -181,10 +186,17 @@ export async function renderWorkout({ params }) {
     setTimeout(() => cardEls.get(item.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   }
 
-  async function toggleDone(it, set) {
+  async function toggleDone(it, set, { noRest = false } = {}) {
     set.done = !set.done;
     await saveSet(set);
     if (!set.done || !timer) { redrawCard(it); return; }
+    // すぐ完了にする(あとから入れる)ときは休憩タイマーを動かさず、次のセットへ
+    if (noRest) {
+      const nx = itemSets(it.key).find((x) => !x.done);
+      if (nx) activeSet.set(it.key, nx.id);
+      redrawCard(it);
+      return;
+    }
 
     const mine = itemSets(it.key);
     const nextSet = mine.find((x) => !x.done);
@@ -300,9 +312,11 @@ export async function renderWorkout({ params }) {
     actionSheet({
       title: `セット ${label}`,
       actions: [
+        HOLD_TYPES.includes(exMap.get(it.exerciseId)?.recordType) && timed && !set.done
+          ? { label: 'タイマーなしで完了にする', onSelect: () => toggleDone(it, set, { noRest: true }) } : null,
         { label: set.warmup ? '本番のセットにする' : 'ウォームアップにする', onSelect: async () => { set.warmup = !set.warmup; await saveSet(set); redrawCard(it); } },
         { label: 'このセットを削除', danger: true, onSelect: async () => { await deleteSet(set.id); sets = sets.filter((x) => x.id !== set.id); redrawCard(it); } },
-      ],
+      ].filter(Boolean),
     });
   }
 
@@ -490,11 +504,11 @@ export async function renderWorkout({ params }) {
         onclick: () => { activeSet.set(it.key, s.id); markActive(it); cardEls.get(it.key)?.querySelector('.face-panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
       }, faceIcon(s.face, 26)),
       // 秒数で行う種目(プランク・Baar プロトコルなど)は、まだのセットに「スタート」(押すと秒数のタイマー。終わると完了にして休憩へ)
-      HOLD_TYPES.includes(rt) && timed && !s.done
+      HOLD_TYPES.includes(rt) && timed && !s.done && holdMode(it) === 'timer'
         ? h('button', { class: 'done-btn hold-start', type: 'button', 'aria-label': `セット ${label} をスタート`, onclick: () => startHold(it, s, label) }, icon('play', 20, 2.6))
         : h('button', {
           class: 'done-btn', type: 'button', 'aria-pressed': String(!!s.done), 'aria-label': s.done ? '完了を取り消す' : '完了',
-          onclick: () => toggleDone(it, s),
+          onclick: () => toggleDone(it, s, { noRest: HOLD_TYPES.includes(rt) && holdMode(it) === 'quick' }),
         }, icon('check', 20, 3)));
     });
 
@@ -505,7 +519,7 @@ export async function renderWorkout({ params }) {
           type: 'button', role: 'radio', 'aria-checked': String(mode === k), onclick: () => setSideMode(it, k),
         }, label))) : null,
       ex.baar ? baarBox(it) : null,
-      !ex.baar && HOLD_TYPES.includes(rt) && timed ? h('p', { class: 'hint', style: { margin: '8px 0 0' } }, '各セットの ▶ を押すと秒数を数えます。最後の5秒で画面が緑になり、STOP で完了して休憩に入ります。') : null,
+      HOLD_TYPES.includes(rt) && timed ? holdModeBox(it) : null,
       derived,
       (lastText || bestText) ? h('p', { class: 'prev-line' },
         lastText ? `前回 ${lastText}` : '', lastText && bestText ? ' · ' : '', bestText ? `自己ベスト ${bestText}` : '') : null,
@@ -539,7 +553,26 @@ export async function renderWorkout({ params }) {
           id: `baar-part-${it.key}`, class: 'select',
           onchange: async (e) => { b.part = e.target.value; await saveW(); },
         }, parts.map((p) => h('option', { value: p, selected: p === b.part }, p)))),
-      timed ? h('p', { class: 'hint' }, '各セットの ▶ を押すと秒数を数えます。最後の5秒で画面が緑になり、STOP で完了して休憩に入ります。') : null);
+      null);
+  }
+
+  /** 秒数の種目の入れ方(タイマーで数える/すぐ完了にする) */
+  function holdMode(it) { return it.holdMode || savedHoldMode(it.exerciseId); }
+  function holdModeBox(it) {
+    const mode = holdMode(it);
+    return h('div', { class: 'hold-mode' },
+      h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': '秒数の入れ方' },
+        [['timer', 'タイマーで数える'], ['quick', 'すぐ完了にする']].map(([k, l]) => h('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(mode === k),
+          onclick: async () => {
+            it.holdMode = k;
+            try { localStorage.setItem(HOLD_MODE_KEY(it.exerciseId), k); } catch { /* 何もしない */ }
+            await saveW(); redrawCard(it);
+          },
+        }, l))),
+      h('p', { class: 'hint' }, mode === 'timer'
+        ? '各セットの ▶ を押すと秒数を数えます。最後の5秒で画面が緑になり、STOP で完了して休憩に入ります。'
+        : '練習のあとにまとめて入れるとき用です。✓ ですぐ完了になり、休憩タイマーは動きません。'));
   }
 
   /** 秒数のタイマーを始める(片側のときは左の秒数。秒数が空なら 30秒) */

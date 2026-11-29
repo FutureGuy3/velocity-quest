@@ -638,3 +638,4 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .block-head .info { gap: 2px; }
 .block-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; align-self: center; }
 .block-detail { display: block; width: 100%; background: none; border: none; padding: 0; text-align: left; font: inherit; font-size: 13px; color: var(--muted); }
+.hold-mode { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; }
