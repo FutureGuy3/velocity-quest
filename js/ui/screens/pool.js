@@ -315,10 +315,19 @@ function openBlockEditor({ block, isNew, onSave, onDelete = null }) {
             numField('本数', 'count', { unit: '本', steps: [1, 2, 5], start: 1 }),
             isTime
               ? numField('1本の秒数', 'seconds', { unit: '秒', steps: [1, 5, 10], start: 10 })
-              : numField('1本の距離', 'distance', { unit: 'm', steps: [5, 25, 50], start: 25 })),
+              // 距離はキーボードで入れる(150・250・300 など)。下のボタンでもすぐ選べる
+              : h('div', { class: 'field' }, h('label', { for: 'blk-dist' }, '1本の距離(m)'),
+                h('input', {
+                  id: 'blk-dist', class: 'input num-input', inputmode: 'numeric', autocomplete: 'off', value: b.distance ?? '', placeholder: '例 150',
+                  oninput: (e) => {
+                    const n = Number(String(e.target.value).normalize('NFKC').replace(/[^0-9.]/g, ''));
+                    b.distance = n > 0 ? Math.round(n * 10) / 10 : null;
+                    for (const c of wrap.querySelectorAll('[aria-label="距離をすぐ選ぶ"] .cond-opt')) c.setAttribute('aria-checked', String(Number(c.dataset.d) === b.distance));
+                  },
+                }))),
           !isTime ? h('div', { class: 'cond-opts', 'aria-label': '距離をすぐ選ぶ' },
             [15, 25, 50, 100, 200, 400].map((d) => h('button', {
-              type: 'button', class: 'cond-opt', 'aria-checked': String(Number(b.distance) === d), onclick: () => { b.distance = d; draw(); },
+              type: 'button', class: 'cond-opt', 'data-d': String(d), 'aria-checked': String(Number(b.distance) === d), onclick: () => { b.distance = d; draw(); },
             }, `${d}m`))) : null,
           isTime
             ? numField('1本の目安の距離(なくてもよい)', 'distance', { unit: 'm', steps: [1, 5, 25], start: 15, clearable: true, hint: '入れると総距離と AO の距離に数えます(例:10秒ダッシュ ≈ 15m)' })
