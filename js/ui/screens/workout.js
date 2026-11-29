@@ -5,6 +5,10 @@ import { openPicker } from '../components/picker.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { createRestTimer } from '../components/restTimer.js';
 import { startHoldTimer } from '../components/countdown.js';
+
+/** 秒数で行う記録の型(各セットに ▶ を出して秒数を数える) */
+const HOLD_TYPES = ['time', 'weight_time'];
+const HOLD_DEFAULT_SEC = 30;
 import { keepScreenOn, allowScreenOff } from '../components/wakeLock.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restText } from '../components/pads.js';
 import {
@@ -485,8 +489,8 @@ export async function renderWorkout({ params }) {
         style: s.face ? { '--fc': FACE_COLORS[s.face - 1] } : null,
         onclick: () => { activeSet.set(it.key, s.id); markActive(it); cardEls.get(it.key)?.querySelector('.face-panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
       }, faceIcon(s.face, 26)),
-      // 秒数で行う Baar プロトコルは、まだのセットに「スタート」(押すと秒数のタイマー。終わると完了にして休憩へ)
-      ex.baar && timed && !s.done
+      // 秒数で行う種目(プランク・Baar プロトコルなど)は、まだのセットに「スタート」(押すと秒数のタイマー。終わると完了にして休憩へ)
+      HOLD_TYPES.includes(rt) && timed && !s.done
         ? h('button', { class: 'done-btn hold-start', type: 'button', 'aria-label': `セット ${label} をスタート`, onclick: () => startHold(it, s, label) }, icon('play', 20, 2.6))
         : h('button', {
           class: 'done-btn', type: 'button', 'aria-pressed': String(!!s.done), 'aria-label': s.done ? '完了を取り消す' : '完了',
@@ -501,6 +505,7 @@ export async function renderWorkout({ params }) {
           type: 'button', role: 'radio', 'aria-checked': String(mode === k), onclick: () => setSideMode(it, k),
         }, label))) : null,
       ex.baar ? baarBox(it) : null,
+      !ex.baar && HOLD_TYPES.includes(rt) && timed ? h('p', { class: 'hint', style: { margin: '8px 0 0' } }, '各セットの ▶ を押すと秒数を数えます。最後の5秒で画面が緑になり、STOP で完了して休憩に入ります。') : null,
       derived,
       (lastText || bestText) ? h('p', { class: 'prev-line' },
         lastText ? `前回 ${lastText}` : '', lastText && bestText ? ' · ' : '', bestText ? `自己ベスト ${bestText}` : '') : null,
@@ -520,7 +525,7 @@ export async function renderWorkout({ params }) {
         } }, '+ ウォームアップ')));
   }
 
-  /* ---------- Baar プロトコル ---------- */
+  /* ---------- 秒数で行う種目・Baar プロトコル ---------- */
   function baarBox(it) {
     const b = it.baar || (it.baar = { part: BAAR.part, supplement: false });
     const parts = BAAR_PARTS.includes(b.part) ? BAAR_PARTS : [b.part, ...BAAR_PARTS];
@@ -537,11 +542,11 @@ export async function renderWorkout({ params }) {
       timed ? h('p', { class: 'hint' }, '各セットの ▶ を押すと秒数を数えます。最後の5秒で画面が緑になり、STOP で完了して休憩に入ります。') : null);
   }
 
-  /** 秒数のタイマーを始める(片側のときは左の秒数) */
+  /** 秒数のタイマーを始める(片側のときは左の秒数。秒数が空なら 30秒) */
   function startHold(it, s, label) {
     const ex = exMap.get(it.exerciseId);
     const src = (it.sideMode || 'both') === 'split' ? (s.left || {}) : s;
-    const sec = Number(src.seconds) > 0 ? Number(src.seconds) : BAAR.seconds;
+    const sec = Number(src.seconds) > 0 ? Number(src.seconds) : HOLD_DEFAULT_SEC;
     if (src.seconds == null) { src.seconds = sec; scheduleSave(s); }
     activeSet.set(it.key, s.id);
     startHoldTimer({

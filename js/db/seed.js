@@ -33,6 +33,8 @@ export async function seedIfNeeded() {
       if (cur.builtin && cur.swim === undefined) upd = { ...(upd || cur), swim: e.swim || [] };
       // 版3:ダンベルの重さの刻みを 1kg に(初期値の 2kg・0.5kg のままの種目だけ。利用者が変えた刻みは残す)
       if (done < 3 && cur.builtin && cur.equipment === 'ダンベル' && [2, 0.5].includes(cur.increment)) upd = { ...(upd || cur), increment: 1 };
+      // 版6:Baarプロトコルの器具を「その他」に(利用者が変えていなければ)
+      if (done < 6 && cur.builtin && cur.id === 'care-baar-protocol' && cur.equipment === 'ダンベル') upd = { ...(upd || cur), equipment: 'その他' };
       if (upd) await s.putExercise(upd);
       continue;
     }

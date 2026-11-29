@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "note": "最初から入れる種目。bodyPart と equipment は画面表示用の日本語。recordType は docs/design.md の記録の型のキー。unilateral=片側で行えるか。increment=重さの刻み(kg)。restSec=休憩の初期値(秒)。 swim=水泳の目的(start=スタート強化, turn=ターン強化, pull=プル強化, kick=キック強化)。",
   "exercises": [
     {"id":"chest-bb-bench","name":"バーベル・ベンチプレス","bodyPart":"胸","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
@@ -105,7 +105,7 @@
     {"id":"test-standing-long-jump","name":"立ち幅跳び","bodyPart":"プライオ","equipment":"自重","recordType":"trials","unit":"m","unilateral":false,"restSec":60,"swim":["start"]},
     {"id":"test-vertical-jump","name":"垂直跳び","bodyPart":"プライオ","equipment":"自重","recordType":"trials","unit":"cm","unilateral":false,"restSec":60,"swim":["start"]},
 
-    {"id":"care-baar-protocol","name":"Baarプロトコル","bodyPart":"ケア","equipment":"ダンベル","recordType":"weight_time","unilateral":false,"increment":1,"restSec":120,"baar":true},
+    {"id":"care-baar-protocol","name":"Baarプロトコル","bodyPart":"ケア","equipment":"その他","recordType":"weight_time","unilateral":false,"increment":1,"restSec":120,"baar":true},
     {"id":"care-side-lying-er","name":"サイドライイング・エクスターナル","bodyPart":"ケア","equipment":"ダンベル","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":45},
     {"id":"care-cable-er","name":"ケーブル・エクスターナルローテーション","bodyPart":"ケア","equipment":"ケーブル","recordType":"weight_reps","unilateral":true,"increment":1.25,"restSec":45},
     {"id":"care-cable-ir","name":"ケーブル・インターナルローテーション","bodyPart":"ケア","equipment":"ケーブル","recordType":"weight_reps","unilateral":true,"increment":1.25,"restSec":45},
