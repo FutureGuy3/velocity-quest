@@ -30,6 +30,13 @@ const has = (v) => v != null && v !== '';
 
 function one(recordType, v) {
   if (!v) return '';
+  const text = oneByType(recordType, v);
+  // 記録の型を変えた種目の、前の型で入れた記録(例:回数で入れていたスパニッシュ・スクワット)
+  if (!text && has(v.reps)) return `${fmt(v.reps)}回`;
+  return text;
+}
+
+function oneByType(recordType, v) {
   const r = has(v.reps) ? ` × ${fmt(v.reps)}` : '';
   switch (recordType) {
     case 'weight_reps': return has(v.weight) ? `${fmt(v.weight)}kg${r}` : (has(v.reps) ? `${fmt(v.reps)}回` : '');

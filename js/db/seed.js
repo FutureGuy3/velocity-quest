@@ -35,6 +35,8 @@ export async function seedIfNeeded() {
       if (done < 3 && cur.builtin && cur.equipment === 'ダンベル' && [2, 0.5].includes(cur.increment)) upd = { ...(upd || cur), increment: 1 };
       // 版6:Baarプロトコルの器具を「その他」に(利用者が変えていなければ)
       if (done < 6 && cur.builtin && cur.id === 'care-baar-protocol' && cur.equipment === 'ダンベル') upd = { ...(upd || cur), equipment: 'その他' };
+      // 版7:スパニッシュ・スクワットを秒数で行う種目(時間)に(利用者が変えていなければ)
+      if (done < 7 && cur.builtin && cur.id === 'leg-spanish-squat' && cur.recordType === 'reps') upd = { ...(upd || cur), recordType: 'time' };
       if (upd) await s.putExercise(upd);
       continue;
     }
