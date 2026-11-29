@@ -5,17 +5,19 @@ import { h } from '../dom.js';
 import { round, fmt } from '../../domain/calc.js';
 
 /**
- * 項目ごとの増減の幅(重さは種目の「重さの刻み」をもとにする)
- * ダンベルは 1kg 刻みで並ぶので 刻み×1・×2・×5(刻み1kgなら 1・2・5)。
- * それ以外は 刻み×1・×2・×4(バーベル 2.5・5・10、ケトルベル 4・8・16)。
+ * 項目ごとの増減の幅
+ * 重さのルール(2026-11 依頼者と決定):「小=刻み・中=5・大=10」
+ *   小はその種目の「重さの刻み」(器具で変えられる最小の重さ)。中・大は 5kg・10kg を刻みの倍数に切り上げる。
+ *   例:バーベル(2.5)→ 2.5・5・10、ダンベル(1)→ 1・5・10、ケトルベル(4)→ 4・8・12、ケーブル(1.25)→ 1.25・5・10
+ * 例外:マシンは半端な重さがあるので 1・5・10、その他(使う器具が決まっていない)は汎用に 1・2.5・5。
  */
 export function stepsFor(field, increment, equipment = null) {
   const inc = Number(increment) > 0 ? Number(increment) : 2.5;
   switch (field) {
     case 'weight': case 'added': case 'assist':
-      // マシンは半端な重さもあるので 1・5・10
       if (equipment === 'マシン') return [1, 5, 10];
-      return equipment === 'ダンベル' ? [inc, round(inc * 2, 3), round(inc * 5, 3)] : [inc, round(inc * 2, 3), round(inc * 4, 3)];
+      if (equipment === 'その他') return [1, 2.5, 5];
+      return weightSteps(inc);
     case 'platePerSide':
       return [inc, round(inc * 2, 3), round(inc * 4, 3)];
     case 'reps': return [1, 5];
@@ -25,6 +27,12 @@ export function stepsFor(field, increment, equipment = null) {
     case 'distance': return [1, 5, 10];
     default: return [1, 5];
   }
+}
+
+/** 「刻み・5・10」(5 と 10 は刻みの倍数に切り上げ。同じ値が並んだら1つにする) */
+export function weightSteps(inc) {
+  const up = (v) => round(Math.ceil(v / inc - 1e-9) * inc, 3);
+  return [...new Set([round(inc, 3), up(5), up(10)])];
 }
 
 let current = null;
