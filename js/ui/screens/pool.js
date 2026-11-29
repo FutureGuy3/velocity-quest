@@ -182,25 +182,23 @@ export async function renderPool({ params }) {
       // 集計:総距離(手で直せる)・AO の距離と秒数・強度ごとの距離
       h('section', { class: 'card practice-sum', 'aria-label': '練習の集計' },
         h('div', { class: 'calc-box' },
-          h('div', { class: 'cb grow' }, h('span', { class: 'k' }, manual ? '総距離(手で直した値)' : '総距離'),
-            h('span', { class: 'num big' }, m(dist)),
-            manual ? h('span', { class: 'k' }, `ブロックの合計 ${m(totals.distance)}`) : null),
+          // 総距離は押すと手で直せる
+          h('button', {
+            type: 'button', class: 'cb grow sum-edit', 'aria-label': `総距離 ${m(dist)}(押すと直せます)`,
+            onclick: () => openValuePad({
+              title: '総距離', unit: 'm', value: dist, start: dist, steps: [25, 100, 500], min: 0,
+              onChange: async (v) => { await save({ distanceManual: v }); draw(true); },
+            }),
+          }, h('span', { class: 'k' }, manual ? '総距離(手入力)' : '総距離'),
+          h('span', { class: 'num big' }, m(dist), h('span', { class: 'edit-mark', 'aria-hidden': 'true' }, icon('edit', 14))),
+          manual ? h('span', { class: 'k' }, `自動 ${m(totals.distance)}`) : null),
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の距離'), h('span', { class: 'num big' }, m(totals.aoDistance))),
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の秒数'),
             h('span', { class: 'num big' }, totals.aoUnknown && !totals.aoSeconds ? '—' : `${totals.aoEstimated ? '≈' : ''}${Math.round(totals.aoSeconds)}秒`))),
         ints.length ? h('p', { class: 'hint' }, ints.join(' · ')) : null,
-        totals.aoEstimated || totals.aoUnknown ? h('p', { class: 'hint' }, totals.aoUnknown
-          ? 'AO の秒数:目安の秒数もタイムもないブロックは数えていません。'
-          : 'AO の秒数:測っていない本数は目安の秒数(なければ測ったタイムの平均)で見積もっています(≈)。') : null,
-        h('div', { class: 'row', style: { gap: '8px' } },
-          h('button', {
-            class: 'btn btn-ghost', type: 'button',
-            onclick: () => openValuePad({
-              title: '総距離を手で直す', unit: 'm', value: dist, start: dist, steps: [25, 100, 500], min: 0,
-              onChange: async (v) => { await save({ distanceManual: v }); draw(true); },
-            }),
-          }, '総距離を手で直す'),
-          manual ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: async () => { await save({ distanceManual: null }); draw(true); } }, '自動に戻す') : null)),
+        totals.aoEstimated || totals.aoUnknown || manual ? h('p', { class: 'hint sum-note' },
+          totals.aoUnknown ? '目安のない AO は秒数に入っていません。' : totals.aoEstimated ? '≈ は目安の秒数を含む見積もり。' : '',
+          manual ? h('button', { type: 'button', class: 'link-btn', onclick: async () => { await save({ distanceManual: null }); draw(true); } }, '総距離を自動に戻す') : null) : null),
 
       // ブロック(練習メニュー)
       h('div', { class: 'section-head' }, h('h2', {}, '練習メニュー'), h('span', { class: 'label' }, `${session.blocks.length}ブロック`)),
@@ -218,8 +216,6 @@ export async function renderPool({ params }) {
             h('span', {}, seriesMap.get(id)?.name ?? seriesAutoName(list[0].conditions)),
             h('span', { class: 'num' }, `${list.length}本 · 最高 ${formatSeconds(inf.best)}`));
         }))) : null,
-      h('div', { style: { padding: '8px var(--gutter) 0' } },
-        h('a', { class: 'btn btn-ghost btn-block', href: `#/pool/${session.id}/time` }, 'ブロックに入れずにタイムを測る')),
 
       h('div', { class: 'form-actions' },
         h('div', { class: 'field' }, h('span', { class: 'label' }, 'プール'),
@@ -265,13 +261,12 @@ export async function renderPool({ params }) {
           h('span', { class: 'tag-mini' }, categoryLabel(b.category)),
           h('span', { class: 'block-main num' }, blockMain(b)),
           h('span', { class: 'block-detail' }, blockDetail(b))),
+        h('a', { class: 'btn btn-ghost time-btn', href: `#/pool/${session.id}/time?block=${encodeURIComponent(b.key)}` }, 'タイムを記録'),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'ブロックのメニュー', onclick: () => blockMenu(b, i) }, icon('more'))),
       b.memo ? h('p', { class: 'detail-memo' }, b.memo) : null,
       mine.length ? h('p', { class: 'block-times' },
         h('span', { class: 'num' }, mine.map((t) => (t.valid === false ? `(${formatSeconds(t.seconds)})` : formatSeconds(t.seconds))).join(' · ')),
-        h('span', { class: 'hint' }, ` 最高 ${formatSeconds(inf.best)}${secs?.seconds != null ? ` · AO ${secs.estimated ? '≈' : ''}${Math.round(secs.seconds)}秒` : ''}`)) : null,
-      h('a', { class: 'btn btn-ghost btn-block', href: `#/pool/${session.id}/time?block=${encodeURIComponent(b.key)}` },
-        mine.length ? `タイムを測る(${mine.length}本)` : 'タイムを測る'));
+        h('span', { class: 'hint' }, ` ${mine.length}本 · 最高 ${formatSeconds(inf.best)}${secs?.seconds != null ? ` · AO ${secs.estimated ? '≈' : ''}${Math.round(secs.seconds)}秒` : ''}`)) : null);
   }
 
   draw();
