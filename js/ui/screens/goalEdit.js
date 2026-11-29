@@ -117,7 +117,7 @@ export async function renderGoalEdit({ params }) {
     if (target == null) errors.push(clock ? '目標値を数字で入れてください(例 30.00 や 1:02.50)' : '目標値を数字で入れてください');
     if ((st.metricType === 'trial' || st.metricType === 'e1rm') && !st.exerciseId) errors.push('種目を選んでください');
     if (st.metricType === 'swim' && !st.swim.timings.length) errors.push('ベストに数える計測方法を1つ以上選んでください');
-    if (st.metricType === 'series' && !st.seriesId) errors.push('練習タイムの系統を選んでください(スイム記録でタイムを入れると系統ができます)');
+    if (st.metricType === 'series' && !st.seriesId) errors.push('練習タイムの系統を選んでください(スイム練習やタイム記録でタイムを入れると系統ができます)');
     let manualBest = null;
     if (st.metricType === 'manual' && st.bestValue.trim()) {
       const v = parseNumber(st.bestValue, { allowClock: clock });
@@ -195,7 +195,7 @@ export async function renderGoalEdit({ params }) {
           sw.timings = sw.timings.includes(v) ? sw.timings.filter((x) => x !== v) : [...sw.timings, v];
           render();
         })))),
-      h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'スイム記録のうち、この距離・泳法・プールで選んだ計測方法のタイムからベストを出します。過去の大会の記録は、スイム記録で日付を選んで入れてください。'),
+      h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'スイム練習・タイム記録のタイムのうち、この距離・泳法・プールで選んだ計測方法のタイムからベストを出します。過去の大会の記録は、スイムタブの「タイム記録」で日付を選んで入れてください。'),
     ];
   }
 
@@ -228,7 +228,7 @@ export async function renderGoalEdit({ params }) {
       notCounted.length ? [
         h('p', { class: 'label', style: { marginTop: '10px' } }, `同じ距離・泳法で数えていないタイム(${notCounted.length}本)`),
         notCounted.slice(0, 5).map((t) => line(t, reasonOf(t))),
-        h('p', { class: 'hint' }, '数えたいときは、上のプールや計測方法のボタンで足すか、スイム記録でそのタイムの条件を直してください。'),
+        h('p', { class: 'hint' }, '数えたいときは、上のプールや計測方法のボタンで足すか、そのタイムを開いて条件を直してください。'),
       ] : null);
   }
 
@@ -471,7 +471,7 @@ export async function renderGoalEdit({ params }) {
           onchange: (e) => { st.seriesId = e.target.value; render(); },
         }, seriesList.map((s) => h('option', { value: s.id, selected: s.id === st.seriesId }, s.name)))),
         h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'この系統の練習タイムからベストを出します。')]
-        : h('p', { class: 'hint' }, 'まだ系統がありません。スイム記録でタイムを入れると、条件ごとに系統ができます。')) : null,
+        : h('p', { class: 'hint' }, 'まだ系統がありません。スイム練習やタイム記録でタイムを入れると、条件ごとに系統ができます。')) : null,
       st.metricType === 'e1rm' ? [
         exerciseSelect(e1rmExercises),
         h('p', { class: 'hint', style: { marginTop: '-10px' } }, '10回以下のセットから計算します。加重懸垂は体重+加重で計算します。'),
@@ -503,7 +503,7 @@ export async function renderGoalEdit({ params }) {
         : null,
       st.metricType === 'swim' ? swimCheck() : null,
       st.metricType === 'manual' && st.unit === '秒' && swimTimes.length
-        ? h('p', { class: 'hint', style: { marginTop: '-10px' } }, '「手入力」の目標は、スイム記録のタイムをベストに数えません。数えるには「何で測るか」を「水泳タイム」にしてください。')
+        ? h('p', { class: 'hint', style: { marginTop: '-10px' } }, '「手入力」の目標は、スイムのタイムをベストに数えません。数えるには「何で測るか」を「水泳タイム」にしてください。')
         : null,
       st.metricType === 'trial' || st.metricType === 'e1rm'
         ? h('p', { class: 'hint', style: { marginTop: '-10px' } }, '記録からベストを出してホームに表示します。アプリの外で測った記録も、試技やトレーニングとして日付を選んで入れてください。')

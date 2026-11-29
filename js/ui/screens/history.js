@@ -79,7 +79,7 @@ export async function renderHistory() {
     const body = [
       h('div', { class: 'hist-date' }, h('span', { class: 'd' }, String(d)), h('span', { class: 'w' }, `${m}月 ${wd}`)),
       h('div', { class: 'info' },
-        h('span', { class: 'name' }, h('span', { class: `kind ${r.kind}` }, gym ? 'ジム' : 'スイム'), gym ? (r.item.title || 'ジム') : 'スイム練習'),
+        h('span', { class: 'name' }, h('span', { class: `kind ${r.kind}` }, gym ? 'ジム' : 'スイム'), gym ? (r.item.title || 'ジム') : r.item.kind === 'times' ? `タイム記録${r.item.memo ? ` · ${r.item.memo}` : ''}` : 'スイム練習'),
         h('span', { class: 'meta' }, meta)),
     ];
     if (pick.on) {
@@ -89,7 +89,7 @@ export async function renderHistory() {
         onclick: () => { if (on) pick.ids.delete(key); else pick.ids.add(key); renderHistory(); },
       }, ...body, h('span', { class: 'pick-box', 'aria-hidden': 'true' }, on ? icon('check', 16) : null));
     }
-    return h('a', { class: 'hist-row', href: gym ? `#/history/${r.item.id}` : `#/pool/${r.item.id}` },
+    return h('a', { class: 'hist-row', href: gym ? `#/history/${r.item.id}` : r.item.kind === 'times' ? `#/pool/${r.item.id}/time` : `#/pool/${r.item.id}` },
       ...body, h('span', { style: { color: 'var(--faint)', display: 'inline-flex', flexShrink: '0' } }, icon('forward', 18)));
   };
 

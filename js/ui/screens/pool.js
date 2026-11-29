@@ -8,7 +8,7 @@ import {
   addSwimTime, listSwimTimes, saveSwimTime, deleteSwimTime, getLastConditions, listSeries, seriesIdOf,
   setPoolSessionDate, localDate, changeSwimTimeConditions, newBlockKey, deletePracticeBlock,
   listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates,
-  getLastPracticeWithBlocks, getRoutine, deleteRoutine,
+  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession,
 } from '../../db/repo.js';
 import { formatSeconds } from '../../domain/calc.js';
 import { FACES } from '../../domain/recordTypes.js';
@@ -55,6 +55,30 @@ function routineSummary(blocks = []) {
   return [`${blocks.length}ブロック`, m(t.distance), t.aoDistance ? `AO ${m(t.aoDistance)}` : null].filter(Boolean).join(' · ');
 }
 
+/** タイム記録(練習の外:大会など)を始める。日付を選んで、すぐタイムの画面へ */
+function startTimeRecord() {
+  openOverlay({
+    title: 'タイム記録(大会など)',
+    render(api) {
+      const dIn = h('input', { id: 'tr-date', class: 'input', type: 'date', max: localDate(), value: localDate() });
+      const memo = h('input', { id: 'tr-memo', class: 'input', placeholder: '例:県選手権' });
+      return h('div', { class: 'form' },
+        h('div', { class: 'field' }, h('label', { for: 'tr-date' }, '日付'), dIn),
+        h('div', { class: 'field' }, h('label', { for: 'tr-memo' }, '大会名・メモ(なくてもよい)'), memo),
+        h('p', { class: 'hint' }, '練習とは別に、タイムだけを記録します。計測は「大会公式」、スタートは「飛び込み」から始めます(変えられます)。'),
+        h('button', {
+          class: 'btn btn-primary btn-block', type: 'button',
+          onclick: async () => {
+            const date = dIn.value || localDate(), note = memo.value.trim();
+            api.close(); // 先に閉じる(閉じると1つ前に戻るので、移ったあとに閉じると元の画面に戻ってしまう)
+            const s = await startTimeRecordSession({ date, memo: note });
+            navigate(`/pool/${s.id}/time`);
+          },
+        }, 'タイムを入れる'));
+    },
+  });
+}
+
 /** 新しいスイムのルーティンを作って編集を開く */
 export async function newSwimRoutine() {
   const name = prompt('ルーティンの名前', 'スプリント練習');
@@ -91,8 +115,11 @@ export async function renderSwimTab() {
     h('div', { class: 'section-head', style: { paddingTop: '8px' } }, h('h2', {}, 'スイム練習')),
     h('div', { class: 'stack' },
       h('button', { class: 'btn btn-primary btn-block pool-start', onclick: () => chooseStart() }, active ? 'スイム練習を再開' : 'スイム練習を始める'),
-      h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)'),
-      h('p', { class: 'hint', style: { padding: '0 4px' } }, '練習メニューをブロック(例:メイン 6 × 15m AO)で入れ、ブロックの中でタイムを測れます。終えた練習は「履歴」タブに並びます。')),
+      h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)')),
+    h('div', { class: 'section-head' }, h('h2', {}, 'タイム記録')),
+    h('div', { class: 'stack' },
+      h('button', { class: 'btn btn-light btn-block time-record-start', onclick: startTimeRecord }, 'タイム記録(大会など)'),
+      h('p', { class: 'hint', style: { padding: '0 4px' } }, '練習メニューをブロック(例:メイン 6 × 15m AO)で入れ、ブロックの中でタイムを測れます。練習の外(大会など)のタイムは「タイム記録」から入れます。どちらも「履歴」タブに並びます。')),
     h('div', { class: 'section-head' }, h('h2', {}, '練習タイムの系統')),
     series,
     h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン'),
@@ -515,6 +542,8 @@ export async function renderPoolTime({ params, query = {} }) {
   let session = await getPoolSession(params.id);
   if (!session) { toast('スイム練習が見つかりません'); navigate('/swim', { replace: true }); return; }
   const block = (session.blocks || []).find((b) => b.key === query.block) || null;
+  // タイム記録(練習の外:大会など)。練習の画面は持たず、この画面で日付・メモ・削除を扱う
+  const isRecord = session.kind === 'times';
   const blockKey = block ? block.key : null;
   let times = await listSwimTimes(session.id);
   let seriesMap = new Map((await listSeries()).map((s) => [s.id, s]));
@@ -533,7 +562,9 @@ export async function renderPoolTime({ params, query = {} }) {
     cond = normalizeConditions(list.length ? list[list.length - 1].conditions : lastAll);
   } else {
     const mine = scope();
-    cond = normalizeConditions(mine.length ? mine[mine.length - 1].conditions : lastAll);
+    // タイム記録(大会など)の最初は 大会公式・飛び込み
+    cond = normalizeConditions(mine.length ? mine[mine.length - 1].conditions
+      : (isRecord ? { ...lastAll, timing: 'official', start: 'dive', gear: 'none' } : lastAll));
   }
   let digits = '';
   let condOpen = !scope().length && !block;
@@ -637,15 +668,25 @@ export async function renderPoolTime({ params, query = {} }) {
     const display = h('span', { class: `time-display num${digits ? '' : ' empty'}` }, digits ? formatSeconds(digitsToSeconds(digits)) : '--.--');
     const note = h('span', { class: 'hint key-note' }, ' ');
     const others = [...new Set(all.map((t) => t.seriesId))].filter((id) => id !== sid);
-    const goBack = () => back(`/pool/${session.id}`);
+    const goBack = async () => {
+      if (isRecord) {
+        // 1本も入れずに戻ったタイム記録は残さない
+        if (!times.length) await deletePoolSession(session.id);
+        back('/swim');
+        return;
+      }
+      back(`/pool/${session.id}`);
+    };
+    const backLabel = isRecord ? '完了' : '練習に戻る';
 
     mount(h('div', {},
       h('header', { class: 'topbar workout-top' },
-        h('button', { class: 'icon-btn', 'aria-label': '練習に戻る', onclick: goBack }, icon('back')),
+        h('button', { class: 'icon-btn', 'aria-label': backLabel, onclick: goBack }, icon('back')),
         h('div', { class: 'topbar-title' },
-          h('span', { class: 'topbar-sub' }, block ? `${categoryLabel(block.category)} ${blockMain(block)} · ${blockDetail(block)}` : `${formatDateJa(session.date)} · ブロックに入れないタイム`),
-          h('span', { class: 'topbar-h' }, 'タイムを測る')),
-        h('button', { class: 'btn btn-light', onclick: goBack }, '練習に戻る')),
+          h('span', { class: 'topbar-sub' }, block ? `${categoryLabel(block.category)} ${blockMain(block)} · ${blockDetail(block)}`
+            : isRecord ? [formatDateJa(session.date), session.memo].filter(Boolean).join(' · ') : `${formatDateJa(session.date)} · ブロックに入れないタイム`),
+          h('span', { class: 'topbar-h' }, isRecord ? 'タイム記録' : 'タイムを測る')),
+        h('button', { class: 'btn btn-light', onclick: goBack }, backLabel)),
 
       h('section', { class: 'card cond-card', 'aria-label': '計測の条件' },
         h('div', { class: 'series-head' },
@@ -699,6 +740,24 @@ export async function renderPoolTime({ params, query = {} }) {
           h('span', { class: 'num' }, `${list.length}本 · 最高 ${formatSeconds(inf.best)}`),
           h('span', {}));
         }))) : null,
+      // タイム記録:日付・大会名・削除
+      isRecord ? h('div', { class: 'form-actions' },
+        h('div', { class: 'field' }, h('label', { for: 'rec-date' }, '日付'),
+          h('input', {
+            id: 'rec-date', class: 'input', type: 'date', value: session.date, max: localDate(),
+            onchange: async (e) => {
+              if (!e.target.value) return;
+              session = { ...session, ...(await setPoolSessionDate(session.id, e.target.value)) };
+              times = await listSwimTimes(session.id);
+              toast(`日付を ${formatDateJa(session.date)} にしました`); draw(true);
+            },
+          })),
+        h('div', { class: 'field' }, h('label', { for: 'rec-memo' }, '大会名・メモ'),
+          h('input', { id: 'rec-memo', class: 'input', value: session.memo || '', placeholder: '例:県選手権', onchange: async (e) => { session = await savePoolSession({ ...session, memo: e.target.value.trim() }); draw(true); } })),
+        h('button', {
+          class: 'btn btn-danger btn-block', type: 'button',
+          onclick: async () => { if (!confirm('このタイム記録を削除しますか?タイムも消えます。')) return; await deletePoolSession(session.id); toast('削除しました'); navigate('/swim', { replace: true }); },
+        }, 'このタイム記録を削除')) : null,
     ), { showNav: false, keepScroll: keepScroll && !first, redraw: !first });
     first = false;
   }

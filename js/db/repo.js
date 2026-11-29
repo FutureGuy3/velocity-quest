@@ -918,6 +918,15 @@ export async function getLastPracticeWithBlocks() {
   return (await listPoolSessions()).find((s) => (s.blocks || []).length) || null;
 }
 
+/** タイム記録(練習の外:大会など)。ブロックを持たず、作った時点で「終えた」記録にする(記録中の練習と混ざらないように) */
+export async function startTimeRecordSession({ date = null, memo = '' } = {}) {
+  const last = await getLastConditions();
+  return put('poolSessions', {
+    kind: 'times', date: date || localDate(), startedAt: nowIso(), endedAt: nowIso(), status: 'done', memo,
+    pool: last.pool || 'long', blocks: [], durationMin: null, distanceManual: null, face: null, routineId: null,
+  });
+}
+
 /** ブロックの key(練習の中で一意) */
 export function newBlockKey() { return newId(); }
 
