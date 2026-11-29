@@ -587,3 +587,30 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .swim-check-row { display: grid; grid-template-columns: 56px 80px 1fr; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 14px; border-top: 1px solid var(--line); }
 .swim-check-row .k { font-size: 12px; color: var(--muted); }
 .hint.warn { color: #F5C542; }
+
+/* 画面全体のカウントダウン(休憩の終わり=赤で GO、秒数の種目=緑で STOP) */
+.final-count {
+  position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: 24px var(--gutter) calc(24px + env(safe-area-inset-bottom)); text-align: center; user-select: none;
+}
+.final-count.go { background: #E5141B; color: #fff; }
+.final-count.stop { background: #39FF7A; color: #04140A; }
+.final-count.hold { background: rgba(11, 11, 12, 0.97); color: var(--text); }
+.final-count .fc-num { font-family: 'Barlow Condensed', sans-serif; font-weight: 800; font-size: min(52vw, 300px); line-height: 0.9; letter-spacing: -0.02em; }
+.final-count.hold .fc-num { font-size: min(40vw, 220px); }
+.final-count .fc-num.pop { animation: fc-pop 0.35s ease-out; }
+@keyframes fc-pop { from { transform: scale(1.25); opacity: 0.6; } to { transform: scale(1); opacity: 1; } }
+.final-count .fc-note { position: absolute; bottom: calc(20px + env(safe-area-inset-bottom)); font-size: 13px; opacity: 0.8; }
+.final-count .hold-title { font-size: 18px; font-weight: 700; }
+.final-count .hold-sub { font-size: 15px; opacity: 0.85; }
+.final-count .hold-bar { width: min(80vw, 420px); height: 8px; border-radius: 4px; background: rgba(127, 127, 127, 0.3); overflow: hidden; }
+.final-count .hold-bar-fill { height: 100%; background: currentColor; }
+.final-count .hold-cancel { position: absolute; bottom: calc(24px + env(safe-area-inset-bottom)); min-width: 160px; background: rgba(127, 127, 127, 0.2); color: inherit; border: 1px solid currentColor; }
+@media (prefers-reduced-motion: reduce) { .final-count .fc-num.pop { animation: none; } }
+
+/* Baar プロトコル */
+.baar-box { display: flex; flex-direction: column; gap: 10px; padding: 12px; margin: 10px 0; border-radius: var(--r-md); background: var(--card-deep); border: 1px solid var(--line); }
+.baar-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
+.baar-check input { width: 22px; height: 22px; accent-color: var(--accent); flex-shrink: 0; }
+.baar-part { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; font-size: 14px; }
+.done-btn.hold-start { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }

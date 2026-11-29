@@ -5,6 +5,7 @@ export const RECORD_TYPES = {
   bw_minus:      { label: '自重−アシスト', fields: ['assist', 'reps'] },
   reps:          { label: '回数のみ',       fields: ['reps'] },
   time:          { label: '時間',           fields: ['seconds'] },
+  weight_time:   { label: '重さ×秒数',     fields: ['weight', 'seconds'] },
   height_reps:   { label: '高さ×回数',     fields: ['heightCm', 'reps'] },
   contacts:      { label: '接地回数',       fields: ['contacts', 'seconds'] },
   distance_band: { label: '距離+バンド',   fields: ['distance', 'band'] },
@@ -47,10 +48,22 @@ export const REST_PRESETS = [
 ];
 export const PAP_REST_SEC = 180;
 
+/**
+ * Baar プロトコル(腱のアイソメトリック。K. Baar の研究による)
+ * 1時間前にコラーゲン(ゼラチン)とビタミンC → 重さを持って一定の秒数止める。既定は 30秒 × 4セット、休憩2分。
+ */
+export const BAAR = { seconds: 30, restSec: 120, sets: 4, part: '肘' };
+/** 適用できる主な部位(腱) */
+export const BAAR_PARTS = ['肘', '肩(腱板)', '手首', '膝(膝蓋腱)', 'アキレス腱', '足首', '股関節(内転筋)', 'ハムストリング', '腰(背部)'];
+/** Baar プロトコルの予定のセット */
+export function baarPlans() {
+  return Array.from({ length: BAAR.sets }, () => ({ warmup: false, seconds: BAAR.seconds, restSec: BAAR.restSec }));
+}
+
 /** ルーティンの「予定の回数」の単位(記録の型ごと) */
 export function planUnit(recordType) {
   switch (recordType) {
-    case 'time': return '秒';
+    case 'time': case 'weight_time': return '秒';
     case 'distance_band': return 'm';
     case 'trials': return '本';
     default: return '回';

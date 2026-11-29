@@ -133,6 +133,7 @@ const SCORE = {
   bw_minus: { label: '推定1RM(体重−アシスト)', unit: 'kg', digits: 1 },
   reps: { label: '最多回数', unit: '回', digits: 0 },
   time: { label: '最長', unit: '秒', digits: 0 },
+  weight_time: { label: '最大の重さ', unit: 'kg', digits: 1 },
   height_reps: { label: '最高の台', unit: 'cm', digits: 0 },
   contacts: { label: '最多の接地回数', unit: '回', digits: 0 },
   distance_band: { label: '最長', unit: 'm', digits: 1 },

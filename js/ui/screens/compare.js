@@ -52,7 +52,7 @@ async function candidates() {
 }
 
 function scoreLabel(rt) {
-  return { weight_reps: '推定1RM', bw_plus: '推定1RM(体重+加重)', bw_minus: '推定1RM(体重−アシスト)', reps: '最多回数', time: '最長(秒)', height_reps: '最高の台', contacts: '最多の接地回数', distance_band: '最長(m)' }[rt] || 'ベスト';
+  return { weight_reps: '推定1RM', bw_plus: '推定1RM(体重+加重)', bw_minus: '推定1RM(体重−アシスト)', reps: '最多回数', time: '最長(秒)', weight_time: '最大の重さ', height_reps: '最高の台', contacts: '最多の接地回数', distance_band: '最長(m)' }[rt] || 'ベスト';
 }
 function scoreUnit(rt) {
   return { reps: '回', time: '秒(時間)', height_reps: 'cm', contacts: '回', distance_band: 'm' }[rt] || 'kg';

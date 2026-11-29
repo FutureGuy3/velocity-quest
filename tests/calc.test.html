@@ -145,6 +145,9 @@ eq('合計:総レップ数(ウォームアップを含め、片側は左右を�
 eq('系統:個人メドレーの名前', sw.seriesAutoName({ distance: 100, stroke: 'im', timing: 'hand' }), '短水路100m 個人メドレー・壁・自分(手動)');
 eq('系統:任意の距離', sw.seriesKey({ distance: 35 }).includes('35m'), true);
 eq('種目:長水路と短水路は同じ種目', sw.eventKey({ pool: 'long', distance: 50, stroke: 'free' }), sw.eventKey({ pool: 'short', distance: 50, stroke: 'free', timing: 'official' }));
+eq('重さ×秒数:良さは重さ', c.setScore('weight_time', { weight: 12, seconds: 30 }), 12);
+eq('重さ×秒数:片側は重い方', c.setScore('weight_time', { sideMode: 'split', left: { weight: 10, seconds: 30 }, right: { weight: 12, seconds: 30 } }), 12);
+eq('重さ×秒数:総挙上重量には数えない(回数なし)・セットは数える', JSON.stringify((({ volume, sets }) => ({ volume, sets }))(c.workoutTotals([{ exerciseId: 'b', weight: 10, seconds: 30, done: true }], () => 'weight_time'))), JSON.stringify({ volume: 0, sets: 1 }));
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');
 eq('水泳の目標:大会公式は数える', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), true);

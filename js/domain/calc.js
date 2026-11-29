@@ -70,7 +70,7 @@ export function setEstimate1RM(recordType, set, bodyweight = null) {
 /**
  * セットの「良さ」の値(自己ベストの比較に使う。大きいほど良い)
  * weight_reps / bw_plus / bw_minus: 推定1RM(bw系は体重が無ければ加重・アシストで比べる)
- * reps: 回数 / time: 秒 / height_reps: 高さ / contacts: 接地回数 / distance_band: 距離
+ * reps: 回数 / time: 秒 / weight_time: 重さ / height_reps: 高さ / contacts: 接地回数 / distance_band: 距離
  */
 export function setScore(recordType, set, bodyweight = null) {
   if (!set || set.warmup) return null;
@@ -91,6 +91,7 @@ export function setScore(recordType, set, bodyweight = null) {
     }
     case 'reps': return best((s) => num(s.reps));
     case 'time': return best((s) => num(s.seconds));
+    case 'weight_time': return best((s) => num(s.weight));
     case 'height_reps': return best((s) => num(s.heightCm));
     case 'contacts': return best((s) => num(s.contacts));
     case 'distance_band': return best((s) => num(s.distance));

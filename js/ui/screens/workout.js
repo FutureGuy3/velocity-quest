@@ -3,7 +3,8 @@ import { h, icon, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateSho
 import { openReorder } from '../components/reorder.js';
 import { openPicker } from '../components/picker.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
-import { createRestTimer, unlockAudio } from '../components/restTimer.js';
+import { createRestTimer } from '../components/restTimer.js';
+import { startHoldTimer } from '../components/countdown.js';
 import { keepScreenOn, allowScreenOff } from '../components/wakeLock.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restText } from '../components/pads.js';
 import {
@@ -16,7 +17,7 @@ import {
 import {
   totalWeight, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
 } from '../../domain/calc.js';
-import { recordTypeLabel, SIDE_MODES, FACES, PAP_REST_SEC, DEFAULT_REST_SEC } from '../../domain/recordTypes.js';
+import { recordTypeLabel, SIDE_MODES, FACES, PAP_REST_SEC, DEFAULT_REST_SEC, BAAR, BAAR_PARTS } from '../../domain/recordTypes.js';
 import { FIELD_META, TYPE_FIELDS, formatSet, summarizeSets } from '../setFormat.js';
 import { navigate, back } from '../../router.js';
 import { choosePreset } from './home.js';
@@ -177,7 +178,6 @@ export async function renderWorkout({ params }) {
   }
 
   async function toggleDone(it, set) {
-    unlockAudio();
     set.done = !set.done;
     await saveSet(set);
     if (!set.done || !timer) { redrawCard(it); return; }
@@ -485,10 +485,13 @@ export async function renderWorkout({ params }) {
         style: s.face ? { '--fc': FACE_COLORS[s.face - 1] } : null,
         onclick: () => { activeSet.set(it.key, s.id); markActive(it); cardEls.get(it.key)?.querySelector('.face-panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
       }, faceIcon(s.face, 26)),
-      h('button', {
-        class: 'done-btn', type: 'button', 'aria-pressed': String(!!s.done), 'aria-label': s.done ? '完了を取り消す' : '完了',
-        onclick: () => toggleDone(it, s),
-      }, icon('check', 20, 3)));
+      // 秒数で行う Baar プロトコルは、まだのセットに「スタート」(押すと秒数のタイマー。終わると完了にして休憩へ)
+      ex.baar && timed && !s.done
+        ? h('button', { class: 'done-btn hold-start', type: 'button', 'aria-label': `セット ${label} をスタート`, onclick: () => startHold(it, s, label) }, icon('play', 20, 2.6))
+        : h('button', {
+          class: 'done-btn', type: 'button', 'aria-pressed': String(!!s.done), 'aria-label': s.done ? '完了を取り消す' : '完了',
+          onclick: () => toggleDone(it, s),
+        }, icon('check', 20, 3)));
     });
 
     return h('article', { class: `ex-card${it.pap ? ' pap' : ''}`, 'data-key': it.key },
@@ -497,6 +500,7 @@ export async function renderWorkout({ params }) {
         Object.entries(SIDE_MODES).map(([k, label]) => h('button', {
           type: 'button', role: 'radio', 'aria-checked': String(mode === k), onclick: () => setSideMode(it, k),
         }, label))) : null,
+      ex.baar ? baarBox(it) : null,
       derived,
       (lastText || bestText) ? h('p', { class: 'prev-line' },
         lastText ? `前回 ${lastText}` : '', lastText && bestText ? ' · ' : '', bestText ? `自己ベスト ${bestText}` : '') : null,
@@ -514,6 +518,38 @@ export async function renderWorkout({ params }) {
           if (first) { s.order = first.order - 0.0001; await saveSet(s); }
           sets = await listSets(w.id); activeSet.set(it.key, s.id); redrawCard(it);
         } }, '+ ウォームアップ')));
+  }
+
+  /* ---------- Baar プロトコル ---------- */
+  function baarBox(it) {
+    const b = it.baar || (it.baar = { part: BAAR.part, supplement: false });
+    const parts = BAAR_PARTS.includes(b.part) ? BAAR_PARTS : [b.part, ...BAAR_PARTS];
+    return h('div', { class: 'baar-box' },
+      h('label', { class: 'baar-check' },
+        h('input', { type: 'checkbox', checked: !!b.supplement, onchange: async (e) => { b.supplement = e.target.checked; await saveW(); } }),
+        h('span', {}, '1時間前にコラーゲンとビタミンCを摂った')),
+      h('div', { class: 'baar-part' },
+        h('label', { for: `baar-part-${it.key}` }, '部位'),
+        h('select', {
+          id: `baar-part-${it.key}`, class: 'select',
+          onchange: async (e) => { b.part = e.target.value; await saveW(); },
+        }, parts.map((p) => h('option', { value: p, selected: p === b.part }, p)))),
+      timed ? h('p', { class: 'hint' }, '各セットの ▶ を押すと秒数を数えます。最後の5秒で画面が緑になり、STOP で完了して休憩に入ります。') : null);
+  }
+
+  /** 秒数のタイマーを始める(片側のときは左の秒数) */
+  function startHold(it, s, label) {
+    const ex = exMap.get(it.exerciseId);
+    const src = (it.sideMode || 'both') === 'split' ? (s.left || {}) : s;
+    const sec = Number(src.seconds) > 0 ? Number(src.seconds) : BAAR.seconds;
+    if (src.seconds == null) { src.seconds = sec; scheduleSave(s); }
+    activeSet.set(it.key, s.id);
+    startHoldTimer({
+      seconds: sec,
+      title: `${ex?.name ?? ''} · セット ${label}`,
+      sub: [it.baar?.part, src.weight != null ? `${fmt(src.weight)}kg` : null, `${sec}秒`].filter(Boolean).join(' · '),
+      onDone: () => { if (!s.done) toggleDone(it, s); },
+    });
   }
 
   function breakdownBox(it, set, src, bar, plate, split) {

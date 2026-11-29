@@ -48,6 +48,7 @@ export async function seedIfNeeded() {
       restSec: e.restSec ?? 90,
       unit: e.unit ?? null,
       swim: e.swim || [],
+      baar: !!e.baar,
       gearId: GEAR_BY_EQUIPMENT[e.equipment] ?? null,
       favorite: false,
       hidden: false,

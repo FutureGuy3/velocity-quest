@@ -2,7 +2,7 @@
 // 段階3ではここ(特に put / remove)に同期の処理を足す。
 import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal } from './schema.js';
 import { setEstimate1RM, trialStats, betterBest, bestSet, goalProgress } from '../domain/calc.js';
-import { DEFAULT_REST_SEC } from '../domain/recordTypes.js';
+import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
 import {
   normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, cutoffInfo, DEFAULT_CONDITIONS, matchesSwimGoal,
 } from '../domain/swim.js';
@@ -188,6 +188,8 @@ export function deleteRoutine(id) { return remove('routines', id); }
 
 /** ルーティンの並び要素を作る */
 export function newRoutineItem(ex) {
+  // Baar プロトコル:30秒 × 4セット、休憩2分(部位はトレーニングの画面で選ぶ)
+  if (ex.baar) return { key: newId(), exerciseId: ex.id, restSec: BAAR.restSec, pap: false, link: null, setPlans: baarPlans(), baar: { part: BAAR.part } };
   const rest = DEFAULT_REST_SEC;
   const field = ex.recordType === 'time' ? 'seconds' : ex.recordType === 'distance_band' ? 'distance' : 'reps';
   const plan = () => (ex.recordType === 'trials' ? { warmup: false, restSec: rest } : { warmup: false, restSec: rest, [field]: field === 'reps' ? 5 : null });
@@ -325,6 +327,8 @@ export async function startWorkout({ routineId = null, date = null } = {}) {
   let order = 1;
   for (const it of items) {
     const ex = exMap.get(it.exerciseId);
+    // Baar プロトコル:部位は前回(なければルーティンの値、既定は肘)。サプリのチェックは毎回はずしておく
+    if (ex?.baar) it.baar = { part: it.baar?.part || (await getLastBaarPart(ex.id)) || BAAR.part, supplement: false };
     if (!ex || ex.recordType === 'trials') continue;
     const last = await getLastSets(it.exerciseId, { excludeWorkoutId: w.id });
     const sideMode = last[0]?.sideMode || 'both';
@@ -349,9 +353,13 @@ export async function addWorkoutItems(workoutId, exerciseIds) {
     if (!ex) continue;
     const last = await getLastSets(id, { excludeWorkoutId: w.id });
     const item = { key: newId(), exerciseId: id, restSec: DEFAULT_REST_SEC, pap: false, link: null, sideMode: last[0]?.sideMode || 'both' };
+    if (ex.baar) {
+      item.restSec = BAAR.restSec;
+      item.baar = { part: (await getLastBaarPart(id)) || BAAR.part, supplement: false };
+    }
     items.push(item);
     if (ex.recordType === 'trials') continue;
-    for (const st of await plannedSets(w, item, null, order, 1)) { await put('sets', st); order++; }
+    for (const st of await plannedSets(w, item, ex.baar ? baarPlans() : null, order, 1)) { await put('sets', st); order++; }
   }
   return put('workouts', { ...w, items });
 }
@@ -364,6 +372,15 @@ export async function setWorkoutDate(workoutId, date) {
   for (const t of (await db.trials.where('workoutId').equals(workoutId).toArray()).filter(alive)) await put('trials', { ...t, date });
   const bw = await getLatestBodyweight(date);
   return put('workouts', { ...w, date, bodyweight: w.bodyweight ?? (bw ? bw.kg : null) });
+}
+
+/** Baar プロトコルで前回選んだ部位 */
+export async function getLastBaarPart(exerciseId) {
+  for (const w of await listWorkouts()) {
+    const it = (w.items || []).find((x) => x.exerciseId === exerciseId && x.baar?.part);
+    if (it) return it.baar.part;
+  }
+  return null;
 }
 
 /** その種目の過去のメモ(日付つき、新しい順に limit 件)。今の練習は除く */

@@ -134,6 +134,7 @@ export async function renderHistoryDetail({ params }) {
     let n = 0;
     blocks.push(h('div', { class: 'card detail-ex' },
       h('h3', {}, ex.name, it.pap ? h('span', { class: 'tag-mini accent' }, 'PAP') : null),
+      it.baar ? h('p', { class: 'hint' }, `部位 ${it.baar.part || '—'} · コラーゲンとビタミンC ${it.baar.supplement ? '摂った' : '摂っていない'}`) : null,
       mine.map((s) => {
         const lbl = s.warmup ? 'W' : String(++n);
         return h('div', { class: 'detail-set' },
