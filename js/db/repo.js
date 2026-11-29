@@ -799,7 +799,8 @@ export const GOAL_METRICS = {
   trial: '試技',
   e1rm: '推定1RM',
   bodyweight: '体重',
-  series: '練習タイム',
+  series: '練習の系統',
+  swim: '水泳タイム',
 };
 
 /**
@@ -1049,10 +1050,12 @@ export async function getSeriesProgress(seriesId, mode = 'best') {
  * 日ごとの最高を日付順に [{ date, value }]
  */
 export async function getSwimGoalTimes(m) {
+  // m は目標の metric({ type, swim: { distance, stroke, pool, timings } })。swim がなければ m そのものを条件として読む
+  const cfg = m?.swim || m;
   const byDate = new Map();
   for (const t of await db.swimTimes.toArray()) {
     if (!alive(t) || t.valid === false || t.flagged || !(t.seconds > 0)) continue;
-    if (!matchesSwimGoal(t.conditions, m)) continue;
+    if (!matchesSwimGoal(t.conditions, cfg)) continue;
     const cur = byDate.get(t.date);
     if (cur == null || t.seconds < cur) byDate.set(t.date, t.seconds);
   }

@@ -86,12 +86,14 @@ export async function renderMetrics() {
 
 function goalRow(g, best, today) {
   const t = goalTexts(g, best, today);
-  const how = GOAL_METRICS[g.metric?.type] || '';
+  const type = g.metric?.type || 'manual';
+  // 手入力の秒の目標は、スイムのタイムを数えないことが分かるように
+  const how = type === 'manual' && g.unit === '秒' ? '手入力(スイムのタイムは数えません)' : (GOAL_METRICS[type] || '');
   return h('a', { class: `goal-row${g.pinned ? ' pinned' : ''}`, href: `#/goal/${g.id}`, 'aria-label': `${g.title}を編集` },
     h('div', { class: 'info' },
       g.pinned || t.achieved ? h('span', { class: 'tag' }, [g.pinned ? 'ホームに表示中' : '', t.achieved ? '達成 · 次の目標を立てられます' : ''].filter(Boolean).join(' · ')) : null,
       h('span', { class: 'title' }, `${g.title} ${t.target}${t.suffix}`),
-      h('span', { class: 'sub' }, `${how} · ${t.bestLabel} ${t.best}${t.bestDate ? `(${t.bestDate})` : ''} · あと ${t.remain}`)),
+      h('span', { class: 'sub' }, `${how ? `${how} · ` : ''}${t.bestLabel} ${t.best}${t.bestDate ? `(${t.bestDate})` : ''} · あと ${t.remain}`)),
     h('div', { class: 'right' },
       h('span', { class: 'k' }, '期限まで'),
       h('span', { class: 'num' }, t.days)));
