@@ -1,6 +1,6 @@
 // データ層。画面のコードはこのファイルの関数だけを使って読み書きする。
 // 段階3ではここ(特に put / remove)に同期の処理を足す。
-import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal } from './schema.js';
+import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal, migrateBackupTables } from './schema.js';
 import { setEstimate1RM, trialStats, betterBest, bestSet, goalProgress } from '../domain/calc.js';
 import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
 import {
@@ -1172,6 +1172,8 @@ export async function importAll(data, { mode = 'merge' } = {}) {
     })) } };
   }
   if (data.scope === 'selected' && mode !== 'merge') throw new Error('選んだ記録のファイルは「統合」でだけ読み込めます');
+  // 版6・版7より前のファイルは、片側の方式・種目のメモ・スイム練習の形を直してから読み込む
+  if ((data.schemaVersion || 1) < 7) data = { ...data, tables: migrateBackupTables(data.tables, data.schemaVersion || 1) };
   const report = {};
   await db.transaction('rw', SYNC_TABLES.map((t) => db[t]), async () => {
     for (const t of SYNC_TABLES) {
