@@ -32,6 +32,7 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
     gearId: exercise?.gearId ?? '',
     unit: exercise?.unit ?? 'cm',
     hidden: exercise?.hidden ?? false,
+    videoUrl: exercise?.videoUrl ?? '',
   };
 
   openOverlay({
@@ -52,6 +53,10 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
         const usesWeight = ['weight_reps', 'bw_plus', 'bw_minus', 'weight_time'].includes(st.recordType);
         return h('form', { class: 'form', novalidate: true, onsubmit: (e) => { e.preventDefault(); save(api); } },
           field('名前', h('input', { id: 'ex-name', class: 'input', value: st.name, autocomplete: 'off', placeholder: '例:スミス・ランジ', oninput: (e) => { st.name = e.target.value; } })),
+          field('動き方の動画(YouTube のリンク。なくてもよい)', h('input', {
+            id: 'ex-video', class: 'input', type: 'url', inputmode: 'url', autocomplete: 'off', value: st.videoUrl, placeholder: 'https://youtu.be/...',
+            oninput: (e) => { st.videoUrl = e.target.value; },
+          }), 'YouTube で動画を開き「共有」→「リンクをコピー」して貼り付けます。トレーニング中に種目の名前の横の動画ボタンで再生できます。'),
           h('div', { class: 'row2' },
             field('部位', sel('ex-part', 'bodyPart', BODY_PARTS.map((b) => [b, b]))),
             field('器具', sel('ex-equip', 'equipment', EQUIPMENT.map((b) => [b, b])))),
@@ -105,6 +110,7 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
       favorite: st.favorite,
       swim: st.swim,
       hidden: st.hidden,
+      videoUrl: st.videoUrl.trim() || null,
       order: exercise?.order ?? 10000,
     });
     toast(isNew ? '種目を登録しました' : '保存しました');

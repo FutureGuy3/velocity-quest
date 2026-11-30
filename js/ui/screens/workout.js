@@ -5,6 +5,8 @@ import { openPicker } from '../components/picker.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { createRestTimer } from '../components/restTimer.js';
 import { startHoldTimer } from '../components/countdown.js';
+import { openExerciseVideo } from '../components/exerciseVideo.js';
+import { openExerciseForm } from '../components/exerciseForm.js';
 
 /** 秒数で行う記録の型(各セットに ▶ を出して秒数を数える) */
 const HOLD_TYPES = ['time', 'weight_time'];
@@ -435,7 +437,12 @@ export async function renderWorkout({ params }) {
         h('span', { class: 'tags' },
           it.pap ? h('span', { class: 'tag-mini accent' }, 'PAP 3分') : h('span', { class: 'tag-mini' }, `休憩 ${restText(restOf(it))}`)),
         linkBanner(it, i)),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${ex?.name ?? ''}のメニュー`, onclick: () => itemMenu(it, i) }, icon('more')));
+      h('div', { class: 'ex-head-actions' },
+        ex ? h('button', {
+          class: `icon-btn${ex.videoUrl ? ' has-video' : ''}`, type: 'button', 'aria-label': `${ex.name}の動き方の動画`,
+          onclick: () => openExerciseVideo(ex, { onEdit: () => openExerciseForm({ exercise: ex, onSaved: async () => { exMap = await getExerciseMap(); redrawCard(it); } }) }),
+        }, icon('video')) : null,
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${ex?.name ?? ''}のメニュー`, onclick: () => itemMenu(it, i) }, icon('more'))));
   }
 
   function linkBanner(it, i) {
