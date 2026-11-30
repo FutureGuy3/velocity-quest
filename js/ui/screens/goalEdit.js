@@ -223,11 +223,11 @@ export async function renderGoalEdit({ params }) {
       h('p', { class: 'label' }, 'ホームに出るベスト'),
       h('p', { class: 'num', style: { fontSize: '18px', fontWeight: 700 } }, used),
       h('p', { class: 'label', style: { marginTop: '10px' } }, `ベストに数えているタイム(${counted.length}本)`),
-      counted.length ? counted.slice(0, 5).map((t) => line(t, `${optionLabel('pool', normalizeConditions(t.conditions).pool)}・${optionLabel('timing', normalizeConditions(t.conditions).timing)}`))
+      counted.length ? counted.map((t) => line(t, `${optionLabel('pool', normalizeConditions(t.conditions).pool)}・${optionLabel('timing', normalizeConditions(t.conditions).timing)}`))
         : h('p', { class: 'hint' }, 'まだありません。'),
       notCounted.length ? [
         h('p', { class: 'label', style: { marginTop: '10px' } }, `同じ距離・泳法で数えていないタイム(${notCounted.length}本)`),
-        notCounted.slice(0, 5).map((t) => line(t, reasonOf(t))),
+        notCounted.map((t) => line(t, reasonOf(t))),
         h('p', { class: 'hint' }, '数えたいときは、上のプールや計測方法のボタンで足すか、そのタイムを開いて条件を直してください。'),
       ] : null);
   }
