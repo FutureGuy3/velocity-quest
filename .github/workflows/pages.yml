@@ -55,7 +55,8 @@ jobs:
           else
             git init -q tmp && cd tmp
             git fetch -q --filter=blob:none "https://github.com/${{ github.repository }}.git" '+refs/heads/*:refs/remotes/origin/*'
-            b=$(git for-each-ref --sort=-committerdate --format='%(refname:lstrip=3)' refs/remotes/origin | grep -v '^main$' | head -n 1)
+            # main にまだ入っていない変更があるブランチのうち、いちばん新しいもの(なければ main)
+            b=$(git for-each-ref --sort=-committerdate --no-merged=refs/remotes/origin/main --format='%(refname:lstrip=3)' refs/remotes/origin | grep -v '^main$' | head -n 1)
             echo "branch=${b:-main}" >> "$GITHUB_OUTPUT"
           fi
 
@@ -81,5 +82,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: 公開された版を確かめる
+        run: |
+          sleep 20
+          for p in "" "preview/"; do
+            v=$(curl -s "https://futureguy3.github.io/velocity-quest/${p}js/version.js?t=$(date +%s)" | grep -o "'[0-9.]*'" || true)
+            echo "/velocity-quest/${p} の版: ${v:-取れませんでした}"
+          done

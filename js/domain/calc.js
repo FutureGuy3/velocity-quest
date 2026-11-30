@@ -70,7 +70,7 @@ export function setEstimate1RM(recordType, set, bodyweight = null) {
 /**
  * セットの「良さ」の値(自己ベストの比較に使う。大きいほど良い)
  * weight_reps / bw_plus / bw_minus: 推定1RM(bw系は体重が無ければ加重・アシストで比べる)
- * reps: 回数 / time: 秒 / height_reps: 高さ / contacts: 接地回数 / distance_band: 距離
+ * reps: 回数 / time: 秒 / weight_time: 重さ / height_reps: 高さ / contacts: 接地回数 / distance_band: 距離
  */
 export function setScore(recordType, set, bodyweight = null) {
   if (!set || set.warmup) return null;
@@ -91,6 +91,7 @@ export function setScore(recordType, set, bodyweight = null) {
     }
     case 'reps': return best((s) => num(s.reps));
     case 'time': return best((s) => num(s.seconds));
+    case 'weight_time': return best((s) => num(s.weight));
     case 'height_reps': return best((s) => num(s.heightCm));
     case 'contacts': return best((s) => num(s.contacts));
     case 'distance_band': return best((s) => num(s.distance));
@@ -177,6 +178,12 @@ export function formatElapsed(ms) {
 }
 
 /** 数値の表示(不要な末尾の0を出さない) */
+/** 試技の値の表示。m/s(飛び込み水平速度など)は常に小数2桁(4.50) */
+export function fmtTrial(n, unit) {
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  return unit === 'm/s' ? Number(n).toFixed(2) : fmt(n, 2);
+}
+
 export function fmt(n, maxDigits = 2) {
   if (n == null || !Number.isFinite(Number(n))) return '—';
   return String(round(Number(n), maxDigits));
@@ -210,4 +217,30 @@ export function formatSeconds(sec, digits = 2) {
   const m = Math.floor(a / 60);
   const rest = (a - m * 60).toFixed(digits).padStart(digits + 3, '0');
   return `${sign}${m}:${rest}`;
+}
+
+/**
+ * 1回の練習の合計(完了したセット。ウォームアップも含める)
+ * sets: 完了したセット。recordTypeOf(exerciseId) で記録の型を返す。bodyweight はその日の体重
+ * 総挙上重量:重さ×回数の合計。片側は左右を足す。自重+加重は(体重+加重)、自重−アシストは(体重−アシスト)で数える
+ * → { volume, exercises, sets, reps }
+ */
+export function workoutTotals(sets, recordTypeOf, bodyweight = null) {
+  let volume = 0, reps = 0, count = 0;
+  const exercises = new Set();
+  for (const s of sets) {
+    if (!s || !s.done) continue;
+    const rt = recordTypeOf(s.exerciseId);
+    if (rt === 'trials') continue;
+    count++;
+    exercises.add(s.exerciseId);
+    const sides = s.sideMode === 'split' ? [s.left || {}, s.right || {}] : [s];
+    for (const side of sides) {
+      const r = num(side.reps) ?? 0;
+      reps += r;
+      const load = rt === 'weight_reps' ? num(side.weight) : effectiveLoad(rt, side, bodyweight);
+      if (load != null && r) volume += load * r;
+    }
+  }
+  return { volume: round(volume, 1), exercises: exercises.size, sets: count, reps };
 }

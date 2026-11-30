@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velocity Quest の更新</title>
+<style>
+  body { margin: 0; background: #0B0B0C; color: #F4F4F5; font-family: 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; line-height: 1.6; }
+  main { max-width: 480px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .box { background: #161618; border: 1px solid #2A2A2E; border-radius: 16px; padding: 14px 16px; margin: 12px 0; }
+  .k { color: #A1A1AA; font-size: 12px; }
+  .v { font-size: 22px; font-weight: 700; }
+  button, a.btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; border-radius: 12px; border: none; background: #FF6A1A; color: #0B0B0C; font-size: 16px; font-weight: 700; text-decoration: none; margin-top: 12px; }
+  a.btn.ghost { background: #161618; color: #F4F4F5; border: 1px solid #2A2A2E; }
+  .note { color: #A1A1AA; font-size: 13px; }
+  #log { white-space: pre-wrap; font-size: 12px; color: #A1A1AA; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Velocity Quest の更新</h1>
+  <p class="note">このページは、スマホに残った古い版を入れ替えるためのページです。<b>記録は消えません</b>(消すのはアプリの部品だけです)。</p>
+  <div class="box">
+    <div class="k">場所</div><div class="v" id="where">—</div>
+    <div class="k" style="margin-top:8px">この端末に残っている版</div><div class="v" id="cached">確かめています…</div>
+  </div>
+  <p class="note">入れ替えたあと、アプリの画面のいちばん下に出る「版」の番号で、新しくなったかを確かめてください。</p>
+  <button id="go" type="button">最新の版に入れ替える</button>
+  <a class="btn ghost" href="./">入れ替えずにアプリを開く</a>
+  <div class="box">
+    <div class="k">記録の保存場所(この端末)</div>
+    <div id="dbs" style="font-size:14px">確かめています…</div>
+  </div>
+  <div id="reset" class="box" style="display:none;border-color:#7F1D1D">
+    <div style="font-weight:700">テスト版の記録を消して作り直す</div>
+    <p class="note">テスト版で「記録の保存場所を開いています」のまま止まるときに使います。消えるのは<b>テスト版の記録だけ</b>で、本番の記録は消えません(保存場所が別です)。作り直したあと、本番で「書き出す」→ テスト版で「読み込む」をすれば、記録を戻せます。</p>
+    <button id="resetBtn" type="button" style="background:#7F1D1D;color:#F4F4F5">テスト版の記録を消して作り直す</button>
+    <p id="resetStatus" class="note" style="margin-top:10px;color:#F4F4F5"></p>
+  </div>
+  <p id="log"></p>
+</main>
+<script>
+// このページはオフライン用の保存(キャッシュ)に入れないので、いつもネットから読み込まれる。
+// 古い版のアプリに邪魔されずに、この場所の Service Worker とキャッシュを消せる。記録(IndexedDB)には触らない。
+(async () => {
+  const scope = new URL('./', location.href).href;
+  const scopePath = new URL(scope).pathname;
+  const log = (t) => { document.getElementById('log').textContent += t + '\n'; };
+  const isPreview = scopePath.includes('/preview/');
+  document.getElementById('where').textContent = isPreview ? 'テスト版' : '本番';
+
+  // 記録の保存場所の一覧(名前と形の版。Dexie は版を10倍して保存する)
+  try {
+    const list = indexedDB.databases ? await indexedDB.databases() : null;
+    document.getElementById('dbs').textContent = list
+      ? (list.filter((d) => d.name && d.name.startsWith('velocity-quest')).map((d) => `${d.name === 'velocity-quest-preview' ? 'テスト版' : d.name === 'velocity-quest' ? '本番' : d.name}:形 ${d.version / 10}`).join(' / ') || 'なし')
+      : 'この端末では確かめられません';
+  } catch (e) { document.getElementById('dbs').textContent = '確かめられませんでした: ' + e.message; }
+
+  // テスト版だけ:テスト版の記録の保存場所を消して作り直す(本番の 'velocity-quest' には触らない)
+  if (isPreview) {
+    document.getElementById('reset').style.display = '';
+    const status = (t) => { document.getElementById('resetStatus').textContent = t; log(t); };
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      if (!confirm('テスト版の記録を消して作り直します。本番の記録は消えません。よろしいですか?')) return;
+      const btn = document.getElementById('resetBtn');
+      btn.disabled = true; btn.style.opacity = '0.5';
+      status('テスト版の記録の保存場所を消しています…');
+      let finished = false;
+      const req = indexedDB.deleteDatabase('velocity-quest-preview');
+      req.onblocked = () => status('ほかのページがテスト版の記録を開いたままのため、待っています。');
+      req.onerror = () => { finished = true; status('消せませんでした: ' + (req.error && req.error.message)); };
+      req.onsuccess = () => { finished = true; status('消しました。テスト版を開きます…'); setTimeout(() => location.replace('./?v=' + Date.now() + '#/home'), 800); };
+      setTimeout(() => {
+        if (finished) return;
+        status('消す処理が止まっています。テスト版を開いたままのページが残っています。'
+          + 'Brave を完全に終了し(最近使ったアプリの一覧で Brave を上にスワイプ)、Brave を開き直して、テスト版のアプリは開かずにこのページだけを開いて、もう一度押してください。');
+      }, 10000);
+    });
+  }
+
+  try {
+    const names = (await caches.keys()).filter((k) => k.startsWith('vq-app-' + scopePath + '-'));
+    document.getElementById('cached').textContent = names.map((k) => k.slice(('vq-app-' + scopePath + '-').length)).join(', ') || 'なし';
+  } catch (e) { document.getElementById('cached').textContent = '—'; }
+
+  document.getElementById('go').addEventListener('click', async () => {
+    try {
+      for (const r of await navigator.serviceWorker.getRegistrations()) {
+        if (r.scope === scope) { await r.unregister(); log('オフライン用のしくみを外しました'); }
+      }
+      for (const k of await caches.keys()) {
+        if (!k.startsWith('vq-app-')) continue;
+        if (k.startsWith('vq-app-' + scopePath + '-') || /^vq-app-\d/.test(k)) { await caches.delete(k); log('古い部品を消しました: ' + k); continue; }
+        // ほかの場所(本番)のキャッシュに入りこんだ、この場所の部品も消す
+        const c = await caches.open(k);
+        for (const req of await c.keys()) if (req.url.startsWith(scope)) await c.delete(req);
+      }
+    } catch (e) { log('一部を消せませんでした: ' + e.message); }
+    // その場で新しいしくみを入れ、部品をすべて新しく取りそろえ終わるのを待つ(古い部品が混ざらないように)
+    try {
+      log('新しい版の部品を取りそろえています…');
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      await new Promise((resolve) => {
+        const done = () => resolve();
+        const watch = (w) => { if (!w) return; if (w.state === 'activated') done(); w.addEventListener('statechange', () => { if (w.state === 'activated' || w.state === 'redundant') done(); }); };
+        if (reg.active && !reg.installing && !reg.waiting) return done();
+        watch(reg.installing); watch(reg.waiting); watch(reg.active);
+        reg.addEventListener('updatefound', () => watch(reg.installing));
+        setTimeout(done, 30000);
+      });
+      log('取りそろえました');
+    } catch (e) { log('しくみを入れられませんでした: ' + e.message); }
+    log('最新の版を開きます…');
+    location.replace('./?v=' + Date.now() + '#/home');
+  });
+})();
+</script>
+</body>
+</html>

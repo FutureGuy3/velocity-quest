@@ -1,14 +1,15 @@
-// ホーム:目標の常時表示、今日の体重、記録中のトレーニング、ルーティン一覧と開始
+// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、今日の体重、ルーティン一覧と開始
 import { h, icon, mount, toast, formatDateJa, formatDateShort } from '../dom.js';
 import {
   localDate, IS_PREVIEW,
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLatestBodyweight, saveBodyweight,
-  listRoutines, getRoutineLastDates,
-  getActiveWorkout, startWorkout, deleteWorkout,
+  listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates,
+  getActiveWorkout, startWorkout, deleteWorkout, getActivePoolSession,
 } from '../../db/repo.js';
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
+import { startPool } from './pool.js';
 import { actionSheet } from '../components/overlay.js';
 import { PRESETS } from '../../domain/presets.js';
 import { createRoutineFromPreset } from '../../db/repo.js';
@@ -30,11 +31,12 @@ export function choosePreset() {
 
 export async function renderHome() {
   const today = localDate();
-  const [goals, active, routines, lastDates, todayBw, latestBw] = await Promise.all([
+  const [goals, active, routines, lastDates, todayBw, latestBw, activePool] = await Promise.all([
     getPinnedGoals(), getActiveWorkout(), listRoutines(), getRoutineLastDates(),
-    getBodyweightOn(today), getLatestBodyweight(),
+    getBodyweightOn(today), getLatestBodyweight(), getActivePoolSession(),
   ]);
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
+  const [swimRoutines, swimLast] = await Promise.all([listSwimRoutines(), getSwimRoutineLastDates()]);
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
@@ -43,20 +45,28 @@ export async function renderHome() {
         h('span', { class: 'topbar-sub' }, formatDateJa(today))),
       h('button', { class: 'icon-btn', 'aria-label': '設定', onclick: () => navigate('/settings') }, icon('settings'))),
 
+    // 記録中があれば一番上に「再開」を出す
+    active ? activeCard(active) : null,
+    activePool ? activePoolCard(activePool) : null,
     goals.length ? goalCarousel(goals, bests, today) : goalEmpty(),
     bodyweightCard(today, todayBw, latestBw),
-    active ? activeCard(active) : null,
 
+    // ホームは 再開・目標・体重・ルーティン(▶で開始)だけ。作成・編集はジムタブ
     h('div', { class: 'section-head' },
       h('h2', {}, 'ルーティン'),
-      h('div', { style: { display: 'flex', gap: '16px' } },
-        h('button', { class: 'link-btn', type: 'button', onclick: choosePreset }, 'プリセット'),
-        h('a', { href: '#/routine/new' }, '+ 新規作成'))),
+      h('a', { href: '#/workout' }, 'ジムで編集')),
     h('div', { class: 'stack' },
-      routines.length
-        ? routines.map((r) => routineRow(r, lastDates.get(r.id), active))
-        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。「+ 新規作成」から作れます。'),
-      h('button', { class: 'btn btn-dashed btn-block', onclick: () => start(null, active) }, 'ルーティンなしで開始')),
+      routines.length || swimRoutines.length
+        ? [
+          ...routines.map((r) => routineRow(r, lastDates.get(r.id), active)),
+          // スイムのルーティン(編集はスイムタブ)
+          ...swimRoutines.map((r) => h('div', { class: 'routine-row' },
+            h('div', { class: 'info' },
+              h('span', { class: 'name' }, h('span', { class: 'tag-mini', style: { marginRight: '6px' } }, 'スイム'), r.name),
+              h('span', { class: 'meta' }, `${(r.blocks || []).length}ブロック · ${swimLast.get(r.id) ? `前回 ${formatDateShort(swimLast.get(r.id))}` : '未実施'}`)),
+            h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play')))),
+        ]
+        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。ジムタブ・スイムタブで作れます。')),
 
     h('p', { class: 'version-note' }, `版 ${self.VQ_VERSION}`),
   ), { showNav: true, navKey: 'home' });
@@ -189,10 +199,20 @@ function activeCard(w) {
     h('div', {},
       h('p', { class: 'label', style: { color: 'var(--accent)', fontWeight: 700 } }, '記録中'),
       h('p', { style: { fontSize: '15px', fontWeight: 700 } }, w.title || 'トレーニング'),
-      h('p', { class: 'label' }, `${dateNote}${hhmm} 開始 · ${w.items.length}種目`)),
+      h('p', { class: 'label' }, w.backfill ? `${formatDateShort(w.date)} の分 · ${w.items.length}種目` : `${dateNote}${hhmm} 開始 · ${w.items.length}種目`)),
     h('div', { class: 'row' },
       h('button', { class: 'btn btn-primary', onclick: () => navigate(`/workout/${w.id}`) }, '再開'),
       h('button', { class: 'btn btn-ghost', onclick: () => discard(w) }, '破棄')));
+}
+
+function activePoolCard(s) {
+  return h('section', { class: 'active-card', 'aria-label': '記録中のスイム練習' },
+    h('div', {},
+      h('p', { class: 'label', style: { color: 'var(--accent)', fontWeight: 700 } }, '記録中'),
+      h('p', { style: { fontSize: '15px', fontWeight: 700 } }, 'スイム練習'),
+      h('p', { class: 'label' }, formatDateShort(s.date))),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn btn-primary', onclick: () => navigate(`/pool/${s.id}`) }, '再開')));
 }
 
 async function discard(w) {
@@ -207,7 +227,7 @@ async function discard(w) {
 function routineRow(r, lastDate, active) {
   const meta = `${r.items.length}種目 · ${lastDate ? `前回 ${formatDateShort(lastDate)}` : '未実施'}`;
   return h('div', { class: 'routine-row' },
-    h('a', { class: 'info', href: `#/routine/${r.id}`, 'aria-label': `${r.name}を編集` },
+    h('div', { class: 'info' },
       h('span', { class: 'name' }, r.name),
       h('span', { class: 'meta' }, meta)),
     h('button', { class: 'play-btn', 'aria-label': `${r.name}を開始`, onclick: () => start(r.id, active) }, icon('play')));

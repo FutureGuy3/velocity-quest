@@ -1,21 +1,26 @@
 // 目標の作成・編集
-import { h, icon, mount, toast, formatDateShort } from '../dom.js';
+import { h, icon, mount, toast, formatDateYmd } from '../dom.js';
 
 /** 2026-10-15 → 2026/10/15(過去の記録は年もわかるように) */
 const formatDateJaShort = (d) => d.replace(/-/g, '/');
 import {
   getGoal, saveGoal, deleteGoal, listExercises, getExerciseMap, localDate,
-  getGoalBest, getGoalHistory, setNextGoal, saveGoalTargets, saveGoalBestLog,
+  getGoalBest, getGoalHistory, setNextGoal, saveGoalTargets, saveGoalBestLog, listSeries, listAllSwimTimes,
 } from '../../db/repo.js';
-import { parseNumber, goalProgress } from '../../domain/calc.js';
+import { parseNumber, goalProgress, formatSeconds } from '../../domain/calc.js';
 import { openOverlay } from '../components/overlay.js';
 import { miniChart } from '../components/miniChart.js';
 import { BODY_PARTS } from '../../domain/recordTypes.js';
 import { GOAL_UNITS, fmtGoalValue } from '../goalFormat.js';
 import { back } from '../../router.js';
+import { CONDITIONS, SWIM_GOAL_DEFAULT, swimGoalName, matchesSwimGoal, normalizeConditions, optionLabel } from '../../domain/swim.js';
+
+const SWIM_GOAL_DISTANCES = [25, 50, 100, 200, 400, 800, 1500];
 
 const METRICS = [
   { key: 'manual', label: '手入力' },
+  { key: 'swim', label: '水泳タイム' },
+  { key: 'series', label: '練習の系統' },
   { key: 'trial', label: '試技' },
   { key: 'e1rm', label: '推定1RM' },
   { key: 'bodyweight', label: '体重' },
@@ -31,6 +36,8 @@ export async function renderGoalEdit({ params }) {
     return;
   }
   const exMap = await getExerciseMap();
+  const seriesList = await listSeries();
+  const swimTimes = await listAllSwimTimes();
   const visible = await listExercises();
   const trialExercises = [...exMap.values()].filter((e) => e.recordType === 'trials' && (!e.hidden || e.id === existing?.metric?.exerciseId));
   const e1rmExercises = visible.filter((e) => E1RM_TYPES.includes(e.recordType));
@@ -44,6 +51,8 @@ export async function renderGoalEdit({ params }) {
     title: existing.title || '',
     metricType: existing.metric?.type || 'manual',
     exerciseId: existing.metric?.exerciseId || '',
+    seriesId: existing.metric?.seriesId || '',
+    swim: { ...SWIM_GOAL_DEFAULT, ...(existing.metric?.type === 'swim' ? existing.metric.swim : {}) },
     stat: existing.metric?.stat || 'best',
     target: existing.target != null ? fmtGoalValue(existing.target, existing.unit) : '',
     unit: existing.unit || '秒',
@@ -53,7 +62,7 @@ export async function renderGoalEdit({ params }) {
     bestDate: existing.manualBest?.date || '',
     pinned: !!existing.pinned,
   } : {
-    title: '', metricType: 'manual', exerciseId: '', stat: 'best',
+    title: '', metricType: 'manual', exerciseId: '', seriesId: '', stat: 'best', swim: { ...SWIM_GOAL_DEFAULT },
     target: '', unit: '秒', direction: 'lower', deadline: '', bestValue: '', bestDate: '',
     pinned: true,
   };
@@ -68,6 +77,15 @@ export async function renderGoalEdit({ params }) {
       if (!e1rmExercises.some((e) => e.id === st.exerciseId)) st.exerciseId = e1rmExercises[0]?.id || '';
       st.unit = 'kg';
       st.direction = 'higher';
+    } else if (type === 'swim') {
+      st.exerciseId = '';
+      st.unit = '秒';
+      st.direction = 'lower';
+    } else if (type === 'series') {
+      st.exerciseId = '';
+      if (!seriesList.some((s) => s.id === st.seriesId)) st.seriesId = seriesList[0]?.id || '';
+      st.unit = '秒';
+      st.direction = 'lower';
     } else if (type === 'bodyweight') {
       st.exerciseId = '';
       st.unit = 'kg';
@@ -84,6 +102,8 @@ export async function renderGoalEdit({ params }) {
     if (st.metricType === 'trial') return ex ? `${ex.name}${st.stat === 'average' ? '(平均)' : ''}` : '';
     if (st.metricType === 'e1rm') return ex ? `${ex.name} 推定1RM` : '';
     if (st.metricType === 'bodyweight') return '体重';
+    if (st.metricType === 'series') return seriesList.find((s) => s.id === st.seriesId)?.name || '';
+    if (st.metricType === 'swim') return swimGoalName(st.swim);
     return '';
   }
 
@@ -96,8 +116,10 @@ export async function renderGoalEdit({ params }) {
     if (!title) errors.push('名前を入れてください');
     if (target == null) errors.push(clock ? '目標値を数字で入れてください(例 30.00 や 1:02.50)' : '目標値を数字で入れてください');
     if ((st.metricType === 'trial' || st.metricType === 'e1rm') && !st.exerciseId) errors.push('種目を選んでください');
+    if (st.metricType === 'swim' && !st.swim.timings.length) errors.push('ベストに数える計測方法を1つ以上選んでください');
+    if (st.metricType === 'series' && !st.seriesId) errors.push('練習タイムの系統を選んでください(スイム練習やタイム記録でタイムを入れると系統ができます)');
     let manualBest = null;
-    if (st.metricType !== 'bodyweight' && st.bestValue.trim()) {
+    if (st.metricType === 'manual' && st.bestValue.trim()) {
       const v = parseNumber(st.bestValue, { allowClock: clock });
       if (v == null) errors.push('ベストを数字で入れてください');
       else manualBest = { value: v, date: st.bestDate || null };
@@ -110,7 +132,9 @@ export async function renderGoalEdit({ params }) {
       metric: {
         type: st.metricType,
         exerciseId: st.exerciseId || null,
+        seriesId: st.metricType === 'series' ? st.seriesId : null,
         stat: st.metricType === 'trial' ? st.stat : null,
+        swim: st.metricType === 'swim' ? { ...st.swim } : null,
       },
       target,
       unit: st.unit,
@@ -140,14 +164,72 @@ export async function renderGoalEdit({ params }) {
     oninput: (e) => { st[key] = e.target.value; }, ...props,
   });
 
-  function segmented(label, options, key, onPick) {
+  function segmented(label, options, key, onPick, cols = 0) {
     return h('div', { class: 'field' },
       h('span', { class: 'label', id: `seg-${key}` }, label),
-      h('div', { class: 'segmented', role: 'radiogroup', 'aria-labelledby': `seg-${key}` },
+      h('div', { class: `segmented${cols ? ' grid' : ''}`, style: cols ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : null, role: 'radiogroup', 'aria-labelledby': `seg-${key}` },
         options.map((o) => h('button', {
           type: 'button', role: 'radio', 'aria-checked': String(st[key] === o.key),
           onclick: () => (onPick ? onPick(o.key) : (st[key] = o.key, render())),
         }, o.label))));
+  }
+
+  /** 水泳タイムの目標:距離・泳法・プール・ベストに数える計測方法 */
+  function swimFields() {
+    const sw = st.swim;
+    const opts = (key) => CONDITIONS.find((c) => c.key === key).options;
+    const dists = [...new Set([...SWIM_GOAL_DISTANCES, Number(sw.distance)])].sort((a, b) => a - b);
+    const chip = (on, label, onclick) => h('button', { type: 'button', class: 'cond-opt', role: 'checkbox', 'aria-checked': String(on), onclick }, label);
+    return [
+      h('div', { class: 'row2' },
+        field('距離', h('select', { id: 'goal-swim-dist', class: 'select', onchange: (e) => { sw.distance = Number(e.target.value); render(); } },
+          dists.map((d) => h('option', { value: d, selected: d === Number(sw.distance) }, `${d}m`)))),
+        field('泳法', h('select', { id: 'goal-swim-stroke', class: 'select', onchange: (e) => { sw.stroke = e.target.value; render(); } },
+          opts('stroke').map(([v, l]) => h('option', { value: v, selected: v === sw.stroke }, l))))),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, 'プール'),
+        h('div', { class: 'cond-opts' }, [['long', '長水路'], ['short', '短水路'], ['any', 'どちらでも']].map(([v, l]) => h('button', {
+          type: 'button', class: 'cond-opt', role: 'radio', 'aria-checked': String(sw.pool === v), onclick: () => { sw.pool = v; render(); },
+        }, l)))),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, 'ベストに数える計測方法'),
+        h('div', { class: 'cond-opts' }, opts('timing').map(([v, l]) => chip(sw.timings.includes(v), l, () => {
+          sw.timings = sw.timings.includes(v) ? sw.timings.filter((x) => x !== v) : [...sw.timings, v];
+          render();
+        })))),
+      h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'スイム練習・タイム記録のタイムのうち、この距離・泳法・プールで選んだ計測方法のタイムからベストを出します。過去の大会の記録は、スイムタブの「タイム記録」で日付を選んで入れてください。'),
+    ];
+  }
+
+  /** 水泳タイムの目標:どのタイムを数え、どれを数えていないか(理由つき)と、ホームに出るベスト */
+  function swimCheck() {
+    const sw = st.swim;
+    const sameEvent = swimTimes.filter((t) => {
+      const n = normalizeConditions(t.conditions);
+      return Number(n.distance) === Number(sw.distance) && n.stroke === sw.stroke;
+    });
+    const counted = sameEvent.filter((t) => matchesSwimGoal(t.conditions, sw)).sort((a, b) => a.seconds - b.seconds);
+    const reasonOf = (t) => {
+      const n = normalizeConditions(t.conditions);
+      const r = [];
+      if (sw.pool !== 'any' && n.pool !== sw.pool) r.push(`プールが${optionLabel('pool', n.pool)}`);
+      if (!sw.timings.includes(n.timing)) r.push(`計測が${optionLabel('timing', n.timing)}`);
+      return r.join('、');
+    };
+    const notCounted = sameEvent.filter((t) => !matchesSwimGoal(t.conditions, sw)).sort((a, b) => b.date.localeCompare(a.date));
+    const rec = counted[0] || null;
+    const used = rec ? `${formatSeconds(rec.seconds)}秒(${formatDateYmd(rec.date)})` : '—(まだありません)';
+    const line = (t, extra) => h('div', { class: 'swim-check-row' },
+      h('span', {}, formatDateYmd(t.date)), h('span', { class: 'num' }, `${formatSeconds(t.seconds)}秒`), h('span', { class: 'k' }, extra));
+    return h('div', { class: 'card swim-check' },
+      h('p', { class: 'label' }, 'ホームに出るベスト'),
+      h('p', { class: 'num', style: { fontSize: '18px', fontWeight: 700 } }, used),
+      h('p', { class: 'label', style: { marginTop: '10px' } }, `ベストに数えているタイム(${counted.length}本)`),
+      counted.length ? counted.map((t) => line(t, `${optionLabel('pool', normalizeConditions(t.conditions).pool)}・${optionLabel('timing', normalizeConditions(t.conditions).timing)}`))
+        : h('p', { class: 'hint' }, 'まだありません。'),
+      notCounted.length ? [
+        h('p', { class: 'label', style: { marginTop: '10px' } }, `同じ距離・泳法で数えていないタイム(${notCounted.length}本)`),
+        notCounted.map((t) => line(t, reasonOf(t))),
+        h('p', { class: 'hint' }, '数えたいときは、上のプールや計測方法のボタンで足すか、そのタイムを開いて条件を直してください。'),
+      ] : null);
   }
 
   function exerciseSelect(list) {
@@ -252,7 +334,7 @@ export async function renderGoalEdit({ params }) {
                 if (eIn.value < sIn.value) { toast('終えた日は、立てた日と同じか後にしてください'); return; }
               }
               const cur = targets[targets.length - 1];
-              if (isAdd && cur && sIn.value > cur.setOn) { toast(`いまの目標(${formatDateShort(cur.setOn)}に立てた)より前の日付で入れてください`); return; }
+              if (isAdd && cur && sIn.value > cur.setOn) { toast(`いまの目標(${formatDateYmd(cur.setOn)}に立てた)より前の日付で入れてください`); return; }
               const entry = { value, setOn: sIn.value, endedOn: isCurrent ? null : eIn.value, result: isCurrent ? null : seg.get(), deadline: dIn.value || null };
               const next = targets.slice();
               if (isAdd) next.push(entry); else next[i] = entry;
@@ -314,7 +396,7 @@ export async function renderGoalEdit({ params }) {
           !isAdd ? h('button', {
             class: 'btn btn-danger btn-block', type: 'button',
             onclick: async () => {
-              if (!confirm(`${formatDateShort(x.date)} の ${f(x.value)}${unit} を消しますか?`)) return;
+              if (!confirm(`${formatDateYmd(x.date)} の ${f(x.value)}${unit} を消しますか?`)) return;
               await saveGoalBestLog(existing.id, bestLog.filter((_, k) => k !== i));
               toast('消しました'); api.close(); reload();
             },
@@ -327,7 +409,7 @@ export async function renderGoalEdit({ params }) {
       // いまの目標は期限まで(期限がなければ今日まで)線を引く
       from: t.setOn, to: t.endedOn || (t.deadline && t.deadline > today ? t.deadline : null), value: t.value, result: t.result,
     }));
-    const showBestLog = existing.metric?.type !== 'bodyweight';
+    const showBestLog = (existing.metric?.type || 'manual') === 'manual';
 
     historySection = h('div', { class: 'stack', style: { marginBottom: '6px' } },
       achieved ? h('div', { class: 'achieved-banner' },
@@ -339,15 +421,17 @@ export async function renderGoalEdit({ params }) {
         miniChart({
           points: hist.bests.map((b) => ({ date: b.date, value: b.value })), steps, today,
           better: lower ? 'lower' : 'higher', format: f, label: '目標値とベストの推移',
+          // タイムの目標は1秒ごとに線を引く
+          tickStep: existing.unit === '秒' ? 1 : null,
         }),
         h('p', { class: 'hint' }, '破線が目標値(○は達成)、オレンジの点と線がベスト。行を押すと直せます。'),
         h('div', { class: 'trial-past' },
           targets.map((t, i) => ({ t, i })).reverse().map(({ t, i }) => h('button', {
             class: 'target-row', type: 'button', onclick: () => editTarget(i), 'aria-label': `${f(t.value)}${unit} の目標を直す`,
           },
-          h('span', {}, `${formatDateShort(t.setOn)}〜${t.endedOn ? formatDateShort(t.endedOn) : 'いま'}`),
+          h('span', {}, `${formatDateYmd(t.setOn)}〜${t.endedOn ? formatDateYmd(t.endedOn) : 'いま'}`),
           h('span', { class: 'num' }, `${f(t.value)}${unit}`),
-          h('span', { class: `tag-mini${t.result === 'achieved' ? ' accent' : ''}` }, t.result ? RESULT[t.result] : (t.deadline ? `期限 ${formatDateShort(t.deadline)}` : 'いまの目標'))))),
+          h('span', { class: `tag-mini${t.result === 'achieved' ? ' accent' : ''}` }, t.result ? RESULT[t.result] : (t.deadline ? `期限 ${formatDateYmd(t.deadline)}` : 'いまの目標'))))),
         h('div', { class: 'card-actions' },
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => editTarget(null) }, '+ 過去の目標'),
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: openNext }, '次の目標を立てる'))),
@@ -356,7 +440,7 @@ export async function renderGoalEdit({ params }) {
           h('span', { class: 'label' }, existing.metric?.type === 'manual' ? '' : '記録からのベストとは別')),
         bestLog.length ? h('div', { class: 'trial-past' },
           bestLog.map((x, i) => ({ x, i })).reverse().map(({ x, i }) => h('button', {
-            class: 'target-row', type: 'button', onclick: () => editBest(i), 'aria-label': `${formatDateShort(x.date)} のベストを直す`,
+            class: 'target-row', type: 'button', onclick: () => editBest(i), 'aria-label': `${formatDateYmd(x.date)} のベストを直す`,
           },
           h('span', {}, formatDateJaShort(x.date)),
           h('span', { class: 'num' }, `${f(x.value)}${unit}`),
@@ -376,12 +460,20 @@ export async function renderGoalEdit({ params }) {
       field('名前', textInput('goal-title', 'title', { placeholder: auto || '例:長水路 50m自由形', enterkeyhint: 'next' }),
         auto ? '空のままなら上の例の名前になります' : null),
 
-      segmented('何で測るか', METRICS, 'metricType', setMetric),
+      segmented('何で測るか', METRICS, 'metricType', setMetric, 3),
+      st.metricType === 'swim' ? swimFields() : null,
 
       st.metricType === 'trial' ? [
         exerciseSelect(trialExercises),
         segmented('どの値で比べるか', [{ key: 'best', label: '最高' }, { key: 'average', label: '平均' }], 'stat'),
       ] : null,
+      st.metricType === 'series' ? (seriesList.length
+        ? [field('系統', h('select', {
+          id: 'goal-series', class: 'select',
+          onchange: (e) => { st.seriesId = e.target.value; render(); },
+        }, seriesList.map((s) => h('option', { value: s.id, selected: s.id === st.seriesId }, s.name)))),
+        h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'この系統の練習タイムからベストを出します。')]
+        : h('p', { class: 'hint' }, 'まだ系統がありません。スイム練習やタイム記録でタイムを入れると、条件ごとに系統ができます。')) : null,
       st.metricType === 'e1rm' ? [
         exerciseSelect(e1rmExercises),
         h('p', { class: 'hint', style: { marginTop: '-10px' } }, '10回以下のセットから計算します。加重懸垂は体重+加重で計算します。'),
@@ -404,11 +496,19 @@ export async function renderGoalEdit({ params }) {
 
       field('期限(なくてもよい)', textInput('goal-deadline', 'deadline', { type: 'date', min: localDate() })),
 
-      st.metricType !== 'bodyweight' ? h('div', { class: 'row2' },
+      // 手で入れるベストは「手入力」の目標だけ(ほかは記録から出す)
+      st.metricType === 'manual' ? h('div', { class: 'row2' },
         field('ベスト(なくてもよい)', textInput('goal-best', 'bestValue', { ...numProps, placeholder: '—' })),
         field('その日付', textInput('goal-best-date', 'bestDate', { type: 'date', max: localDate() }))) : null,
+      existing && existing.manualBest && st.metricType !== 'manual'
+        ? h('p', { class: 'hint warn', style: { marginTop: '-10px' } }, `「${METRICS.find((m) => m.key === st.metricType)?.label}」の目標は記録からだけベストを出します。保存すると、手で入れたベスト(${(existing.bestLog || []).length || 1}件)は消えます。`)
+        : null,
+      st.metricType === 'swim' ? swimCheck() : null,
+      st.metricType === 'manual' && st.unit === '秒' && swimTimes.length
+        ? h('p', { class: 'hint', style: { marginTop: '-10px' } }, '「手入力」の目標は、スイムのタイムをベストに数えません。数えるには「何で測るか」を「水泳タイム」にしてください。')
+        : null,
       st.metricType === 'trial' || st.metricType === 'e1rm'
-        ? h('p', { class: 'hint', style: { marginTop: '-10px' } }, '記録からもベストを出し、良い方をホームに表示します。')
+        ? h('p', { class: 'hint', style: { marginTop: '-10px' } }, '記録からベストを出してホームに表示します。アプリの外で測った記録も、試技やトレーニングとして日付を選んで入れてください。')
         : st.metricType === 'bodyweight'
           ? h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'ホームには最新の体重を表示します。')
           : null,

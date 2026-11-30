@@ -13,6 +13,10 @@ const PRECACHE = [
   './',
   './index.html',
   './manifest.json',
+  './manifest-preview.json',
+  './icons/preview-192.png',
+  './icons/preview-512.png',
+  './icons/preview-maskable-512.png',
   './css/tokens.css',
   './css/base.css',
   './css/components.css',
@@ -40,12 +44,18 @@ const PRECACHE = [
   './js/ui/components/picker.js',
   './js/ui/components/exerciseForm.js',
   './js/ui/components/restTimer.js',
+  './js/ui/components/countdown.js',
   './js/ui/components/wakeLock.js',
   './js/ui/components/reorder.js',
   './js/ui/components/pads.js',
   './js/domain/presets.js',
   './js/ui/components/miniChart.js',
   './js/ui/screens/bodyweight.js',
+  './js/ui/screens/pool.js',
+  './js/ui/screens/compare.js',
+  './js/ui/components/overlayChart.js',
+  './js/domain/swim.js',
+  './js/domain/swimPractice.js',
   './data/exercises.json',
   './vendor/dexie.mjs',
   './icons/icon-192.png',
@@ -53,6 +63,14 @@ const PRECACHE = [
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
 ];
+
+/**
+ * 自分の配信場所のキャッシュだけから探す。
+ * caches.match はサイト全体のキャッシュを探すので、本番のキャッシュに残った古いテスト版の部品を返してしまうことがある
+ */
+function ownMatch(req) {
+  return caches.open(APP_CACHE).then((c) => c.match(req, { ignoreSearch: true }));
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -86,20 +104,29 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
+  // 版の確かめ(app.js の ensureLatest)は、キャッシュを使わず必ずネットに聞く
+  if (url.searchParams.has('check')) return;
+
+  // 本番の Service Worker は、中にあるテスト版(preview/)の部品を扱わない(テスト版の古い部品を抱え込まないように)
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (!scopePath.endsWith('/preview/') && url.pathname.startsWith(`${scopePath}preview/`)) return;
+  // 更新用のページはいつもネットから
+  if (url.pathname.endsWith('/update.html')) return;
+
   // 画面遷移:アプリ本体(./ と index.html)はキャッシュから。
   // それ以外のページ(tests/ など)はネットから取り、つながらなければキャッシュ
   if (req.mode === 'navigate') {
     const scope = new URL(self.registration.scope);
     const isApp = url.pathname === scope.pathname || url.pathname === scope.pathname + 'index.html';
     event.respondWith(isApp
-      ? caches.match('./index.html').then((r) => r || fetch(req))
-      : fetch(req).catch(() => caches.match(req, { ignoreSearch: true })));
+      ? ownMatch('./index.html').then((r) => r || fetch(req))
+      : fetch(req).catch(() => ownMatch(req)));
     return;
   }
 
   // それ以外:キャッシュにあればそれを、なければ取得してキャッシュに足す
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((cached) => cached || fetch(req).then((res) => {
+    ownMatch(req).then((cached) => cached || fetch(req).then((res) => {
       if (res.ok) {
         const copy = res.clone();
         caches.open(APP_CACHE).then((c) => c.put(req, copy));

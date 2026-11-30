@@ -20,6 +20,7 @@ export const TYPE_FIELDS = {
   bw_minus: ['assist', 'reps'],
   reps: ['reps'],
   time: ['seconds'],
+  weight_time: ['weight', 'seconds'],
   height_reps: ['heightCm', 'reps'],
   contacts: ['contacts', 'seconds'],
   distance_band: ['distance', 'band'],
@@ -29,6 +30,13 @@ const has = (v) => v != null && v !== '';
 
 function one(recordType, v) {
   if (!v) return '';
+  const text = oneByType(recordType, v);
+  // 記録の型を変えた種目の、前の型で入れた記録(例:回数で入れていたスパニッシュ・スクワット)
+  if (!text && has(v.reps)) return `${fmt(v.reps)}回`;
+  return text;
+}
+
+function oneByType(recordType, v) {
   const r = has(v.reps) ? ` × ${fmt(v.reps)}` : '';
   switch (recordType) {
     case 'weight_reps': return has(v.weight) ? `${fmt(v.weight)}kg${r}` : (has(v.reps) ? `${fmt(v.reps)}回` : '');
@@ -36,6 +44,7 @@ function one(recordType, v) {
     case 'bw_minus': return `${has(v.assist) ? `−${fmt(v.assist)}kg` : '自重'}${r}`;
     case 'reps': return has(v.reps) ? `${fmt(v.reps)}回` : '';
     case 'time': return has(v.seconds) ? `${fmt(v.seconds)}秒` : '';
+    case 'weight_time': return [has(v.weight) ? `${fmt(v.weight)}kg` : '', has(v.seconds) ? `${fmt(v.seconds)}秒` : ''].filter(Boolean).join(' × ');
     case 'height_reps': return `${has(v.heightCm) ? `${fmt(v.heightCm)}cm` : ''}${r}`;
     case 'contacts': return [has(v.contacts) ? `${fmt(v.contacts)}回` : '', has(v.seconds) ? `${fmt(v.seconds)}秒` : ''].filter(Boolean).join(' / ');
     case 'distance_band': return [has(v.distance) ? `${fmt(v.distance)}m` : '', v.band || ''].filter(Boolean).join(' ');

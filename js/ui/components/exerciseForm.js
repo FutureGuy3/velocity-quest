@@ -49,7 +49,7 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
         h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: st[key], onchange: (e) => { st[key] = e.target.checked; } }), h('span', {})));
 
       function form() {
-        const usesWeight = ['weight_reps', 'bw_plus', 'bw_minus'].includes(st.recordType);
+        const usesWeight = ['weight_reps', 'bw_plus', 'bw_minus', 'weight_time'].includes(st.recordType);
         return h('form', { class: 'form', novalidate: true, onsubmit: (e) => { e.preventDefault(); save(api); } },
           field('名前', h('input', { id: 'ex-name', class: 'input', value: st.name, autocomplete: 'off', placeholder: '例:スミス・ランジ', oninput: (e) => { st.name = e.target.value; } })),
           h('div', { class: 'row2' },
@@ -59,7 +59,7 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
           st.recordType === 'weight_reps'
             ? field('使うバー(重さの内訳に使う)', sel('ex-gear', 'gearId', [['', 'なし(合計だけ入れる)'], ...gear.map((g) => [g.id, `${g.name}(${g.barWeight}kg)`])]))
             : null,
-          st.recordType === 'trials' ? field('単位', sel('ex-unit', 'unit', [['cm', 'cm'], ['m', 'm']])) : null,
+          st.recordType === 'trials' ? field('単位', sel('ex-unit', 'unit', [['cm', 'cm'], ['m', 'm'], ['m/s', 'm/s(速度)']])) : null,
           h('div', { class: 'field' },
             h('span', { class: 'label' }, '水泳の目的(いくつでも)'),
             h('div', { class: 'chips', style: { padding: 0, flexWrap: 'wrap' } },
@@ -98,7 +98,7 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
       equipment: st.equipment,
       recordType: st.recordType,
       unilateral: st.unilateral,
-      increment: ['weight_reps', 'bw_plus', 'bw_minus'].includes(st.recordType) ? (inc && inc > 0 ? inc : 2.5) : null,
+      increment: ['weight_reps', 'bw_plus', 'bw_minus', 'weight_time'].includes(st.recordType) ? (inc && inc > 0 ? inc : 2.5) : null,
       restSec: Number(st.restSec),
       gearId: st.recordType === 'weight_reps' ? (st.gearId || null) : null,
       unit: st.recordType === 'trials' ? st.unit : null,

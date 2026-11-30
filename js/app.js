@@ -1,5 +1,5 @@
 // 起動:データベースを開く → 初期データ → テーマ色 → ルーター開始 → Service Worker 登録
-import { initRepo, getSettings, getActiveWorkout } from './db/repo.js';
+import { initRepo, getSettings, getActiveWorkout, IS_PREVIEW } from './db/repo.js';
 import { seedIfNeeded } from './db/seed.js';
 import { route, fallback, startRouter } from './router.js';
 import { h, icon, mount, toast, applyAccent } from './ui/dom.js';
@@ -13,12 +13,20 @@ import { renderWorkoutStart, renderWorkout } from './ui/screens/workout.js';
 import { renderHistory, renderHistoryDetail } from './ui/screens/history.js';
 import { renderTrialEdit } from './ui/screens/trialEdit.js';
 import { renderBodyweight } from './ui/screens/bodyweight.js';
+import { renderPool, renderPoolTime, renderSwimTab, renderSwimRoutineEdit } from './ui/screens/pool.js';
+
+/** テスト版だけ、画面の上に目立つ帯を出す(本番と見間違えないように) */
+function previewBanner() {
+  if (!IS_PREVIEW) return;
+  document.body.prepend(h('div', { class: 'preview-banner', role: 'note' }, `テスト版 ${self.VQ_VERSION}(本番とは別のデータ)`));
+}
 
 function buildNav() {
   const nav = document.getElementById('nav');
   const items = [
     ['home', '#/home', 'ホーム', 'home'],
-    ['workout', '#/workout', 'トレーニング', 'dumbbell'],
+    ['workout', '#/workout', 'ジム', 'dumbbell'],
+    ['swim', '#/swim', 'スイム', 'swim'],
     ['metrics', '#/metrics', '指標', 'chart'],
     ['history', '#/history', '履歴', 'calendar'],
   ];
@@ -35,6 +43,10 @@ function registerRoutes() {
   route('/history/:id', (r) => renderHistoryDetail(r));
   route('/settings', () => renderSettings());
   route('/bodyweight', () => renderBodyweight());
+  route('/pool/:id', (r) => renderPool(r));
+  route('/pool/:id/time', (r) => renderPoolTime(r));
+  route('/swim', () => renderSwimTab());
+  route('/swim-routine/:id', (r) => renderSwimRoutineEdit(r));
   route('/routine/new', (r) => renderRoutineEdit(r));
   route('/routine/:id', (r) => renderRoutineEdit(r));
   route('/trial/new', (r) => renderTrialEdit(r));
@@ -51,19 +63,29 @@ function showFatal(err) {
     h('p', { class: 'muted' }, String(err?.message || err))), { showNav: false });
 }
 
+/** 起動の段階(index.html の見張りが、止まったときに表示する) */
+const stage = (s) => { window.__vqStage = s; };
+
 async function boot() {
+  stage('部品の読み込みは完了');
   buildNav();
+  previewBanner();
   try {
+    stage('記録の保存場所を開いています');
     await initRepo();
+    stage('初期データを確かめています');
     await seedIfNeeded();
+    stage('設定を読み込んでいます');
     const settings = await getSettings();
     applyAccent(settings.accent);
+    stage('画面を出しています');
   } catch (err) {
     showFatal(err);
     return;
   }
   registerRoutes();
   startRouter();
+  window.__vqBooted = true; // index.html の起動の見張りに、起動できたことを知らせる
 
   registerServiceWorker();
 }
@@ -85,7 +107,31 @@ function registerServiceWorker() {
   });
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
     .then((reg) => reg.update())
-    .catch((e) => console.warn('SW 登録に失敗', e));
+    .catch((e) => console.warn('SW 登録に失敗', e))
+    .then(() => ensureLatest());
+}
+
+/**
+ * 公開中の版の番号を確かめ、この端末の版より新しければ入れ替える。
+ * スマホのブラウザは Service Worker の更新を確かめないことがあり、古い版のままになるため。
+ * 記録中のトレーニングがあるときと、電波がないときは何もしない。同じ版への入れ替えは1回だけ試す
+ */
+async function ensureLatest() {
+  try {
+    const res = await fetch(`./js/version.js?check=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const latest = ((await res.text()).match(/'([0-9.]+)'/) || [])[1];
+    if (!latest || latest === self.VQ_VERSION) return;
+    const tried = `vq.update.tried.${latest}`;
+    if (sessionStorage.getItem(tried)) return;
+    sessionStorage.setItem(tried, '1');
+    if (await getActiveWorkout()) { toast(`新しい版(${latest})があります。トレーニングを終えてから開き直してください`); return; }
+    const scope = new URL('./', location.href).href;
+    for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === scope) await r.unregister();
+    const prefix = `vq-app-${new URL(scope).pathname}-`;
+    for (const k of await caches.keys()) if (k.startsWith(prefix)) await caches.delete(k);
+    location.replace(`${location.pathname}?v=${latest}${location.hash}`);
+  } catch { /* 電波がないときなどは何もしない */ }
 }
 
 boot();

@@ -1,15 +1,15 @@
-// 指標と目標:目標の一覧、選んだ種目のベストの推移、試技(立ち幅跳び・垂直跳び)
-// 複数の指標を重ねるグラフは段階2
+// 指標と目標:目標の一覧、選んだ種目のベストの推移、試技(飛び込み水平速度・立ち幅跳び・垂直跳び)
 import { h, icon, mount, toast } from '../dom.js';
 import {
   listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials,
   getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights,
 } from '../../db/repo.js';
 import { openReorder } from '../components/reorder.js';
+import { compareSection } from './compare.js';
 import { openPicker } from '../components/picker.js';
 import { actionSheet } from '../components/overlay.js';
 import { formatSet } from '../setFormat.js';
-import { trialStats, fmt } from '../../domain/calc.js';
+import { trialStats, fmt, fmtTrial } from '../../domain/calc.js';
 import { formatDateShort } from '../dom.js';
 import { goalTexts } from '../goalFormat.js';
 
@@ -17,7 +17,8 @@ export async function renderMetrics() {
   const today = localDate();
   const goals = await listGoals();
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
-  const trialExercises = (await listExercises()).filter((e) => e.recordType === 'trials');
+  // 試技は 飛び込み水平速度 を最上段に(初期データの order の順)
+  const trialExercises = (await listExercises()).filter((e) => e.recordType === 'trials').sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   const trialSections = await Promise.all(trialExercises.map(async (ex) => trialSection(ex, await listTrials(ex.id))));
   const bws = await listBodyweights();
   const lastBw = bws[bws.length - 1];
@@ -26,6 +27,7 @@ export async function renderMetrics() {
       h('span', { class: 'title' }, lastBw ? `${lastBw.kg.toFixed(1)}kg` : '記録なし'),
       h('span', { class: 'sub' }, lastBw ? `${formatDateShort(lastBw.date)} · 記録 ${bws.length}日分` : 'ホームか、ここから記録できます')),
     h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)));
+  const compare = await compareSection(renderMetrics);
   const settings = await getSettings();
   const exMap = await getExerciseMap();
   const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);
@@ -39,7 +41,7 @@ export async function renderMetrics() {
         const cur = settings.trackedExercises || [];
         const next = [...cur, ...ids.filter((id) => !cur.includes(id) && !skipped.includes(id))];
         await saveSettings({ trackedExercises: next });
-        if (skipped.length) toast('立ち幅跳び・垂直跳びは下の「試技」に出ています');
+        if (skipped.length) toast('試技の種目は下の「試技」に出ています');
         renderMetrics();
       },
     });
@@ -65,6 +67,7 @@ export async function renderMetrics() {
       goals.length
         ? goals.map((g, i) => goalRow(g, bests[i], today))
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '目標はまだありません。「+ 目標を作る」から作れます。')),
+    h('div', { class: 'stack', style: { marginTop: '12px' } }, compare),
     h('div', { class: 'section-head' },
       h('h2', {}, '種目のベストの推移'),
       h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加')),
@@ -83,12 +86,14 @@ export async function renderMetrics() {
 
 function goalRow(g, best, today) {
   const t = goalTexts(g, best, today);
-  const how = GOAL_METRICS[g.metric?.type] || '';
+  const type = g.metric?.type || 'manual';
+  // 手入力の秒の目標は、スイムのタイムを数えないことが分かるように
+  const how = type === 'manual' && g.unit === '秒' ? '手入力(スイムのタイムは数えません)' : (GOAL_METRICS[type] || '');
   return h('a', { class: `goal-row${g.pinned ? ' pinned' : ''}`, href: `#/goal/${g.id}`, 'aria-label': `${g.title}を編集` },
     h('div', { class: 'info' },
       g.pinned || t.achieved ? h('span', { class: 'tag' }, [g.pinned ? 'ホームに表示中' : '', t.achieved ? '達成 · 次の目標を立てられます' : ''].filter(Boolean).join(' · ')) : null,
       h('span', { class: 'title' }, `${g.title} ${t.target}${t.suffix}`),
-      h('span', { class: 'sub' }, `${how} · ${t.bestLabel} ${t.best}${t.bestDate ? `(${t.bestDate})` : ''} · あと ${t.remain}`)),
+      h('span', { class: 'sub' }, `${how ? `${how} · ` : ''}${t.bestLabel} ${t.best}${t.bestDate ? `(${t.bestDate})` : ''} · あと ${t.remain}`)),
     h('div', { class: 'right' },
       h('span', { class: 'k' }, '期限まで'),
       h('span', { class: 'num' }, t.days)));
@@ -101,7 +106,7 @@ function trialSection(ex, records) {
   const prev = records[1];
   const st = latest ? trialStats(latest.attempts) : null;
   const prevSt = prev ? trialStats(prev.attempts) : null;
-  const d = (v) => (v == null ? '—' : `${fmt(v, 2)}${unit}`);
+  const d = (v) => (v == null ? '—' : `${fmtTrial(v, unit)}${unit}`);
   return h('section', { class: 'card trial-card', style: { margin: '12px var(--gutter) 0' }, 'aria-label': ex.name },
     h('div', { class: 'trial-head' },
       h('h2', {}, ex.name),
@@ -109,7 +114,7 @@ function trialSection(ex, records) {
     latest ? h('a', { class: 'trial-chips', href: `#/trial/${latest.id}`, 'aria-label': '最新の記録を編集' },
       latest.attempts.map((a, i) => h('div', { class: `trial-chip${a.foul ? ' foul' : ''}${!a.foul && a.value === st.best ? ' best' : ''}` },
         h('span', { class: 'n' }, `${i + 1}本目`),
-        h('span', { class: 'v' }, a.foul ? 'ファウル' : fmt(a.value, 2))))) : null,
+        h('span', { class: 'v' }, a.foul ? 'ファウル' : fmtTrial(a.value, unit))))) : null,
     latest ? h('div', { class: 'calc-box' },
       h('div', { class: 'cb' }, h('span', { class: 'k' }, '最高'), h('span', { class: 'num big' }, d(st.best))),
       h('div', { class: 'cb' }, h('span', { class: 'k' }, `平均(有効${st.validCount}本)`), h('span', { class: 'num big' }, d(st.average))),
@@ -130,6 +135,7 @@ const SCORE = {
   bw_minus: { label: '推定1RM(体重−アシスト)', unit: 'kg', digits: 1 },
   reps: { label: '最多回数', unit: '回', digits: 0 },
   time: { label: '最長', unit: '秒', digits: 0 },
+  weight_time: { label: '最大の重さ', unit: 'kg', digits: 1 },
   height_reps: { label: '最高の台', unit: 'cm', digits: 0 },
   contacts: { label: '最多の接地回数', unit: '回', digits: 0 },
   distance_band: { label: '最長', unit: 'm', digits: 1 },

@@ -1,34 +1,10 @@
 // 休憩タイマー。終わる時刻を保存して残りを計算するので、画面を離れても狂わない。
+// 音は鳴らさない。最後の5秒は画面全体が赤くなり 5・4・3・2・1・GO と出す(countdown.js)。
 import { h } from '../dom.js';
 import { formatClock } from '../../domain/calc.js';
 import { REST_PRESETS } from '../../domain/recordTypes.js';
 import { openRestPicker } from './pads.js';
-
-let audioCtx = null;
-/** 音を鳴らせるようにする(スマホは画面を触ったときにしか音の準備ができない) */
-export function unlockAudio() {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-  } catch { /* 何もしない */ }
-}
-
-function beep() {
-  try {
-    if (!audioCtx) return;
-    const t = audioCtx.currentTime;
-    [0, 0.25, 0.5].forEach((d) => {
-      const o = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      o.frequency.value = 880;
-      g.gain.setValueAtTime(0.0001, t + d);
-      g.gain.exponentialRampToValueAtTime(0.3, t + d + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.18);
-      o.connect(g).connect(audioCtx.destination);
-      o.start(t + d); o.stop(t + d + 0.2);
-    });
-  } catch { /* 何もしない */ }
-}
+import { showFlash, finishFlash, hideFlash, finalSecond } from './countdown.js';
 
 /**
  * state: { endsAt: ms, total: 秒, label, pap } | null
@@ -40,6 +16,7 @@ export function createRestTimer({ initial = null, onChange }) {
   let tick = null;
   let cueText = '';
   let cueAt = 0;
+  let flashing = false;
 
   const labelEl = h('span', { class: 'timer-label' });
   const timeEl = h('span', { class: 'timer-time num', role: 'timer', 'aria-live': 'off' });
@@ -50,7 +27,6 @@ export function createRestTimer({ initial = null, onChange }) {
     REST_PRESETS.map((p) => h('button', {
       class: 'timer-chip', type: 'button',
       onclick: () => {
-        unlockAudio();
         if (p.sec == null) {
           openRestPicker({ title: '休憩(任意の時間)', value: state?.total ?? 150, doneLabel: 'スタート', onDone: (n) => { if (n > 0) start(n, { label: '休憩' }); } });
           return;
@@ -100,16 +76,22 @@ export function createRestTimer({ initial = null, onChange }) {
   }
 
   function loop() {
-    if (state && state.endsAt <= Date.now() && !finishedAt) {
-      finishedAt = Date.now();
-      beep();
-      try { navigator.vibrate?.([300, 120, 300]); } catch { /* 何もしない */ }
+    const now = Date.now();
+    if (state && state.endsAt <= now && !finishedAt) {
+      finishedAt = now;
+      // 終わった直後だけ GO を出す(画面に戻ったときにずっと前に終わっていたら出さない)
+      if (now - state.endsAt < 3000) { finishFlash('GO', 'go'); flashing = false; }
       onChange?.(null);
+    } else if (state && state.endsAt > now) {
+      const f = finalSecond(state.endsAt - now);
+      if (f) { showFlash(f, 'go'); flashing = true; } else if (flashing) { hideFlash(); flashing = false; }
     }
     render();
   }
+  function clearFlash() { if (flashing) { hideFlash(); flashing = false; } }
 
   function start(sec, { label = '休憩', pap = false, next = null } = {}) {
+    clearFlash();
     finishedAt = 0;
     cueText = '';
     state = { endsAt: Date.now() + sec * 1000, total: sec, label: next ? `${label} → 次:${next}` : label, pap, next };
@@ -120,16 +102,18 @@ export function createRestTimer({ initial = null, onChange }) {
     if (!state) return;
     state = { ...state, endsAt: state.endsAt + sec * 1000, total: state.total + sec };
     onChange?.(state);
-    render();
+    loop();
   }
   /** 休憩なしで次へ進む合図(スーパーセットの途中など) */
   function cue(text) {
+    clearFlash();
     state = null; finishedAt = 0;
     cueText = text; cueAt = Date.now();
     onChange?.(null);
     render();
   }
   function stop() {
+    clearFlash();
     state = null; finishedAt = 0; cueText = '';
     onChange?.(null);
     render();
@@ -137,5 +121,5 @@ export function createRestTimer({ initial = null, onChange }) {
 
   tick = setInterval(loop, 250);
   render();
-  return { el, start, stop, cue, destroy: () => clearInterval(tick) };
+  return { el, start, stop, cue, destroy: () => { clearInterval(tick); clearFlash(); } };
 }
