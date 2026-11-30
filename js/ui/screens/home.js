@@ -10,22 +10,38 @@ import {
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
 import { startPool } from './pool.js';
-import { actionSheet } from '../components/overlay.js';
-import { PRESETS } from '../../domain/presets.js';
+import { actionSheet, openOverlay } from '../components/overlay.js';
+import { PRESET_GROUPS } from '../../domain/presets.js';
 import { createRoutineFromPreset } from '../../db/repo.js';
 
-/** 水泳選手向けのプリセットから、ルーティンを作って編集画面を開く */
+/**
+ * プリセットからルーティンを作る(時期と目的で選ぶ)。各時期に ねらい・やり方の決まり・次に進む目安 を出す
+ * 選ぶと自由に直せるルーティンができ、その編集画面を開く
+ */
 export function choosePreset() {
-  actionSheet({
-    title: 'プリセットからルーティンを作ります(作ったあと自由に直せます)',
-    actions: PRESETS.map((p) => ({
-      label: `${p.name}:${p.note}`,
-      onSelect: async () => {
+  openOverlay({
+    title: 'プリセットから作る',
+    subtitle: '時期と目的で選ぶ',
+    render(api) {
+      const make = async (p) => {
+        api.close(); // 先に閉じる(閉じると1つ前に戻るので、移ったあとに閉じると元の画面に戻ってしまう)
         const r = await createRoutineFromPreset(p);
         toast(`「${p.name}」を作りました`);
         navigate(`/routine/${r.id}`);
-      },
-    })),
+      };
+      return h('div', { class: 'preset-list' },
+        h('p', { class: 'hint' }, '筋トレが初めての人は「① 導入」から始め、目安に合わせて ② → ③ → ④ と進めます。週2回なら A と B を交互に行います。作ったあと、種目・回数・休憩は自由に直せます。'),
+        PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
+          h('div', { class: 'trial-head' }, h('h2', {}, g.title), h('span', { class: 'label' }, g.period)),
+          h('p', { class: 'preset-aim' }, g.aim),
+          h('ul', { class: 'preset-rules' }, g.rules.map((r) => h('li', {}, r))),
+          g.next ? h('p', { class: 'hint' }, `次に進む目安:${g.next}`) : null,
+          h('div', { class: 'stack' }, g.presets.map((p) => h('button', {
+            type: 'button', class: 'preset-row', onclick: () => make(p),
+          },
+          h('span', { class: 'info' }, h('span', { class: 'name' }, p.name), h('span', { class: 'meta' }, `${p.items.length}種目 · ${p.note}`)),
+          h('span', { class: 'preset-make' }, '作る')))))));
+    },
   });
 }
 

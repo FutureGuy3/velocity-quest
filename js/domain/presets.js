@@ -65,3 +65,193 @@ export const PRESETS = [
     ],
   },
 ];
+
+/* ======================= 時期と目的で選ぶプリセット(段階3) =======================
+ * 筋トレの経験がない人(まずはマスターズの仲間)が、①導入 → ②筋力 → ③パワー変換 → ④試合前 と順に進める。
+ * 週2回のジムで A と B を交互に行う想定。中身は docs/stage3-plan.md の表に合わせる(依頼者が直す下書き)。
+ */
+const T = (n, sec, rest) => Array.from({ length: n }, () => ({ warmup: false, seconds: sec, restSec: rest }));
+
+export const PRESET_GROUPS = [
+  {
+    id: 'p1',
+    title: '① 導入',
+    period: '4〜6週',
+    aim: 'フォームを覚え、筋肉と関節の土台を作る時期です。マシンとダンベルを中心に、軽めの重さで回数を多めに行います(筋肥大寄り)。',
+    rules: [
+      '10〜12回 × 2〜3セット。最初の週は2セットで十分です',
+      '重さは「あと2〜3回できる」くらい。限界まではやりません',
+      '休憩は60〜90秒',
+      '動きはゆっくり、正しいフォームで。痛みが出たらその種目はやめます',
+    ],
+    next: '全部の種目を、フォームを崩さずに12回 × 3セットできるようになったら、② 筋力 に進みます。',
+    presets: [
+      {
+        id: 'p1a', name: '導入A',
+        note: 'レッグプレス・ラットプルダウン・チェストプレス・シーテッドロー・ヒップリフト・フェイスプル・プランク',
+        items: [
+          { ex: 'leg-press', sets: S(3, 12, 90) },
+          { ex: 'back-lat-pulldown', sets: S(3, 12, 90) },
+          { ex: 'chest-machine-press', sets: S(3, 12, 90) },
+          { ex: 'back-cable-row', sets: S(3, 12, 90) },
+          { ex: 'glute-single-leg-bridge', sets: S(2, 10, 60) },
+          { ex: 'sh-face-pull', sets: S(2, 15, 60) },
+          { ex: 'core-plank', sets: T(2, 30, 60) },
+        ],
+      },
+      {
+        id: 'p1b', name: '導入B',
+        note: 'ゴブレットスクワット・ダンベルRDL・アシスト懸垂・ショルダープレス・チェストサポーテッドロー・レッグカール・デッドバグ・肩の外旋',
+        items: [
+          { ex: 'leg-kb-goblet', sets: S(3, 10, 90) },
+          { ex: 'leg-db-rdl', sets: S(3, 10, 90) },
+          { ex: 'back-pullup-assist', sets: S(3, 10, 90) },
+          { ex: 'sh-db-press', sets: S(2, 12, 90) },
+          { ex: 'back-chest-supported-row', sets: S(3, 12, 90) },
+          { ex: 'leg-curl', sets: S(2, 12, 60) },
+          { ex: 'core-dead-bug', sets: S(2, 10, 60) },
+          { ex: 'care-side-lying-er', sets: S(2, 15, 60) },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'p2',
+    title: '② 筋力',
+    period: '6〜8週',
+    aim: '重いものを挙げる力(最大筋力)を伸ばす時期です。回数を減らして重さを上げ、休憩を長くとります。',
+    rules: [
+      '5〜6回 × 3〜4セット。本番のセットの前に、軽い重さでウォームアップを1〜2セット',
+      '重さは「あと1〜2回できる」くらい。毎回少しずつ(1〜2.5kg)上げます',
+      '休憩は2〜3分。次のセットも同じ力が出せるように、しっかり休みます',
+      'スクワットとRDL は腰を丸めないこと。不安なときは重さを下げます',
+    ],
+    next: '6〜8週たって重さの伸びがゆるやかになったら、③ パワー変換 に進みます。',
+    presets: [
+      {
+        id: 'p2a', name: '筋力A',
+        note: 'スミス・スクワット・ラットプルダウン・ダンベル・ベンチプレス・スミスRDL・パロフプレス・肩の外旋',
+        items: [
+          { ex: 'leg-smith-squat', sets: [W(8, 60), W(5, 90), ...S(4, 5, 180)] },
+          { ex: 'back-lat-pulldown', sets: [W(10, 60), ...S(4, 6, 150)] },
+          { ex: 'chest-db-bench', sets: [W(10, 60), ...S(3, 6, 150)] },
+          { ex: 'leg-smith-rdl', sets: S(3, 6, 150) },
+          { ex: 'core-pallof-press', sets: S(2, 10, 60) },
+          { ex: 'care-cable-er', sets: S(2, 12, 60) },
+        ],
+      },
+      {
+        id: 'p2b', name: '筋力B',
+        note: 'レッグプレス・懸垂(アシスト)・ショルダープレス・シーテッドロー・スプリットスクワット・ニーレイズ',
+        items: [
+          { ex: 'leg-press', sets: [W(10, 60), ...S(4, 6, 150)] },
+          { ex: 'back-pullup-assist', sets: S(4, 5, 150) },
+          { ex: 'sh-db-press', sets: S(3, 6, 120) },
+          { ex: 'back-cable-row', sets: S(3, 6, 120) },
+          { ex: 'leg-split-squat', sets: S(3, 6, 120) },
+          { ex: 'core-hanging-knee-raise', sets: S(2, 10, 60) },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'p3',
+    title: '③ パワー変換',
+    period: '4〜6週',
+    aim: '② で伸ばした筋力を、スタートやプルの「速さ」に変える時期です。重い種目のすぐあとに速い種目を行う組み合わせ(PAP)と、ジャンプを使います。',
+    rules: [
+      '重い種目は3〜5回 × 3セット。重さは② と同じか少し軽く、1回1回を素早く',
+      '速い種目(ジャンプ・スラム)は全力で。動きが遅くなったら、その日はそこで止めます',
+      'PAP の組み合わせは、重い種目のあと3分休んでから速い種目を行います(アプリが3分のタイマーを出します)',
+      '回数を増やすより、1回の質を大事にします',
+    ],
+    next: '大会の1〜2週前になったら、④ 試合前 に切り替えます。',
+    presets: [
+      {
+        id: 'p3a', name: 'パワーA(スタート)',
+        note: 'スミス・スクワット → ボックスジャンプ(PAP)・ダンベルRDL・ヒップスラスト・ローテーショナルスロー',
+        items: [
+          { ex: 'leg-smith-squat', sets: [W(8, 60), W(5, 90), ...S(3, 3, 180)], pap: true, linkNext: 'pap' },
+          { ex: 'plyo-box-jump', sets: S(3, 3, 120) },
+          { ex: 'leg-db-rdl', sets: S(2, 5, 120) },
+          { ex: 'glute-smith-hip-thrust', sets: S(3, 5, 120) },
+          { ex: 'core-mb-rotational-throw', sets: S(2, 5, 60) },
+        ],
+      },
+      {
+        id: 'p3b', name: 'パワーB(プル)',
+        note: '懸垂 → メディシンボール・スラム(PAP)・スクワットジャンプ・ストレートアームプルダウン・肩の外旋',
+        items: [
+          { ex: 'back-pullup-assist', sets: S(3, 4, 180), pap: true, linkNext: 'pap' },
+          { ex: 'core-mb-slam', sets: S(3, 5, 120) },
+          { ex: 'plyo-squat-jump', sets: S(3, 5, 120) },
+          { ex: 'back-straight-arm-pulldown', sets: S(2, 8, 90) },
+          { ex: 'care-cable-er', sets: S(2, 12, 60) },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'p4',
+    title: '④ 試合前',
+    period: '大会前の1〜2週',
+    aim: '量を半分くらいに減らして疲れを抜き、キレ(速さ)だけを保つ時期です。',
+    rules: [
+      '3回 × 2セット。重さは③ と同じ。増やしません',
+      'ジャンプやスラムは少ない本数を全力で',
+      '大会の2〜3日前からはジムを休むか、ごく軽くします',
+    ],
+    next: '大会のあとは、目的に合わせて ① か ② に戻ります。',
+    presets: [
+      {
+        id: 'p4a', name: '試合前',
+        note: 'スミス・スクワット → ボックスジャンプ(PAP)・懸垂 → スラム(PAP)',
+        items: [
+          { ex: 'leg-smith-squat', sets: [W(5, 90), ...S(2, 3, 180)], pap: true, linkNext: 'pap' },
+          { ex: 'plyo-box-jump', sets: S(2, 3, 120) },
+          { ex: 'back-pullup-assist', sets: S(2, 3, 180), pap: true, linkNext: 'pap' },
+          { ex: 'core-mb-slam', sets: S(2, 5, 120) },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'care',
+    title: 'ケア(肩・腱)',
+    period: 'いつでも(ほかのメニューに足して)',
+    aim: '水泳で負担のかかる肩まわりを整えるメニューです。短い時間で、ほかのメニューの最後や家でも行えます。',
+    rules: [
+      '軽い重さで15回 × 2セット。痛みのない範囲で',
+      '腱(肘・肩・膝など)に痛みがあるときの Baar プロトコルは、種目を足して使います(ガイドで説明します)',
+    ],
+    next: '',
+    presets: [
+      {
+        id: 'care1', name: '肩のケア',
+        note: '肩の外旋・フェイスプル・Yレイズ・プルアパート・スキャプラプルアップ',
+        items: [
+          { ex: 'care-side-lying-er', sets: S(2, 15, 45) },
+          { ex: 'sh-face-pull', sets: S(2, 15, 45) },
+          { ex: 'care-db-y-raise', sets: S(2, 12, 45) },
+          { ex: 'care-band-pull-apart', sets: S(2, 15, 45) },
+          { ex: 'care-scap-pullup', sets: S(2, 8, 45) },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'expert',
+    title: '経験者向け(スプリント)',
+    period: '筋トレに慣れている人',
+    aim: '筋力とパワーを組み合わせた、スプリントの選手向けのメニューです(段階1で作ったもの)。',
+    rules: ['重さ・回数は自分の経験に合わせて直してください'],
+    next: '',
+    presets: PRESETS,
+  },
+];
+
+/** id でプリセットを探す(グループをまたいで) */
+export function findPreset(id) {
+  for (const g of PRESET_GROUPS) for (const p of g.presets) if (p.id === id) return { group: g, preset: p };
+  return null;
+}
