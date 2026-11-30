@@ -102,12 +102,12 @@ export const PRESET_GROUPS = [
       },
       {
         id: 'p1b', name: '導入B',
-        note: '[フリー] ゴブレットスクワット・ダンベルRDL・ショルダープレス・肩の外旋 [マシン] アシスト懸垂・レッグカール・バックエクステンション [ストレッチ] デッドバグ',
+        note: '[フリー] ゴブレットスクワット・ダンベルRDL・ショルダープレス・ケーブル・エクスターナル [マシン] アシスト懸垂・レッグカール・バックエクステンション [ストレッチ] デッドバグ',
         items: [
           { ex: 'leg-db-goblet', sets: S(3, 10, 90) },
           { ex: 'leg-db-rdl', sets: S(3, 10, 90) },
           { ex: 'sh-db-press', sets: S(2, 12, 90) },
-          { ex: 'care-side-lying-er', sets: S(2, 15, 60) },
+          { ex: 'care-cable-er', sets: S(2, 15, 60) },
           { ex: 'back-pullup-assist', sets: S(3, 10, 90) },
           { ex: 'leg-curl', sets: S(2, 12, 60) },
           { ex: 'back-back-extension', sets: S(2, 12, 60) },
@@ -131,11 +131,11 @@ export const PRESET_GROUPS = [
     presets: [
       {
         id: 'p2a', name: '筋力A',
-        note: '[フリー] スミス・スクワット・ダンベル・ベンチプレス・スミスRDL・パロフプレス・肩の外旋 [マシン] ラットプルダウン',
+        note: '[フリー] スミス・スクワット・スミスRDL(続けて)・ダンベル・ベンチプレス・パロフプレス・ケーブル・エクスターナル [マシン] ラットプルダウン',
         items: [
           { ex: 'leg-smith-squat', sets: [W(8, 60), W(5, 90), ...S(4, 5, 180)] },
-          { ex: 'chest-db-bench', sets: [W(10, 60), ...S(3, 6, 150)] },
           { ex: 'leg-smith-rdl', sets: S(3, 6, 150) },
+          { ex: 'chest-db-bench', sets: [W(10, 60), ...S(3, 6, 150)] },
           { ex: 'core-pallof-press', sets: S(2, 10, 60) },
           { ex: 'care-cable-er', sets: S(2, 12, 60) },
           { ex: 'back-lat-pulldown', sets: [W(10, 60), ...S(4, 6, 150)] },
@@ -163,7 +163,7 @@ export const PRESET_GROUPS = [
     rules: [
       '重い種目は3〜5回 × 3セット。重さは② と同じか少し軽く、1回1回を素早く',
       '速い種目は全力で。動きが遅くなったら、その日はそこで止めます',
-      'PAP の組み合わせは、重い種目のあと3分休んでから速い種目を行います(アプリが3分のタイマーを出します)',
+      'PAP の組み合わせは、重い種目を全セット(セットの間は3分休む)終えてから、3分休んで速い種目に移ります。2つの種目を行ったり来たりはしません(アプリが3分のタイマーを出します)',
       '回数を増やすより、1回の質を大事にします',
     ],
     next: '大会の1〜2週前になったら、④ 試合前 に切り替えます。',
