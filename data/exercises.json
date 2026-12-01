@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "note": "最初から入れる種目。bodyPart と equipment は画面表示用の日本語。recordType は docs/design.md の記録の型のキー。unilateral=片側で行えるか。increment=重さの刻み(kg)。restSec=休憩の初期値(秒)。 swim=水泳の目的(start=スタート強化, turn=ターン強化, pull=プル強化, kick=キック強化)。",
   "exercises": [
     {"id":"chest-bb-bench","name":"バーベル・ベンチプレス","bodyPart":"胸","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
@@ -110,6 +110,7 @@
     {"id":"care-side-lying-er","name":"サイドライイング・エクスターナル","bodyPart":"ケア","equipment":"ダンベル","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":45},
     {"id":"care-cable-er","name":"ケーブル・エクスターナルローテーション","bodyPart":"ケア","equipment":"ケーブル","recordType":"weight_reps","unilateral":true,"increment":2.5,"restSec":45},
     {"id":"care-cable-ir","name":"ケーブル・インターナルローテーション","bodyPart":"ケア","equipment":"ケーブル","recordType":"weight_reps","unilateral":true,"increment":2.5,"restSec":45},
+    {"id":"care-band-er","name":"バンド・エクスターナルローテーション","bodyPart":"ケア","equipment":"バンド","recordType":"reps","unilateral":true,"restSec":45},
     {"id":"care-band-pull-apart","name":"バンド・プルアパート","bodyPart":"ケア","equipment":"バンド","recordType":"reps","unilateral":false,"restSec":45},
     {"id":"care-db-y-raise","name":"ダンベル・Yレイズ","bodyPart":"ケア","equipment":"ダンベル","recordType":"weight_reps","unilateral":false,"increment":1,"restSec":45},
     {"id":"care-scap-pullup","name":"スキャプラ・プルアップ","bodyPart":"ケア","equipment":"自重","recordType":"reps","unilateral":false,"restSec":45,"swim":["pull"]}

@@ -133,6 +133,7 @@ export async function renderRoutineEdit({ params }) {
       actions: [
         { label: 'スーパーセット(交互に行い、2つ目のあとに休憩)', onSelect: () => { it.link = { type: 'superset', toKey: next.key }; touch(); draw(true); } },
         { label: 'PAP ペア(重い種目を3分休憩で行い、そのあと次の種目)', onSelect: () => { it.link = { type: 'pap', toKey: next.key }; setPap(it, true); draw(true); } },
+        { label: 'PAP 交互(重い1セット → 3分 → 速い1セット → 休憩 → … を交互に。同じ場所でできる組み合わせ向け)', onSelect: () => { it.link = { type: 'contrast', toKey: next.key }; setPap(it, true); draw(true); } },
         it.link && { label: 'つなぎを外す', danger: true, onSelect: () => { it.link = null; touch(); draw(true); } },
       ],
     });

@@ -89,12 +89,12 @@ export const PRESET_GROUPS = [
     presets: [
       {
         id: 'p1a', name: '導入A',
-        note: '[マシン] レッグプレス・ラットプルダウン・シーテッドロー [フリー] ダンベル・ベンチプレス・フェイスプル [ストレッチ] ヒップリフト・プランク',
+        note: '[マシン] レッグプレス・ラットプルダウン・シーテッドロー・チェストプレス [フリー] フェイスプル [ストレッチ] ヒップリフト・プランク',
         items: [
           { ex: 'leg-press', sets: S(3, 12, 90) },
           { ex: 'back-lat-pulldown', sets: S(3, 12, 90) },
           { ex: 'back-cable-row', sets: S(3, 12, 90) },
-          { ex: 'chest-db-bench', sets: S(3, 12, 90) },
+          { ex: 'chest-machine-press', sets: S(3, 12, 90) },
           { ex: 'sh-face-pull', sets: S(2, 15, 60) },
           { ex: 'glute-single-leg-bridge', sets: S(2, 10, 60) },
           { ex: 'core-plank', sets: T(2, 30, 60) },
@@ -102,16 +102,16 @@ export const PRESET_GROUPS = [
       },
       {
         id: 'p1b', name: '導入B',
-        note: '[フリー] ゴブレットスクワット・ダンベルRDL・ショルダープレス・ケーブル・エクスターナル [マシン] アシスト懸垂・レッグカール・バックエクステンション [ストレッチ] デッドバグ',
+        note: '[フリー] ゴブレットスクワット・ダンベルRDL・ショルダープレス [マシン] アシスト懸垂・レッグカール・バックエクステンション [ストレッチ] デッドバグ・バンド・エクスターナル',
         items: [
           { ex: 'leg-db-goblet', sets: S(3, 10, 90) },
           { ex: 'leg-db-rdl', sets: S(3, 10, 90) },
           { ex: 'sh-db-press', sets: S(2, 12, 90) },
-          { ex: 'care-cable-er', sets: S(2, 15, 60) },
           { ex: 'back-pullup-assist', sets: S(3, 10, 90) },
           { ex: 'leg-curl', sets: S(2, 12, 60) },
           { ex: 'back-back-extension', sets: S(2, 12, 60) },
           { ex: 'core-dead-bug', sets: S(2, 10, 60) },
+          { ex: 'care-band-er', sets: S(2, 15, 45) },
         ],
       },
     ],
@@ -131,14 +131,14 @@ export const PRESET_GROUPS = [
     presets: [
       {
         id: 'p2a', name: '筋力A',
-        note: '[フリー] スミス・スクワット・スミスRDL(続けて)・ダンベル・ベンチプレス・パロフプレス・ケーブル・エクスターナル [マシン] ラットプルダウン',
+        note: '[フリー] スミス・スクワット・スミスRDL(続けて)・ダンベル・ベンチプレス・パロフプレス [マシン] ラットプルダウン [ストレッチ] バンド・エクスターナル',
         items: [
           { ex: 'leg-smith-squat', sets: [W(8, 60), W(5, 90), ...S(4, 5, 180)] },
           { ex: 'leg-smith-rdl', sets: S(3, 6, 150) },
           { ex: 'chest-db-bench', sets: [W(10, 60), ...S(3, 6, 150)] },
           { ex: 'core-pallof-press', sets: S(2, 10, 60) },
-          { ex: 'care-cable-er', sets: S(2, 12, 60) },
           { ex: 'back-lat-pulldown', sets: [W(10, 60), ...S(4, 6, 150)] },
+          { ex: 'care-band-er', sets: S(2, 15, 45) },
         ],
       },
       {
@@ -163,16 +163,16 @@ export const PRESET_GROUPS = [
     rules: [
       '重い種目は3〜5回 × 3セット。重さは② と同じか少し軽く、1回1回を素早く',
       '速い種目は全力で。動きが遅くなったら、その日はそこで止めます',
-      'PAP の組み合わせは、重い種目を全セット(セットの間は3分休む)終えてから、3分休んで速い種目に移ります。2つの種目を行ったり来たりはしません(アプリが3分のタイマーを出します)',
+      'PAP には2つのやり方があります。「PAP 交互」(スクワット ⇄ ジャンプ):重い1セット → 3分休む → ジャンプ1セット → 2分休む → 重い1セット … と交互に。同じ場所でできる組み合わせに使います。「PAP ペア」(懸垂 → プルダウン):重い種目を全セット(間は3分)終えてから、3分休んで速い種目に。マシンを行き来しないで済みます。どちらもアプリがタイマーと次の種目を出します',
       '回数を増やすより、1回の質を大事にします',
     ],
     next: '大会の1〜2週前になったら、④ 試合前 に切り替えます。',
     presets: [
       {
         id: 'p3a', name: 'パワーA(スタート)',
-        note: '[フリー] スミス・スクワット → スクワットジャンプ(PAP)・ダンベルRDL・ヒップスラスト・ケーブル・ツイスト',
+        note: '[フリー] スミス・スクワット ⇄ スクワットジャンプ(PAP 交互)・ダンベルRDL・ヒップスラスト・ケーブル・ツイスト',
         items: [
-          { ex: 'leg-smith-squat', sets: [W(8, 60), W(5, 90), ...S(3, 3, 180)], pap: true, linkNext: 'pap' },
+          { ex: 'leg-smith-squat', sets: [W(8, 60), W(5, 90), ...S(3, 3, 180)], pap: true, linkNext: 'contrast' },
           { ex: 'plyo-squat-jump', sets: S(3, 3, 120) },
           { ex: 'leg-db-rdl', sets: S(2, 5, 120) },
           { ex: 'glute-smith-hip-thrust', sets: S(3, 5, 120) },
@@ -206,9 +206,9 @@ export const PRESET_GROUPS = [
     presets: [
       {
         id: 'p4a', name: '試合前',
-        note: '[フリー] スミス・スクワット → スクワットジャンプ(PAP) [マシン] アシスト懸垂 → ラットプルダウンを軽く速く(PAP)',
+        note: '[フリー] スミス・スクワット ⇄ スクワットジャンプ(PAP 交互) [マシン] アシスト懸垂 → ラットプルダウンを軽く速く(PAP)',
         items: [
-          { ex: 'leg-smith-squat', sets: [W(5, 90), ...S(2, 3, 180)], pap: true, linkNext: 'pap' },
+          { ex: 'leg-smith-squat', sets: [W(5, 90), ...S(2, 3, 180)], pap: true, linkNext: 'contrast' },
           { ex: 'plyo-squat-jump', sets: S(2, 3, 120) },
           { ex: 'back-pullup-assist', sets: S(2, 3, 180), pap: true, linkNext: 'pap' },
           { ex: 'back-lat-pulldown', sets: S(2, 4, 120) },

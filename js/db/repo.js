@@ -217,7 +217,7 @@ export async function createRoutineFromPreset(preset) {
 }
 
 /** 種目のつなぎの種類 */
-export const LINK_TYPES = { superset: 'スーパーセット', pap: 'PAP ペア' };
+export const LINK_TYPES = { superset: 'スーパーセット', pap: 'PAP ペア', contrast: 'PAP 交互' };
 
 /**
  * 並べ替えなどで隣が変わったつなぎを外す(item.link.toKey が直後の種目でなければ外す)

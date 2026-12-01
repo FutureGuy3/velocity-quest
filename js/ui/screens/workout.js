@@ -205,6 +205,24 @@ export async function renderWorkout({ params }) {
     if (nextSet) activeSet.set(it.key, nextSet.id);
     const rest = it.pap && !set.warmup ? PAP_REST_SEC : (set.restSec ?? restOf(it));
 
+    // PAP 交互:重い種目と速い種目を1セットずつ交互に(重い → 3分 → 速い → 速い種目の休憩 → 重い …)
+    const idx = w.items.indexOf(it);
+    const prevIt = w.items[idx - 1];
+    const heavy = it.link?.type === 'contrast' && w.items[idx + 1]?.key === it.link.toKey ? it
+      : (prevIt?.link?.type === 'contrast' && prevIt.link.toKey === it.key ? prevIt : null);
+    if (heavy && !set.warmup) {
+      const fast = w.items[w.items.indexOf(heavy) + 1];
+      const after = w.items[w.items.indexOf(fast) + 1];
+      const workLeft = (x) => itemSets(x.key).some((s) => !s.done && !s.warmup);
+      // 次に行う種目:相手に本番のセットが残っていれば相手、なければ自分、どちらも終わりなら次の種目
+      const other = it === heavy ? fast : heavy;
+      const target = workLeft(other) ? other : workLeft(it) ? it : after;
+      timer.start(it === heavy ? PAP_REST_SEC : rest, { label: it === heavy ? '休憩 · PAP' : '休憩', pap: it === heavy, next: nameOf(target) });
+      redrawCard(it);
+      if (target && target !== it) focusNext(target);
+      return;
+    }
+
     // スーパーセット:途中の種目は休まず次へ、最後の種目のあとに休憩して最初の種目へ戻る
     const chain = supersetChain(it);
     if (chain.length > 1 && !set.warmup) {
@@ -304,6 +322,7 @@ export async function renderWorkout({ params }) {
       actions: [
         { label: 'スーパーセット(交互に行い、2つ目のあとに休憩)', onSelect: async () => { it.link = { type: 'superset', toKey: next.key }; await saveW(); draw(true); } },
         { label: 'PAP ペア(重い種目を3分休憩で行い、そのあと次の種目)', onSelect: async () => { it.link = { type: 'pap', toKey: next.key }; it.pap = true; await saveW(); draw(true); } },
+        { label: 'PAP 交互(重い1セット → 3分 → 速い1セット → 休憩 → … を交互に。同じ場所でできる組み合わせ向け)', onSelect: async () => { it.link = { type: 'contrast', toKey: next.key }; it.pap = true; await saveW(); draw(true); } },
         it.link && { label: 'つなぎを外す', danger: true, onSelect: async () => { it.link = null; await saveW(); draw(true); } },
       ],
     });
