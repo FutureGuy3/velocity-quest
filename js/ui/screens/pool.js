@@ -3,6 +3,7 @@ import { h, icon, mount, toast, formatDateJa, formatDateShort, faceIcon, FACE_CO
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { openValuePad, openRestPicker, cellButton } from '../components/pads.js';
 import { seriesSection } from './compare.js';
+import { openGuide } from './guide.js';
 import {
   startPoolSession, getActivePoolSession, getPoolSession, savePoolSession, finishPoolSession, deletePoolSession,
   addSwimTime, listSwimTimes, saveSwimTime, deleteSwimTime, getLastConditions, listSeries, seriesIdOf,
@@ -495,6 +496,7 @@ function openBlockEditor({ block, isNew, onSave, onDelete = null }) {
             ? numField('1本の目安の距離(なくてもよい)', 'distance', { unit: 'm', steps: [1, 5, 25], start: 15, clearable: true, hint: '入れると総距離と AO の距離に数えます(例:10秒ダッシュ ≈ 15m)' })
             : numField('1本の目安の秒数(なくてもよい)', 'seconds', { unit: '秒', steps: [1, 5, 10], start: 10, clearable: true, hint: 'AO の秒数に使います。タイムを測った本数は、測ったタイムを使います' }),
           chips('強度', INTENSITIES.map(([v, l, sub]) => [v, l, sub]), b.intensity, (v) => { b.intensity = v; }),
+          h('button', { type: 'button', class: 'link-btn', style: { marginTop: '-8px' }, onclick: () => openGuide('intensity') }, 'E・M・H・AO、サイクルとレストの決まり'),
           b.intensity === 'build' || b.intensity === 'descend'
             ? chips('どこまで上げるか', LEVELS, b.intensityTo || 'H', (v) => { b.intensityTo = v; }) : null,
           h('div', { class: 'field' }, h('span', { class: 'label' }, '間隔'),

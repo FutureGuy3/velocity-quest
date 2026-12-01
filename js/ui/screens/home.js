@@ -12,12 +12,22 @@ import { navigate } from '../../router.js';
 import { startPool } from './pool.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { PRESET_GROUPS } from '../../domain/presets.js';
+import { openGuide } from './guide.js';
 import { createRoutineFromPreset } from '../../db/repo.js';
 
 /**
  * プリセットからルーティンを作る(時期と目的で選ぶ)。各時期に ねらい・やり方の決まり・次に進む目安 を出す
  * 選ぶと自由に直せるルーティンができ、その編集画面を開く
  */
+/** 時期ごとに読んでほしい記事 */
+const GUIDE_FOR_GROUP = {
+  p1: ['goals', '筋トレは目的でやり方が変わる'],
+  p2: ['strength-speed', '最大筋力 = スピードではない'],
+  p3: ['pap', 'PAP の使い方'],
+  care: ['baar', 'Baar プロトコル'],
+  expert: ['pap', 'PAP の使い方'],
+};
+
 export function choosePreset() {
   openOverlay({
     title: 'プリセットから作る',
@@ -31,11 +41,13 @@ export function choosePreset() {
       };
       return h('div', { class: 'preset-list' },
         h('p', { class: 'hint' }, '筋トレが初めての人は「① 導入」から始め、目安に合わせて ② → ③ → ④ と進めます。週2回なら A と B を交互に行います。作ったあと、種目・回数・休憩は自由に直せます。'),
+        h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('goals') }, '考え方を読む:筋トレは目的でやり方が変わる'),
         PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
           h('div', { class: 'trial-head' }, h('h2', {}, g.title), h('span', { class: 'label' }, g.period)),
           h('p', { class: 'preset-aim' }, g.aim),
           h('ul', { class: 'preset-rules' }, g.rules.map((r) => h('li', {}, r))),
           g.next ? h('p', { class: 'hint' }, `次に進む目安:${g.next}`) : null,
+          GUIDE_FOR_GROUP[g.id] ? h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide(GUIDE_FOR_GROUP[g.id][0]) }, `考え方を読む:${GUIDE_FOR_GROUP[g.id][1]}`) : null,
           h('div', { class: 'stack' }, g.presets.map((p) => h('button', {
             type: 'button', class: 'preset-row', onclick: () => make(p),
           },
@@ -83,6 +95,15 @@ export async function renderHome() {
             h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play')))),
         ]
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。ジムタブ・スイムタブで作れます。')),
+
+    // 読み物の入口(筋トレが初めての人向け)
+    h('div', { class: 'section-head' }, h('h2', {}, 'ガイド')),
+    h('div', { class: 'stack' },
+      h('a', { class: 'goal-row', href: '#/guide' },
+        h('div', { class: 'info' },
+          h('span', { class: 'title' }, 'はじめての人へ'),
+          h('span', { class: 'sub' }, 'アプリの使い方、筋トレとスプリントの考え方')),
+        h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)))),
 
     h('p', { class: 'version-note' }, `版 ${self.VQ_VERSION}`),
   ), { showNav: true, navKey: 'home' });

@@ -7,6 +7,7 @@ import { createRestTimer } from '../components/restTimer.js';
 import { startHoldTimer } from '../components/countdown.js';
 import { openExerciseVideo } from '../components/exerciseVideo.js';
 import { openExerciseForm } from '../components/exerciseForm.js';
+import { openGuide } from './guide.js';
 
 /** 秒数で行う記録の型(各セットに ▶ を出して秒数を数える) */
 const HOLD_TYPES = ['time', 'weight_time'];
@@ -570,6 +571,7 @@ export async function renderWorkout({ params }) {
     const b = it.baar || (it.baar = { part: BAAR.part, supplement: false });
     const parts = BAAR_PARTS.includes(b.part) ? BAAR_PARTS : [b.part, ...BAAR_PARTS];
     return h('div', { class: 'baar-box' },
+      h('button', { type: 'button', class: 'link-btn', style: { alignSelf: 'flex-start' }, onclick: () => openGuide('baar') }, 'Baar プロトコルとは'),
       h('label', { class: 'baar-check' },
         h('input', { type: 'checkbox', checked: !!b.supplement, onchange: async (e) => { b.supplement = e.target.checked; await saveW(); } }),
         h('span', {}, '1時間前にコラーゲンとビタミンCを摂った')),

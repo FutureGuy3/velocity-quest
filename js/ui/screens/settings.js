@@ -124,6 +124,10 @@ export async function renderSettings() {
     section('種目',
       h('button', { class: 'btn btn-ghost btn-block', onclick: () => openPicker({ mode: 'manage', context: '登録・編集・非表示' }) }, '種目の管理(登録・編集・非表示)')),
 
+    section('ガイド',
+      h('p', { class: 'hint' }, '筋トレとスプリントの考え方、Baar プロトコル、アプリの使い方。'),
+      h('a', { class: 'btn btn-ghost btn-block', href: '#/guide' }, 'ガイドを読む')),
+
     section('バックアップ',
       h('p', { class: 'hint' }, 'すべての記録を1つのファイルに書き出します。機種変更や、もしものときに読み込んで戻せます。別のスマホで記録した日の分だけを足したいときは、履歴の「選んで書き出す」を使ってください。'),
       h('button', { class: 'btn btn-light btn-block', onclick: doExport }, '書き出す'),
