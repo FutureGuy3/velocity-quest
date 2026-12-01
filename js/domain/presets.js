@@ -9,14 +9,14 @@ export const PRESETS = [
   {
     id: 'upper',
     name: '上半身',
-    note: 'プル強化が中心。加重懸垂 → 自重懸垂(PAP ペア)、プルダウンとプッシュダウンのスーパーセット、フェイスプル、肩の外旋',
+    note: 'プル強化が中心。加重懸垂 → 自重懸垂(PAP ペア)、プルダウンとプッシュダウンのスーパーセット、フェイスプル、ショルダープレス、肩の外旋',
     items: [
       { ex: 'back-pullup-weighted', sets: [W(5, 60, { added: 0 }), ...S(3, 3, 180)], pap: true, linkNext: 'pap' },
       { ex: 'back-pullup-bw', sets: S(1, 5, 120) },
       { ex: 'back-straight-arm-pulldown', sets: S(3, 10, 60), linkNext: 'superset' },
       { ex: 'arm-tri-pushdown', sets: S(3, 12, 60) },
-      { ex: 'sh-db-press', sets: S(3, 8, 90) },
       { ex: 'sh-face-pull', sets: S(2, 15, 60) },
+      { ex: 'sh-db-press', sets: S(3, 8, 90) },
       { ex: 'care-side-lying-er', sets: S(2, 15, 60) },
     ],
   },
@@ -181,13 +181,13 @@ export const PRESET_GROUPS = [
       },
       {
         id: 'p3b', name: 'パワーB(プル)',
-        note: '[マシン] アシスト懸垂 → ラットプルダウンを軽く速く(PAP) [フリー] ストレートアームプルダウン・スクワットジャンプ・肩の外旋',
+        note: '[マシン] アシスト懸垂 → ラットプルダウンを軽く速く(PAP) [フリー] ストレートアームプルダウン・スクワットジャンプ [ストレッチ] バンド・エクスターナル',
         items: [
           { ex: 'back-pullup-assist', sets: S(3, 4, 180), pap: true, linkNext: 'pap' },
           { ex: 'back-lat-pulldown', sets: S(3, 5, 120) },
           { ex: 'back-straight-arm-pulldown', sets: S(2, 8, 90) },
           { ex: 'plyo-squat-jump', sets: S(3, 5, 120) },
-          { ex: 'care-cable-er', sets: S(2, 12, 60) },
+          { ex: 'care-band-er', sets: S(2, 15, 45) },
         ],
       },
     ],
