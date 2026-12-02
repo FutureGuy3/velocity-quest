@@ -52,12 +52,24 @@ export const PAP_REST_SEC = 180;
  * Baar プロトコル(腱のアイソメトリック。K. Baar の研究による)
  * 1時間前にコラーゲン(ゼラチン)とビタミンC → 重さを持って一定の秒数止める。既定は 30秒 × 4セット、休憩2分。
  */
-export const BAAR = { seconds: 30, restSec: 120, sets: 4, part: '肘' };
+export const BAAR = { seconds: 30, restSec: 120, sets: 4, part: '肘', purpose: 'strength' };
+/** 目的ごとのやり方と負荷の目安(ガイドの Baar の記事と合わせる) */
+export const BAAR_MODES = {
+  strength: {
+    label: '強くする', seconds: 30, sets: 4, restSec: 120,
+    load: '負荷:最後の数秒がきつい重さ(最大の力の7〜9割)。後半に少し震えるくらいでよい',
+  },
+  pain: {
+    label: '痛みをやわらげる', seconds: 45, sets: 5, restSec: 120,
+    load: '負荷:震えずに最後まで保てて、運動中の痛みが10段階で3以下の重さ(目標は最大の力の7割)。翌日に痛みが増えていなければ、少しずつ上げる',
+  },
+};
 /** 適用できる主な部位(腱) */
 export const BAAR_PARTS = ['肘', '肩(腱板)', '手首', '膝(膝蓋腱)', 'アキレス腱', '足首', '股関節(内転筋)', 'ハムストリング', '腰(背部)'];
 /** Baar プロトコルの予定のセット */
-export function baarPlans() {
-  return Array.from({ length: BAAR.sets }, () => ({ warmup: false, seconds: BAAR.seconds, restSec: BAAR.restSec }));
+export function baarPlans(purpose = 'strength') {
+  const m = BAAR_MODES[purpose] || BAAR_MODES.strength;
+  return Array.from({ length: m.sets }, () => ({ warmup: false, seconds: m.seconds, restSec: m.restSec }));
 }
 
 /** ルーティンの「予定の回数」の単位(記録の型ごと) */

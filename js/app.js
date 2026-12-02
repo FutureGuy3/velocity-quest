@@ -14,6 +14,7 @@ import { renderHistory, renderHistoryDetail } from './ui/screens/history.js';
 import { renderTrialEdit } from './ui/screens/trialEdit.js';
 import { renderBodyweight } from './ui/screens/bodyweight.js';
 import { renderPool, renderPoolTime, renderSwimTab, renderSwimRoutineEdit } from './ui/screens/pool.js';
+import { renderGuideIndex, renderGuideArticle } from './ui/screens/guide.js';
 
 /** テスト版だけ、画面の上に目立つ帯を出す(本番と見間違えないように) */
 function previewBanner() {
@@ -46,6 +47,8 @@ function registerRoutes() {
   route('/pool/:id', (r) => renderPool(r));
   route('/pool/:id/time', (r) => renderPoolTime(r));
   route('/swim', () => renderSwimTab());
+  route('/guide', () => renderGuideIndex());
+  route('/guide/:id', (r) => renderGuideArticle(r));
   route('/swim-routine/:id', (r) => renderSwimRoutineEdit(r));
   route('/routine/new', (r) => renderRoutineEdit(r));
   route('/routine/:id', (r) => renderRoutineEdit(r));

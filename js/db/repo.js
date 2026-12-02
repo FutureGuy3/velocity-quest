@@ -191,7 +191,7 @@ export function deleteRoutine(id) { return remove('routines', id); }
 /** ルーティンの並び要素を作る */
 export function newRoutineItem(ex) {
   // Baar プロトコル:30秒 × 4セット、休憩2分(部位はトレーニングの画面で選ぶ)
-  if (ex.baar) return { key: newId(), exerciseId: ex.id, restSec: BAAR.restSec, pap: false, link: null, setPlans: baarPlans(), baar: { part: BAAR.part } };
+  if (ex.baar) return { key: newId(), exerciseId: ex.id, restSec: BAAR.restSec, pap: false, link: null, setPlans: baarPlans(), baar: { part: BAAR.part, purpose: BAAR.purpose } };
   const rest = DEFAULT_REST_SEC;
   const field = ex.recordType === 'time' ? 'seconds' : ex.recordType === 'distance_band' ? 'distance' : 'reps';
   const plan = () => (ex.recordType === 'trials' ? { warmup: false, restSec: rest } : { warmup: false, restSec: rest, [field]: field === 'reps' ? 5 : null });
@@ -217,7 +217,7 @@ export async function createRoutineFromPreset(preset) {
 }
 
 /** 種目のつなぎの種類 */
-export const LINK_TYPES = { superset: 'スーパーセット', pap: 'PAP ペア' };
+export const LINK_TYPES = { superset: 'スーパーセット', pap: 'PAP ペア', contrast: 'PAP 交互' };
 
 /**
  * 並べ替えなどで隣が変わったつなぎを外す(item.link.toKey が直後の種目でなければ外す)
@@ -330,7 +330,10 @@ export async function startWorkout({ routineId = null, date = null } = {}) {
   for (const it of items) {
     const ex = exMap.get(it.exerciseId);
     // Baar プロトコル:部位は前回(なければルーティンの値、既定は肘)。サプリのチェックは毎回はずしておく
-    if (ex?.baar) it.baar = { part: it.baar?.part || (await getLastBaarPart(ex.id)) || BAAR.part, supplement: false };
+    if (ex?.baar) {
+      const last = await getLastBaar(ex.id);
+      it.baar = { part: it.baar?.part || last.part || BAAR.part, purpose: it.baar?.purpose || last.purpose || BAAR.purpose, supplement: false };
+    }
     if (!ex || ex.recordType === 'trials') continue;
     const last = await getLastSets(it.exerciseId, { excludeWorkoutId: w.id });
     const sideMode = last[0]?.sideMode || 'both';
@@ -356,12 +359,17 @@ export async function addWorkoutItems(workoutId, exerciseIds) {
     const last = await getLastSets(id, { excludeWorkoutId: w.id });
     const item = { key: newId(), exerciseId: id, restSec: DEFAULT_REST_SEC, pap: false, link: null, sideMode: last[0]?.sideMode || 'both' };
     if (ex.baar) {
+      // Baar は前回の部位と目的を引き継ぎ、トレーニングの最初(ほかの Baar のあと)に入れる
+      const last = await getLastBaar(id);
       item.restSec = BAAR.restSec;
-      item.baar = { part: (await getLastBaarPart(id)) || BAAR.part, supplement: false };
+      item.baar = { part: last.part || BAAR.part, purpose: last.purpose || BAAR.purpose, supplement: false };
+      const firstOther = items.findIndex((x) => !exMap.get(x.exerciseId)?.baar);
+      items.splice(firstOther < 0 ? items.length : firstOther, 0, item);
+    } else {
+      items.push(item);
     }
-    items.push(item);
     if (ex.recordType === 'trials') continue;
-    for (const st of await plannedSets(w, item, ex.baar ? baarPlans() : null, order, 1)) { await put('sets', st); order++; }
+    for (const st of await plannedSets(w, item, ex.baar ? baarPlans(item.baar.purpose) : null, order, 1)) { await put('sets', st); order++; }
   }
   return put('workouts', { ...w, items });
 }
@@ -377,12 +385,48 @@ export async function setWorkoutDate(workoutId, date) {
 }
 
 /** Baar プロトコルで前回選んだ部位 */
-export async function getLastBaarPart(exerciseId) {
+export async function getLastBaar(exerciseId) {
   for (const w of await listWorkouts()) {
     const it = (w.items || []).find((x) => x.exerciseId === exerciseId && x.baar?.part);
-    if (it) return it.baar.part;
+    if (it) return { part: it.baar.part, purpose: it.baar.purpose || null };
   }
-  return null;
+  return { part: null, purpose: null };
+}
+
+/** Baar の種目の id(最初から入っている Baar プロトコルなど、baar の印のある種目) */
+export async function listBaarExerciseIds() {
+  return (await db.exercises.toArray()).filter((e) => alive(e) && e.baar).map((e) => e.id);
+}
+
+/**
+ * 最後に Baar のセットを完了した時刻(ISO)。excludeWorkoutId の練習は除く(いま記録中の分を数えないため)
+ * 6時間あけると効果的、という目安の表示に使う
+ */
+export async function getLastBaarDoneAt({ excludeWorkoutId = null } = {}) {
+  const ids = new Set(await listBaarExerciseIds());
+  if (!ids.size) return null;
+  let last = null;
+  for (const s of await db.sets.toArray()) {
+    if (!alive(s) || !s.done || !ids.has(s.exerciseId) || s.workoutId === excludeWorkoutId) continue;
+    if (!last || s.updatedAt > last) last = s.updatedAt;
+  }
+  return last;
+}
+
+/**
+ * その種目の過去の記録(終えた練習ごと、新しい順に limit 回分)。今の練習は除く
+ * → [{ date, workoutId, sets }](sets は完了したセット。ウォームアップも含む)
+ */
+export async function getRecentExerciseSessions(exerciseId, { excludeWorkoutId = null, limit = 3 } = {}) {
+  const out = [];
+  for (const w of await listWorkouts()) {
+    if (w.id === excludeWorkoutId || !(w.items || []).some((it) => it.exerciseId === exerciseId)) continue;
+    const sets = (await listSets(w.id)).filter((s) => s.exerciseId === exerciseId && s.done);
+    if (!sets.length) continue;
+    out.push({ date: w.date, workoutId: w.id, sets });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 /** その種目の過去のメモ(日付つき、新しい順に limit 件)。今の練習は除く */

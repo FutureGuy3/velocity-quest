@@ -1,10 +1,14 @@
 // トレーニング記録(記録中/過去の練習の編集)
-import { h, icon, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateShort, FACE_COLORS } from '../dom.js';
+import { h, icon, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateShort, formatDateAuto, FACE_COLORS } from '../dom.js';
 import { openReorder } from '../components/reorder.js';
 import { openPicker } from '../components/picker.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { createRestTimer } from '../components/restTimer.js';
 import { startHoldTimer } from '../components/countdown.js';
+import { openExerciseVideo } from '../components/exerciseVideo.js';
+import { openExerciseForm } from '../components/exerciseForm.js';
+import { openGuide } from './guide.js';
+import { baarPanel } from '../components/baarPanel.js';
 
 /** 秒数で行う記録の型(各セットに ▶ を出して秒数を数える) */
 const HOLD_TYPES = ['time', 'weight_time'];
@@ -21,12 +25,12 @@ import {
   getLastSets, getBestSet, addWorkoutItems, removeWorkoutItem, finishWorkout, deleteWorkout,
   workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
-  changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos,
+  changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt, getRecentExerciseSessions,
 } from '../../db/repo.js';
 import {
   totalWeight, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
 } from '../../domain/calc.js';
-import { recordTypeLabel, SIDE_MODES, FACES, PAP_REST_SEC, DEFAULT_REST_SEC, BAAR, BAAR_PARTS } from '../../domain/recordTypes.js';
+import { recordTypeLabel, SIDE_MODES, FACES, PAP_REST_SEC, DEFAULT_REST_SEC, BAAR, BAAR_PARTS, BAAR_MODES } from '../../domain/recordTypes.js';
 import { FIELD_META, TYPE_FIELDS, formatSet, summarizeSets } from '../setFormat.js';
 import { navigate, back } from '../../router.js';
 import { choosePreset } from './home.js';
@@ -113,6 +117,7 @@ export async function renderWorkout({ params }) {
           last: await getLastSets(ex.id, { excludeWorkoutId: w.id }),
           best: await getBestSet(ex.id, ex.recordType, { excludeWorkoutId: w.id }),
           memos: await getRecentExerciseMemos(ex.id, { excludeWorkoutId: w.id }),
+          recent: await getRecentExerciseSessions(ex.id, { excludeWorkoutId: w.id, limit: 3 }),
         });
       }
       if (ex.gearId && !gearCache.has(ex.gearId)) gearCache.set(ex.gearId, await getGear(ex.gearId));
@@ -120,6 +125,8 @@ export async function renderWorkout({ params }) {
     }
   }
   await loadInfo();
+  // 前回の Baar(この練習より前)を完了した時刻。6時間あけると効果的、の目安に使う
+  const lastBaarAt = await getLastBaarDoneAt({ excludeWorkoutId: w.id });
 
   /* ---------- 保存(入力のたびに少し待ってまとめて保存) ---------- */
   const timers = new Map();
@@ -202,6 +209,24 @@ export async function renderWorkout({ params }) {
     const nextSet = mine.find((x) => !x.done);
     if (nextSet) activeSet.set(it.key, nextSet.id);
     const rest = it.pap && !set.warmup ? PAP_REST_SEC : (set.restSec ?? restOf(it));
+
+    // PAP 交互:重い種目と速い種目を1セットずつ交互に(重い → 3分 → 速い → 速い種目の休憩 → 重い …)
+    const idx = w.items.indexOf(it);
+    const prevIt = w.items[idx - 1];
+    const heavy = it.link?.type === 'contrast' && w.items[idx + 1]?.key === it.link.toKey ? it
+      : (prevIt?.link?.type === 'contrast' && prevIt.link.toKey === it.key ? prevIt : null);
+    if (heavy && !set.warmup) {
+      const fast = w.items[w.items.indexOf(heavy) + 1];
+      const after = w.items[w.items.indexOf(fast) + 1];
+      const workLeft = (x) => itemSets(x.key).some((s) => !s.done && !s.warmup);
+      // 次に行う種目:相手に本番のセットが残っていれば相手、なければ自分、どちらも終わりなら次の種目
+      const other = it === heavy ? fast : heavy;
+      const target = workLeft(other) ? other : workLeft(it) ? it : after;
+      timer.start(it === heavy ? PAP_REST_SEC : rest, { label: it === heavy ? '休憩 · PAP' : '休憩', pap: it === heavy, next: nameOf(target) });
+      redrawCard(it);
+      if (target && target !== it) focusNext(target);
+      return;
+    }
 
     // スーパーセット:途中の種目は休まず次へ、最後の種目のあとに休憩して最初の種目へ戻る
     const chain = supersetChain(it);
@@ -302,6 +327,7 @@ export async function renderWorkout({ params }) {
       actions: [
         { label: 'スーパーセット(交互に行い、2つ目のあとに休憩)', onSelect: async () => { it.link = { type: 'superset', toKey: next.key }; await saveW(); draw(true); } },
         { label: 'PAP ペア(重い種目を3分休憩で行い、そのあと次の種目)', onSelect: async () => { it.link = { type: 'pap', toKey: next.key }; it.pap = true; await saveW(); draw(true); } },
+        { label: 'PAP 交互(重い1セット → 3分 → 速い1セット → 休憩 → … を交互に。同じ場所でできる組み合わせ向け)', onSelect: async () => { it.link = { type: 'contrast', toKey: next.key }; it.pap = true; await saveW(); draw(true); } },
         it.link && { label: 'つなぎを外す', danger: true, onSelect: async () => { it.link = null; await saveW(); draw(true); } },
       ],
     });
@@ -435,7 +461,12 @@ export async function renderWorkout({ params }) {
         h('span', { class: 'tags' },
           it.pap ? h('span', { class: 'tag-mini accent' }, 'PAP 3分') : h('span', { class: 'tag-mini' }, `休憩 ${restText(restOf(it))}`)),
         linkBanner(it, i)),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${ex?.name ?? ''}のメニュー`, onclick: () => itemMenu(it, i) }, icon('more')));
+      h('div', { class: 'ex-head-actions' },
+        ex ? h('button', {
+          class: `icon-btn${ex.videoUrl ? ' has-video' : ''}`, type: 'button', 'aria-label': `${ex.name}の動き方の動画`,
+          onclick: () => openExerciseVideo(ex, { onEdit: () => openExerciseForm({ exercise: ex, onSaved: async () => { exMap = await getExerciseMap(); redrawCard(it); } }) }),
+        }, icon('video')) : null,
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${ex?.name ?? ''}のメニュー`, onclick: () => itemMenu(it, i) }, icon('more'))));
   }
 
   function linkBanner(it, i) {
@@ -474,7 +505,6 @@ export async function renderWorkout({ params }) {
     derivedFns.set(it.key, updateDerived);
     updateDerived();
 
-    const lastText = summarizeSets(rt, inf.last || []);
     const bestText = inf.best ? formatSet(rt, inf.best.set) : '';
 
     const header = h('div', { class: `set-row head cols-${mode === 'split' ? 1 : fields.length}` },
@@ -521,8 +551,17 @@ export async function renderWorkout({ params }) {
       ex.baar ? baarBox(it) : null,
       HOLD_TYPES.includes(rt) && timed ? holdModeBox(it) : null,
       derived,
-      (lastText || bestText) ? h('p', { class: 'prev-line' },
-        lastText ? `前回 ${lastText}` : '', lastText && bestText ? ' · ' : '', bestText ? `自己ベスト ${bestText}` : '') : null,
+      // 前回までの記録(3回分、日付つき)と自己ベスト。前にどのくらいの強さでやったかの参考に
+      (inf.recent || []).length ? h('div', { class: 'past-memos past-sets' },
+        h('p', { class: 'label' }, '前回までの記録'),
+        inf.recent.map((r) => {
+          const warm = r.sets.filter((x) => x.warmup);
+          const work = summarizeSets(rt, r.sets);
+          return h('p', {}, h('span', { class: 'date' }, formatDateAuto(r.date)),
+            work || '—', warm.length ? h('span', { class: 'warm' }, ` (W ${warm.length})`) : null);
+        }),
+        bestText ? h('p', { class: 'best' }, h('span', { class: 'date' }, '自己ベスト'), bestText) : null)
+        : (bestText ? h('p', { class: 'prev-line' }, `自己ベスト ${bestText}`) : null),
       h('div', { class: 'set-table' }, header, rows),
       mine.length ? facePanel(it) : null,
       itemMemo(it, ex),
@@ -541,20 +580,50 @@ export async function renderWorkout({ params }) {
 
   /* ---------- 秒数で行う種目・Baar プロトコル ---------- */
   function baarBox(it) {
-    const b = it.baar || (it.baar = { part: BAAR.part, supplement: false });
-    const parts = BAAR_PARTS.includes(b.part) ? BAAR_PARTS : [b.part, ...BAAR_PARTS];
-    return h('div', { class: 'baar-box' },
-      h('label', { class: 'baar-check' },
-        h('input', { type: 'checkbox', checked: !!b.supplement, onchange: async (e) => { b.supplement = e.target.checked; await saveW(); } }),
-        h('span', {}, '1時間前にコラーゲンとビタミンCを摂った')),
-      h('div', { class: 'baar-part' },
-        h('label', { for: `baar-part-${it.key}` }, '部位'),
-        h('select', {
-          id: `baar-part-${it.key}`, class: 'select',
-          onchange: async (e) => { b.part = e.target.value; await saveW(); },
-        }, parts.map((p) => h('option', { value: p, selected: p === b.part }, p)))),
-      null);
+    const b = it.baar || (it.baar = { part: BAAR.part, purpose: BAAR.purpose, supplement: false });
+    const painCell = (key, label) => h('div', { class: 'cb' }, h('span', { class: 'k' }, label), cellButton({
+      value: b[key], placeholder: '—', label: `${label}の痛み(0〜10)`,
+      onOpen: (btn) => openValuePad({
+        title: `${label}の痛み(0=痛みなし、10=最大)`, value: b[key], start: 3, steps: [1], min: 0,
+        onChange: async (v) => { b[key] = v == null ? null : Math.min(10, v); btn.setValue(b[key]); await saveW(); },
+      }),
+    }));
+    return baarPanel({
+      baar: b, idKey: it.key, lastAt: lastBaarAt,
+      onPurpose: (k) => setBaarPurpose(it, k),
+      onPart: async (v) => { b.part = v; await saveW(); },
+      extra: [
+        h('label', { class: 'baar-check' },
+          h('input', { type: 'checkbox', checked: !!b.supplement, onchange: async (e) => { b.supplement = e.target.checked; await saveW(); } }),
+          h('span', {}, '1時間前にコラーゲンとビタミンCを摂った')),
+        b.purpose === 'pain' ? h('div', { class: 'calc-box' }, painCell('painBefore', '始める前'), painCell('painAfter', '終わったあと')) : null,
+      ].filter(Boolean),
+    });
   }
+
+  /** 目的を切り替え、まだのセットの秒数・休憩・本数を合わせる(完了したセットはそのまま) */
+  async function setBaarPurpose(it, purpose) {
+    const m = BAAR_MODES[purpose];
+    it.baar = { ...(it.baar || {}), purpose };
+    const mine = itemSets(it.key).filter((x) => !x.warmup);
+    const doneN = mine.filter((x) => x.done).length;
+    let undone = mine.filter((x) => !x.done);
+    const want = Math.max(0, m.sets - doneN);
+    for (const x of undone.slice(want)) { await deleteSet(x.id); sets = sets.filter((y) => y.id !== x.id); }
+    undone = undone.slice(0, want);
+    while (undone.length < want) { const ns = await addSet(w, it); undone.push(ns); }
+    sets = await listSets(w.id);
+    for (const x of itemSets(it.key).filter((y) => !y.warmup && !y.done)) {
+      if ((it.sideMode || 'both') === 'split') { x.left = { ...(x.left || {}), seconds: m.seconds }; x.right = { ...(x.right || {}), seconds: m.seconds }; } else x.seconds = m.seconds;
+      x.restSec = m.restSec;
+      await saveSet(x);
+    }
+    it.restSec = m.restSec;
+    await saveW();
+    sets = await listSets(w.id);
+    redrawCard(it);
+  }
+
 
   /** 秒数の種目の入れ方(タイマーで数える/すぐ完了にする) */
   function holdMode(it) { return it.holdMode || savedHoldMode(it.exerciseId); }
@@ -751,11 +820,14 @@ export async function renderWorkout({ params }) {
       onDone: async (ids) => {
         const before = new Set(w.items.map((x) => x.key));
         w = await addWorkoutItems(w.id, ids);
-        const added = w.items.filter((x) => !before.has(x.key));
-        const rest = w.items.filter((x) => before.has(x.key));
+        const isBaar = (x) => !!exMap.get(x.exerciseId)?.baar;
+        exMap = await getExerciseMap();
+        // Baar はトレーニングの最初に入れる(addWorkoutItems が前に置いた位置のまま)。ほかの種目はこの位置に
+        const added = w.items.filter((x) => !before.has(x.key) && !isBaar(x));
+        const rest = w.items.filter((x) => before.has(x.key) || isBaar(x));
         const at = rest.findIndex((x) => x.key === it.key) + 1;
-        if (it.link) { it.link = null; toast('つないでいた種目の間に入れたので、つなぎを外しました'); }
-        w.items = normalizeLinks([...rest.slice(0, at).map((x) => (x.key === it.key ? { ...x, link: null } : x)), ...added, ...rest.slice(at)]);
+        if (added.length && it.link) { it.link = null; toast('つないでいた種目の間に入れたので、つなぎを外しました'); }
+        w.items = normalizeLinks([...rest.slice(0, at).map((x) => (x.key === it.key && added.length ? { ...x, link: null } : x)), ...added, ...rest.slice(at)]);
         await saveW();
         exMap = await getExerciseMap(); sets = await listSets(w.id); await loadInfo();
         draw(true);
@@ -804,13 +876,15 @@ export async function renderWorkout({ params }) {
           onclick: () => openPicker({
             context: w.title || 'トレーニング',
             onDone: async (ids) => {
+              const before = new Set(w.items.map((x) => x.key));
               w = await addWorkoutItems(w.id, ids);
               exMap = await getExerciseMap();
               sets = await listSets(w.id);
               await loadInfo();
               draw(true);
-              const lastItem = w.items[w.items.length - 1];
-              setTimeout(() => cardEls.get(lastItem?.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+              // 足した種目(Baar は最初に入る)へ移る
+              const firstAdded = w.items.find((x) => !before.has(x.key)) || w.items[w.items.length - 1];
+              setTimeout(() => cardEls.get(firstAdded?.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
             },
           }),
         }, '+ 種目を追加'),

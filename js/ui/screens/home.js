@@ -4,28 +4,56 @@ import {
   localDate, IS_PREVIEW,
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLatestBodyweight, saveBodyweight,
-  listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates,
+  listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates, listBaarExerciseIds, getLastBaarDoneAt,
   getActiveWorkout, startWorkout, deleteWorkout, getActivePoolSession,
 } from '../../db/repo.js';
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
 import { startPool } from './pool.js';
-import { actionSheet } from '../components/overlay.js';
-import { PRESETS } from '../../domain/presets.js';
+import { actionSheet, openOverlay } from '../components/overlay.js';
+import { PRESET_GROUPS } from '../../domain/presets.js';
+import { openGuide } from './guide.js';
 import { createRoutineFromPreset } from '../../db/repo.js';
 
-/** 水泳選手向けのプリセットから、ルーティンを作って編集画面を開く */
+/**
+ * プリセットからルーティンを作る(時期と目的で選ぶ)。各時期に ねらい・やり方の決まり・次に進む目安 を出す
+ * 選ぶと自由に直せるルーティンができ、その編集画面を開く
+ */
+/** 時期ごとに読んでほしい記事 */
+const GUIDE_FOR_GROUP = {
+  p1: ['goals', '筋トレは目的でやり方が変わる'],
+  p2: ['strength-speed', '最大筋力 = スピードではない'],
+  p3: ['pap', 'PAP の使い方'],
+  care: ['baar', 'Baar プロトコル'],
+  expert: ['pap', 'PAP の使い方'],
+};
+
 export function choosePreset() {
-  actionSheet({
-    title: 'プリセットからルーティンを作ります(作ったあと自由に直せます)',
-    actions: PRESETS.map((p) => ({
-      label: `${p.name}:${p.note}`,
-      onSelect: async () => {
+  openOverlay({
+    title: 'プリセットから作る',
+    subtitle: '時期と目的で選ぶ',
+    render(api) {
+      const make = async (p) => {
+        api.close(); // 先に閉じる(閉じると1つ前に戻るので、移ったあとに閉じると元の画面に戻ってしまう)
         const r = await createRoutineFromPreset(p);
         toast(`「${p.name}」を作りました`);
         navigate(`/routine/${r.id}`);
-      },
-    })),
+      };
+      return h('div', { class: 'preset-list' },
+        h('p', { class: 'hint' }, '筋トレが初めての人は「① 導入」から始め、目安に合わせて ② → ③ → ④ と進めます。週2回なら A と B を交互に行います。作ったあと、種目・回数・休憩は自由に直せます。'),
+        h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('goals') }, '考え方を読む:筋トレは目的でやり方が変わる'),
+        PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
+          h('div', { class: 'trial-head' }, h('h2', {}, g.title), h('span', { class: 'label' }, g.period)),
+          h('p', { class: 'preset-aim' }, g.aim),
+          h('ul', { class: 'preset-rules' }, g.rules.map((r) => h('li', {}, r))),
+          g.next ? h('p', { class: 'hint' }, `次に進む目安:${g.next}`) : null,
+          GUIDE_FOR_GROUP[g.id] ? h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide(GUIDE_FOR_GROUP[g.id][0]) }, `考え方を読む:${GUIDE_FOR_GROUP[g.id][1]}`) : null,
+          h('div', { class: 'stack' }, g.presets.map((p) => h('button', {
+            type: 'button', class: 'preset-row', onclick: () => make(p),
+          },
+          h('span', { class: 'info' }, h('span', { class: 'name' }, p.name), h('span', { class: 'meta' }, `${p.items.length}種目 · ${p.note}`)),
+          h('span', { class: 'preset-make' }, '作る')))))));
+    },
   });
 }
 
@@ -36,7 +64,8 @@ export async function renderHome() {
     getBodyweightOn(today), getLatestBodyweight(), getActivePoolSession(),
   ]);
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
-  const [swimRoutines, swimLast] = await Promise.all([listSwimRoutines(), getSwimRoutineLastDates()]);
+  const [swimRoutines, swimLast, baarIds, lastBaarAt] = await Promise.all([listSwimRoutines(), getSwimRoutineLastDates(), listBaarExerciseIds(), getLastBaarDoneAt()]);
+  const baarSet = new Set(baarIds);
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
@@ -58,7 +87,7 @@ export async function renderHome() {
     h('div', { class: 'stack' },
       routines.length || swimRoutines.length
         ? [
-          ...routines.map((r) => routineRow(r, lastDates.get(r.id), active)),
+          ...routines.map((r) => routineRow(r, lastDates.get(r.id), active, r.items.some((i) => baarSet.has(i.exerciseId)) ? lastBaarAt : undefined)),
           // スイムのルーティン(編集はスイムタブ)
           ...swimRoutines.map((r) => h('div', { class: 'routine-row' },
             h('div', { class: 'info' },
@@ -67,6 +96,15 @@ export async function renderHome() {
             h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play')))),
         ]
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。ジムタブ・スイムタブで作れます。')),
+
+    // 読み物の入口(筋トレが初めての人向け)
+    h('div', { class: 'section-head' }, h('h2', {}, 'ガイド')),
+    h('div', { class: 'stack' },
+      h('a', { class: 'goal-row', href: '#/guide' },
+        h('div', { class: 'info' },
+          h('span', { class: 'title' }, 'はじめての人へ'),
+          h('span', { class: 'sub' }, 'アプリの使い方、筋トレとスプリントの考え方')),
+        h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)))),
 
     h('p', { class: 'version-note' }, `版 ${self.VQ_VERSION}`),
   ), { showNav: true, navKey: 'home' });
@@ -224,8 +262,16 @@ async function discard(w) {
 
 /* ---------- ルーティン ---------- */
 
-function routineRow(r, lastDate, active) {
-  const meta = `${r.items.length}種目 · ${lastDate ? `前回 ${formatDateShort(lastDate)}` : '未実施'}`;
+/** 前回の Baar からの時間(Baar を含むルーティンに出す。6時間あけると効果的) */
+function baarSinceText(at) {
+  if (!at) return 'Baar はまだ記録なし';
+  const mins = Math.floor((Date.now() - new Date(at).getTime()) / 60000);
+  if (mins >= 60 * 48) return `前回の Baar から${Math.floor(mins / 1440)}日`;
+  return `前回の Baar から${Math.floor(mins / 60)}時間${mins >= 360 ? '' : '(6時間未満)'}`;
+}
+
+function routineRow(r, lastDate, active, lastBaarAt) {
+  const meta = `${r.items.length}種目 · ${lastDate ? `前回 ${formatDateShort(lastDate)}` : '未実施'}${lastBaarAt !== undefined ? ` · ${baarSinceText(lastBaarAt)}` : ''}`;
   return h('div', { class: 'routine-row' },
     h('div', { class: 'info' },
       h('span', { class: 'name' }, r.name),
