@@ -413,6 +413,22 @@ export async function getLastBaarDoneAt({ excludeWorkoutId = null } = {}) {
   return last;
 }
 
+/**
+ * その種目の過去の記録(終えた練習ごと、新しい順に limit 回分)。今の練習は除く
+ * → [{ date, workoutId, sets }](sets は完了したセット。ウォームアップも含む)
+ */
+export async function getRecentExerciseSessions(exerciseId, { excludeWorkoutId = null, limit = 3 } = {}) {
+  const out = [];
+  for (const w of await listWorkouts()) {
+    if (w.id === excludeWorkoutId || !(w.items || []).some((it) => it.exerciseId === exerciseId)) continue;
+    const sets = (await listSets(w.id)).filter((s) => s.exerciseId === exerciseId && s.done);
+    if (!sets.length) continue;
+    out.push({ date: w.date, workoutId: w.id, sets });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /** その種目の過去のメモ(日付つき、新しい順に limit 件)。今の練習は除く */
 export async function getRecentExerciseMemos(exerciseId, { excludeWorkoutId = null, limit = 3 } = {}) {
   const out = [];

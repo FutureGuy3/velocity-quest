@@ -1,5 +1,5 @@
 // トレーニング記録(記録中/過去の練習の編集)
-import { h, icon, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateShort, FACE_COLORS } from '../dom.js';
+import { h, icon, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateShort, formatDateAuto, FACE_COLORS } from '../dom.js';
 import { openReorder } from '../components/reorder.js';
 import { openPicker } from '../components/picker.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
@@ -25,7 +25,7 @@ import {
   getLastSets, getBestSet, addWorkoutItems, removeWorkoutItem, finishWorkout, deleteWorkout,
   workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
-  changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt,
+  changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt, getRecentExerciseSessions,
 } from '../../db/repo.js';
 import {
   totalWeight, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
@@ -117,6 +117,7 @@ export async function renderWorkout({ params }) {
           last: await getLastSets(ex.id, { excludeWorkoutId: w.id }),
           best: await getBestSet(ex.id, ex.recordType, { excludeWorkoutId: w.id }),
           memos: await getRecentExerciseMemos(ex.id, { excludeWorkoutId: w.id }),
+          recent: await getRecentExerciseSessions(ex.id, { excludeWorkoutId: w.id, limit: 3 }),
         });
       }
       if (ex.gearId && !gearCache.has(ex.gearId)) gearCache.set(ex.gearId, await getGear(ex.gearId));
@@ -504,7 +505,6 @@ export async function renderWorkout({ params }) {
     derivedFns.set(it.key, updateDerived);
     updateDerived();
 
-    const lastText = summarizeSets(rt, inf.last || []);
     const bestText = inf.best ? formatSet(rt, inf.best.set) : '';
 
     const header = h('div', { class: `set-row head cols-${mode === 'split' ? 1 : fields.length}` },
@@ -551,8 +551,17 @@ export async function renderWorkout({ params }) {
       ex.baar ? baarBox(it) : null,
       HOLD_TYPES.includes(rt) && timed ? holdModeBox(it) : null,
       derived,
-      (lastText || bestText) ? h('p', { class: 'prev-line' },
-        lastText ? `前回 ${lastText}` : '', lastText && bestText ? ' · ' : '', bestText ? `自己ベスト ${bestText}` : '') : null,
+      // 前回までの記録(3回分、日付つき)と自己ベスト。前にどのくらいの強さでやったかの参考に
+      (inf.recent || []).length ? h('div', { class: 'past-memos past-sets' },
+        h('p', { class: 'label' }, '前回までの記録'),
+        inf.recent.map((r) => {
+          const warm = r.sets.filter((x) => x.warmup);
+          const work = summarizeSets(rt, r.sets);
+          return h('p', {}, h('span', { class: 'date' }, formatDateAuto(r.date)),
+            work || '—', warm.length ? h('span', { class: 'warm' }, ` (W ${warm.length})`) : null);
+        }),
+        bestText ? h('p', { class: 'best' }, h('span', { class: 'date' }, '自己ベスト'), bestText) : null)
+        : (bestText ? h('p', { class: 'prev-line' }, `自己ベスト ${bestText}`) : null),
       h('div', { class: 'set-table' }, header, rows),
       mine.length ? facePanel(it) : null,
       itemMemo(it, ex),
