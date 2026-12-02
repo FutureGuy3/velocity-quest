@@ -105,7 +105,7 @@ function chooseSwimPreset() {
             return h('button', { type: 'button', class: 'preset-row', onclick: () => make(p) },
               h('span', { class: 'info' },
                 h('span', { class: 'name' }, p.name),
-                h('span', { class: 'meta' }, `${p.blocks.length}ブロック · ${m(t.distance)}${t.aoDistance ? ` · AO ${m(t.aoDistance)}/${Math.round(t.aoSeconds)}秒` : ''}`),
+                h('span', { class: 'meta' }, `${p.blocks.length}ブロック · ${m(t.distance)}${p.blocks.some((x) => x.unit !== 'time' && x.distance == null) ? '(アップを除く)' : ''}${t.aoDistance ? ` · AO ${m(t.aoDistance)}/${Math.round(t.aoSeconds)}秒` : ''}`),
                 h('span', { class: 'meta' }, p.note)),
               h('span', { class: 'preset-make' }, '作る'));
           })))));
