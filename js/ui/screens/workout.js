@@ -8,6 +8,7 @@ import { startHoldTimer } from '../components/countdown.js';
 import { openExerciseVideo } from '../components/exerciseVideo.js';
 import { openExerciseForm } from '../components/exerciseForm.js';
 import { openGuide } from './guide.js';
+import { baarPanel } from '../components/baarPanel.js';
 
 /** 秒数で行う記録の型(各セットに ▶ を出して秒数を数える) */
 const HOLD_TYPES = ['time', 'weight_time'];
@@ -571,9 +572,6 @@ export async function renderWorkout({ params }) {
   /* ---------- 秒数で行う種目・Baar プロトコル ---------- */
   function baarBox(it) {
     const b = it.baar || (it.baar = { part: BAAR.part, purpose: BAAR.purpose, supplement: false });
-    const purpose = BAAR_MODES[b.purpose] ? b.purpose : 'strength';
-    const mode = BAAR_MODES[purpose];
-    const parts = BAAR_PARTS.includes(b.part) ? BAAR_PARTS : [b.part, ...BAAR_PARTS];
     const painCell = (key, label) => h('div', { class: 'cb' }, h('span', { class: 'k' }, label), cellButton({
       value: b[key], placeholder: '—', label: `${label}の痛み(0〜10)`,
       onOpen: (btn) => openValuePad({
@@ -581,35 +579,17 @@ export async function renderWorkout({ params }) {
         onChange: async (v) => { b[key] = v == null ? null : Math.min(10, v); btn.setValue(b[key]); await saveW(); },
       }),
     }));
-    return h('div', { class: 'baar-box' },
-      h('button', { type: 'button', class: 'link-btn', style: { alignSelf: 'flex-start' }, onclick: () => openGuide('baar') }, 'Baar プロトコルとは'),
-      baarSince(),
-      h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'Baar の目的' },
-        Object.entries(BAAR_MODES).map(([k, m]) => h('button', {
-          type: 'button', role: 'radio', 'aria-checked': String(purpose === k), onclick: () => setBaarPurpose(it, k),
-        }, m.label))),
-      h('p', { class: 'hint' }, `${mode.seconds}秒 × ${mode.sets}セット、休憩${mode.restSec / 60}分。${mode.load}`),
-      h('label', { class: 'baar-check' },
-        h('input', { type: 'checkbox', checked: !!b.supplement, onchange: async (e) => { b.supplement = e.target.checked; await saveW(); } }),
-        h('span', {}, '1時間前にコラーゲンとビタミンCを摂った')),
-      h('div', { class: 'baar-part' },
-        h('label', { for: `baar-part-${it.key}` }, '部位'),
-        h('select', {
-          id: `baar-part-${it.key}`, class: 'select',
-          onchange: async (e) => { b.part = e.target.value; await saveW(); },
-        }, parts.map((p) => h('option', { value: p, selected: p === b.part }, p)))),
-      purpose === 'pain' ? h('div', { class: 'calc-box' }, painCell('painBefore', '始める前'), painCell('painAfter', '終わったあと')) : null);
-  }
-
-  /** 前回の Baar からの時間(6時間あけると効果的) */
-  function baarSince() {
-    if (!lastBaarAt) return null;
-    const mins = Math.floor((Date.now() - new Date(lastBaarAt).getTime()) / 60000);
-    if (mins < 0) return null;
-    const text = mins >= 60 * 48 ? `${Math.floor(mins / 1440)}日前` : `${Math.floor(mins / 60)}時間${mins % 60}分前`;
-    const ok = mins >= 360;
-    return h('p', { class: `hint baar-since${ok ? '' : ' warn'}` },
-      `前回の Baar:${text}。`, ok ? '6時間以上あいています' : `6時間まであと${Math.floor((360 - mins) / 60)}時間${(360 - mins) % 60}分(続けて行うと効果が小さい)`);
+    return baarPanel({
+      baar: b, idKey: it.key, lastAt: lastBaarAt,
+      onPurpose: (k) => setBaarPurpose(it, k),
+      onPart: async (v) => { b.part = v; await saveW(); },
+      extra: [
+        h('label', { class: 'baar-check' },
+          h('input', { type: 'checkbox', checked: !!b.supplement, onchange: async (e) => { b.supplement = e.target.checked; await saveW(); } }),
+          h('span', {}, '1時間前にコラーゲンとビタミンCを摂った')),
+        b.purpose === 'pain' ? h('div', { class: 'calc-box' }, painCell('painBefore', '始める前'), painCell('painAfter', '終わったあと')) : null,
+      ].filter(Boolean),
+    });
   }
 
   /** 目的を切り替え、まだのセットの秒数・休憩・本数を合わせる(完了したセットはそのまま) */

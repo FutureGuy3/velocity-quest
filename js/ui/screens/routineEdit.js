@@ -7,9 +7,10 @@ import { actionSheet } from '../components/overlay.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restShort } from '../components/pads.js';
 import {
   getRoutine, saveRoutine, deleteRoutine, listRoutines, getExerciseMap, newRoutineItem,
-  normalizeLinks, LINK_TYPES,
+  normalizeLinks, LINK_TYPES, getLastBaarDoneAt,
 } from '../../db/repo.js';
-import { recordTypeLabel, PAP_REST_SEC } from '../../domain/recordTypes.js';
+import { recordTypeLabel, PAP_REST_SEC, BAAR, baarPlans } from '../../domain/recordTypes.js';
+import { baarPanel } from '../components/baarPanel.js';
 import { FIELD_META, TYPE_FIELDS } from '../setFormat.js';
 import { back } from '../../router.js';
 
@@ -18,6 +19,8 @@ export async function renderRoutineEdit({ params }) {
   const existing = isNew ? null : await getRoutine(params.id);
   if (!isNew && !existing) { toast('ルーティンが見つかりません'); back('/home'); return; }
   let exMap = await getExerciseMap();
+  // 前回の Baar(ジムでも日常でも)を完了した時刻
+  const lastBaarAt = await getLastBaarDoneAt();
 
   const st = {
     name: existing?.name ?? '',
@@ -248,6 +251,18 @@ export async function renderRoutineEdit({ params }) {
           h('span', { class: 'name' }, name),
           h('span', { class: 'meta' }, ex ? `${ex.bodyPart} · ${ex.equipment} · ${recordTypeLabel(ex.recordType)}` : '')),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${name}のメニュー`, onclick: () => itemMenu(it, i) }, icon('more'))),
+      ex?.baar ? baarPanel({
+        baar: it.baar || (it.baar = { part: BAAR.part, purpose: BAAR.purpose }), idKey: it.key, lastAt: lastBaarAt,
+        // 目的を変えると、セットの予定(秒数・本数・休み)を目的のやり方に置き換える(入れてあった重さは残す)
+        onPurpose: (k) => {
+          const w = it.setPlans.find((x) => !x.warmup && x.weight != null)?.weight ?? null;
+          it.baar = { ...it.baar, purpose: k };
+          it.setPlans = baarPlans(k).map((x) => ({ ...x, weight: w }));
+          it.restSec = it.setPlans[0]?.restSec ?? it.restSec;
+          touch(); draw(true);
+        },
+        onPart: (v) => { it.baar = { ...it.baar, part: v }; touch(); },
+      }) : null,
       ex && ex.recordType !== 'trials' ? planTable(it, ex) : h('p', { class: 'hint' }, '試技の本数と値は、記録するときに入れます。'),
       ex && ex.recordType !== 'trials' ? h('button', {
         class: 'pap-toggle', type: 'button', 'aria-pressed': String(!!it.pap), style: { alignSelf: 'flex-start' },

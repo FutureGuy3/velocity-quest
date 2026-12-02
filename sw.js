@@ -46,6 +46,7 @@ const PRECACHE = [
   './js/ui/components/restTimer.js',
   './js/ui/components/countdown.js',
   './js/ui/components/exerciseVideo.js',
+  './js/ui/components/baarPanel.js',
   './js/ui/components/wakeLock.js',
   './js/ui/components/reorder.js',
   './js/ui/components/pads.js',
