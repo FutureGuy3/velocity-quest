@@ -4,12 +4,13 @@ import { actionSheet, openOverlay } from '../components/overlay.js';
 import { openValuePad, openRestPicker, cellButton } from '../components/pads.js';
 import { seriesSection } from './compare.js';
 import { openGuide } from './guide.js';
+import { SWIM_PRESET_GROUPS } from '../../domain/swimPresets.js';
 import {
   startPoolSession, getActivePoolSession, getPoolSession, savePoolSession, finishPoolSession, deletePoolSession,
   addSwimTime, listSwimTimes, saveSwimTime, deleteSwimTime, getLastConditions, listSeries, seriesIdOf,
   setPoolSessionDate, localDate, changeSwimTimeConditions, newBlockKey, deletePracticeBlock,
   listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates,
-  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession,
+  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset,
 } from '../../db/repo.js';
 import { formatSeconds } from '../../domain/calc.js';
 import { FACES } from '../../domain/recordTypes.js';
@@ -80,6 +81,38 @@ function startTimeRecord() {
   });
 }
 
+/** スイムのプリセットから、スイムのルーティンを作る(スプリント練習の原則に沿ったメニュー) */
+function chooseSwimPreset() {
+  openOverlay({
+    title: 'プリセットから作る',
+    subtitle: 'スイムのメニュー',
+    render(api) {
+      const make = async (p) => {
+        api.close(); // 先に閉じる(閉じると1つ前に戻るので、移ったあとに閉じると元の画面に戻ってしまう)
+        const r = await createSwimRoutineFromPreset(p);
+        toast(`「${p.name}」を作りました`);
+        navigate(`/swim-routine/${r.id}`);
+      };
+      return h('div', { class: 'preset-list' },
+        h('p', { class: 'hint' }, '作ったメニューは、スイムのルーティンとして ▶ で始められます。距離・本数・休みは自由に直せます。'),
+        h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('sprint') }, '考え方を読む:スプリント練習の原則'),
+        SWIM_PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
+          h('div', { class: 'trial-head' }, h('h2', {}, g.title)),
+          h('p', { class: 'preset-aim' }, g.aim),
+          h('ul', { class: 'preset-rules' }, g.rules.map((x) => h('li', {}, x))),
+          h('div', { class: 'stack' }, g.presets.map((p) => {
+            const t = practiceTotals(p.blocks, () => []);
+            return h('button', { type: 'button', class: 'preset-row', onclick: () => make(p) },
+              h('span', { class: 'info' },
+                h('span', { class: 'name' }, p.name),
+                h('span', { class: 'meta' }, `${p.blocks.length}ブロック · ${m(t.distance)}${t.aoDistance ? ` · AO ${m(t.aoDistance)}/${Math.round(t.aoSeconds)}秒` : ''}`),
+                h('span', { class: 'meta' }, p.note)),
+              h('span', { class: 'preset-make' }, '作る'));
+          })))));
+    },
+  });
+}
+
 /** 新しいスイムのルーティンを作って編集を開く */
 export async function newSwimRoutine() {
   const name = prompt('ルーティンの名前', 'スプリント練習');
@@ -124,7 +157,9 @@ export async function renderSwimTab() {
     h('div', { class: 'section-head' }, h('h2', {}, '練習タイムの系統')),
     series,
     h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン'),
-      h('button', { class: 'link-btn', type: 'button', onclick: newSwimRoutine }, '+ 作る')),
+      h('div', { class: 'row', style: { gap: '16px' } },
+        h('button', { class: 'link-btn', type: 'button', onclick: chooseSwimPreset }, 'プリセット'),
+        h('button', { class: 'link-btn', type: 'button', onclick: newSwimRoutine }, '+ 作る'))),
     h('div', { class: 'stack' },
       routines.length ? routines.map((r) => h('div', { class: 'routine-row' },
         h('a', { class: 'info', href: `#/swim-routine/${r.id}`, 'aria-label': `${r.name}を編集` },
