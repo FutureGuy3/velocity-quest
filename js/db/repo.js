@@ -925,6 +925,10 @@ export async function saveSwimRoutine(r) {
   const order = r.order ?? (await listSwimRoutines()).length + 1;
   return put('routines', { items: [], blocks: [], ...r, kind: 'swim', order });
 }
+/** スイムのプリセットから、スイムのルーティンを作る(作ったあと自由に直せる) */
+export async function createSwimRoutineFromPreset(preset) {
+  return saveSwimRoutine({ name: preset.name, blocks: copyBlocks(preset.blocks), presetId: preset.id });
+}
 /** 練習のメニューから、スイムのルーティンを作る */
 export async function createSwimRoutineFromPractice(sessionId, name) {
   const s = await db.poolSessions.get(sessionId);

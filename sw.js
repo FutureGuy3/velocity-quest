@@ -58,6 +58,7 @@ const PRECACHE = [
   './js/ui/components/overlayChart.js',
   './js/domain/swim.js',
   './js/domain/swimPractice.js',
+  './js/domain/swimPresets.js',
   './js/domain/guide.js',
   './js/ui/screens/guide.js',
   './data/exercises.json',
