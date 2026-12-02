@@ -24,12 +24,12 @@ import {
   getLastSets, getBestSet, addWorkoutItems, removeWorkoutItem, finishWorkout, deleteWorkout,
   workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
-  changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos,
+  changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt,
 } from '../../db/repo.js';
 import {
   totalWeight, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
 } from '../../domain/calc.js';
-import { recordTypeLabel, SIDE_MODES, FACES, PAP_REST_SEC, DEFAULT_REST_SEC, BAAR, BAAR_PARTS } from '../../domain/recordTypes.js';
+import { recordTypeLabel, SIDE_MODES, FACES, PAP_REST_SEC, DEFAULT_REST_SEC, BAAR, BAAR_PARTS, BAAR_MODES } from '../../domain/recordTypes.js';
 import { FIELD_META, TYPE_FIELDS, formatSet, summarizeSets } from '../setFormat.js';
 import { navigate, back } from '../../router.js';
 import { choosePreset } from './home.js';
@@ -123,6 +123,8 @@ export async function renderWorkout({ params }) {
     }
   }
   await loadInfo();
+  // 前回の Baar(この練習より前)を完了した時刻。6時間あけると効果的、の目安に使う
+  const lastBaarAt = await getLastBaarDoneAt({ excludeWorkoutId: w.id });
 
   /* ---------- 保存(入力のたびに少し待ってまとめて保存) ---------- */
   const timers = new Map();
@@ -568,10 +570,25 @@ export async function renderWorkout({ params }) {
 
   /* ---------- 秒数で行う種目・Baar プロトコル ---------- */
   function baarBox(it) {
-    const b = it.baar || (it.baar = { part: BAAR.part, supplement: false });
+    const b = it.baar || (it.baar = { part: BAAR.part, purpose: BAAR.purpose, supplement: false });
+    const purpose = BAAR_MODES[b.purpose] ? b.purpose : 'strength';
+    const mode = BAAR_MODES[purpose];
     const parts = BAAR_PARTS.includes(b.part) ? BAAR_PARTS : [b.part, ...BAAR_PARTS];
+    const painCell = (key, label) => h('div', { class: 'cb' }, h('span', { class: 'k' }, label), cellButton({
+      value: b[key], placeholder: '—', label: `${label}の痛み(0〜10)`,
+      onOpen: (btn) => openValuePad({
+        title: `${label}の痛み(0=痛みなし、10=最大)`, value: b[key], start: 3, steps: [1], min: 0,
+        onChange: async (v) => { b[key] = v == null ? null : Math.min(10, v); btn.setValue(b[key]); await saveW(); },
+      }),
+    }));
     return h('div', { class: 'baar-box' },
       h('button', { type: 'button', class: 'link-btn', style: { alignSelf: 'flex-start' }, onclick: () => openGuide('baar') }, 'Baar プロトコルとは'),
+      baarSince(),
+      h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'Baar の目的' },
+        Object.entries(BAAR_MODES).map(([k, m]) => h('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(purpose === k), onclick: () => setBaarPurpose(it, k),
+        }, m.label))),
+      h('p', { class: 'hint' }, `${mode.seconds}秒 × ${mode.sets}セット、休憩${mode.restSec / 60}分。${mode.load}`),
       h('label', { class: 'baar-check' },
         h('input', { type: 'checkbox', checked: !!b.supplement, onchange: async (e) => { b.supplement = e.target.checked; await saveW(); } }),
         h('span', {}, '1時間前にコラーゲンとビタミンCを摂った')),
@@ -581,8 +598,43 @@ export async function renderWorkout({ params }) {
           id: `baar-part-${it.key}`, class: 'select',
           onchange: async (e) => { b.part = e.target.value; await saveW(); },
         }, parts.map((p) => h('option', { value: p, selected: p === b.part }, p)))),
-      null);
+      purpose === 'pain' ? h('div', { class: 'calc-box' }, painCell('painBefore', '始める前'), painCell('painAfter', '終わったあと')) : null);
   }
+
+  /** 前回の Baar からの時間(6時間あけると効果的) */
+  function baarSince() {
+    if (!lastBaarAt) return null;
+    const mins = Math.floor((Date.now() - new Date(lastBaarAt).getTime()) / 60000);
+    if (mins < 0) return null;
+    const text = mins >= 60 * 48 ? `${Math.floor(mins / 1440)}日前` : `${Math.floor(mins / 60)}時間${mins % 60}分前`;
+    const ok = mins >= 360;
+    return h('p', { class: `hint baar-since${ok ? '' : ' warn'}` },
+      `前回の Baar:${text}。`, ok ? '6時間以上あいています' : `6時間まであと${Math.floor((360 - mins) / 60)}時間${(360 - mins) % 60}分(続けて行うと効果が小さい)`);
+  }
+
+  /** 目的を切り替え、まだのセットの秒数・休憩・本数を合わせる(完了したセットはそのまま) */
+  async function setBaarPurpose(it, purpose) {
+    const m = BAAR_MODES[purpose];
+    it.baar = { ...(it.baar || {}), purpose };
+    const mine = itemSets(it.key).filter((x) => !x.warmup);
+    const doneN = mine.filter((x) => x.done).length;
+    let undone = mine.filter((x) => !x.done);
+    const want = Math.max(0, m.sets - doneN);
+    for (const x of undone.slice(want)) { await deleteSet(x.id); sets = sets.filter((y) => y.id !== x.id); }
+    undone = undone.slice(0, want);
+    while (undone.length < want) { const ns = await addSet(w, it); undone.push(ns); }
+    sets = await listSets(w.id);
+    for (const x of itemSets(it.key).filter((y) => !y.warmup && !y.done)) {
+      if ((it.sideMode || 'both') === 'split') { x.left = { ...(x.left || {}), seconds: m.seconds }; x.right = { ...(x.right || {}), seconds: m.seconds }; } else x.seconds = m.seconds;
+      x.restSec = m.restSec;
+      await saveSet(x);
+    }
+    it.restSec = m.restSec;
+    await saveW();
+    sets = await listSets(w.id);
+    redrawCard(it);
+  }
+
 
   /** 秒数の種目の入れ方(タイマーで数える/すぐ完了にする) */
   function holdMode(it) { return it.holdMode || savedHoldMode(it.exerciseId); }
@@ -779,11 +831,14 @@ export async function renderWorkout({ params }) {
       onDone: async (ids) => {
         const before = new Set(w.items.map((x) => x.key));
         w = await addWorkoutItems(w.id, ids);
-        const added = w.items.filter((x) => !before.has(x.key));
-        const rest = w.items.filter((x) => before.has(x.key));
+        const isBaar = (x) => !!exMap.get(x.exerciseId)?.baar;
+        exMap = await getExerciseMap();
+        // Baar はトレーニングの最初に入れる(addWorkoutItems が前に置いた位置のまま)。ほかの種目はこの位置に
+        const added = w.items.filter((x) => !before.has(x.key) && !isBaar(x));
+        const rest = w.items.filter((x) => before.has(x.key) || isBaar(x));
         const at = rest.findIndex((x) => x.key === it.key) + 1;
-        if (it.link) { it.link = null; toast('つないでいた種目の間に入れたので、つなぎを外しました'); }
-        w.items = normalizeLinks([...rest.slice(0, at).map((x) => (x.key === it.key ? { ...x, link: null } : x)), ...added, ...rest.slice(at)]);
+        if (added.length && it.link) { it.link = null; toast('つないでいた種目の間に入れたので、つなぎを外しました'); }
+        w.items = normalizeLinks([...rest.slice(0, at).map((x) => (x.key === it.key && added.length ? { ...x, link: null } : x)), ...added, ...rest.slice(at)]);
         await saveW();
         exMap = await getExerciseMap(); sets = await listSets(w.id); await loadInfo();
         draw(true);
@@ -832,13 +887,15 @@ export async function renderWorkout({ params }) {
           onclick: () => openPicker({
             context: w.title || 'トレーニング',
             onDone: async (ids) => {
+              const before = new Set(w.items.map((x) => x.key));
               w = await addWorkoutItems(w.id, ids);
               exMap = await getExerciseMap();
               sets = await listSets(w.id);
               await loadInfo();
               draw(true);
-              const lastItem = w.items[w.items.length - 1];
-              setTimeout(() => cardEls.get(lastItem?.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+              // 足した種目(Baar は最初に入る)へ移る
+              const firstAdded = w.items.find((x) => !before.has(x.key)) || w.items[w.items.length - 1];
+              setTimeout(() => cardEls.get(firstAdded?.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
             },
           }),
         }, '+ 種目を追加'),

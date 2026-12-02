@@ -29,8 +29,16 @@ export async function renderRoutineEdit({ params }) {
   /** 種目を足す。at を渡すとその位置に入れる(省略で一番下) */
   async function addExercises(ids, at = null) {
     exMap = await getExerciseMap();
-    const added = ids.map((id) => exMap.get(id)).filter(Boolean).map((ex) => newRoutineItem(ex));
-    if (at == null) st.items.push(...added);
+    const all = ids.map((id) => exMap.get(id)).filter(Boolean).map((ex) => newRoutineItem(ex));
+    // Baar はルーティンの最初(ほかの Baar のあと)に入れる。1時間前の摂取と合わせ、疲れる前に行うため
+    const baars = all.filter((it) => exMap.get(it.exerciseId)?.baar);
+    const added = all.filter((it) => !exMap.get(it.exerciseId)?.baar);
+    if (baars.length) {
+      const firstOther = st.items.findIndex((x) => !exMap.get(x.exerciseId)?.baar);
+      st.items.splice(firstOther < 0 ? st.items.length : firstOther, 0, ...baars);
+      if (at != null) at += baars.length;
+    }
+    if (!added.length) { /* Baar だけ */ } else if (at == null) st.items.push(...added);
     else {
       const prev = st.items[at - 1];
       if (prev?.link) { prev.link = null; toast('つないでいた種目の間に入れたので、つなぎを外しました'); }

@@ -4,7 +4,7 @@ import {
   localDate, IS_PREVIEW,
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLatestBodyweight, saveBodyweight,
-  listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates,
+  listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates, listBaarExerciseIds, getLastBaarDoneAt,
   getActiveWorkout, startWorkout, deleteWorkout, getActivePoolSession,
 } from '../../db/repo.js';
 import { goalTexts } from '../goalFormat.js';
@@ -64,7 +64,8 @@ export async function renderHome() {
     getBodyweightOn(today), getLatestBodyweight(), getActivePoolSession(),
   ]);
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
-  const [swimRoutines, swimLast] = await Promise.all([listSwimRoutines(), getSwimRoutineLastDates()]);
+  const [swimRoutines, swimLast, baarIds, lastBaarAt] = await Promise.all([listSwimRoutines(), getSwimRoutineLastDates(), listBaarExerciseIds(), getLastBaarDoneAt()]);
+  const baarSet = new Set(baarIds);
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
@@ -86,7 +87,7 @@ export async function renderHome() {
     h('div', { class: 'stack' },
       routines.length || swimRoutines.length
         ? [
-          ...routines.map((r) => routineRow(r, lastDates.get(r.id), active)),
+          ...routines.map((r) => routineRow(r, lastDates.get(r.id), active, r.items.some((i) => baarSet.has(i.exerciseId)) ? lastBaarAt : undefined)),
           // スイムのルーティン(編集はスイムタブ)
           ...swimRoutines.map((r) => h('div', { class: 'routine-row' },
             h('div', { class: 'info' },
@@ -261,8 +262,16 @@ async function discard(w) {
 
 /* ---------- ルーティン ---------- */
 
-function routineRow(r, lastDate, active) {
-  const meta = `${r.items.length}種目 · ${lastDate ? `前回 ${formatDateShort(lastDate)}` : '未実施'}`;
+/** 前回の Baar からの時間(Baar を含むルーティンに出す。6時間あけると効果的) */
+function baarSinceText(at) {
+  if (!at) return 'Baar はまだ記録なし';
+  const mins = Math.floor((Date.now() - new Date(at).getTime()) / 60000);
+  if (mins >= 60 * 48) return `前回の Baar から${Math.floor(mins / 1440)}日`;
+  return `前回の Baar から${Math.floor(mins / 60)}時間${mins >= 360 ? '' : '(6時間未満)'}`;
+}
+
+function routineRow(r, lastDate, active, lastBaarAt) {
+  const meta = `${r.items.length}種目 · ${lastDate ? `前回 ${formatDateShort(lastDate)}` : '未実施'}${lastBaarAt !== undefined ? ` · ${baarSinceText(lastBaarAt)}` : ''}`;
   return h('div', { class: 'routine-row' },
     h('div', { class: 'info' },
       h('span', { class: 'name' }, r.name),
