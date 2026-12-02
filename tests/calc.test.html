@@ -177,6 +177,7 @@ eq('週:合計', JSON.stringify(sp.weeklySums([{ date: '2026-11-24', value: 3000
 for (const g of SWIM_PRESET_GROUPS) for (const pr of g.presets) {
   const t = sp.practiceTotals(pr.blocks, () => []);
   eq(`スイムのプリセット ${pr.name}:AO の合計 ${t.aoSeconds}秒 は80秒以内`, t.aoSeconds <= 80 && !t.aoUnknown, true);
+  eq(`スイムのプリセット ${pr.name}:総距離 ${t.distance}m は500m 以内`, t.distance <= 500, true);
   eq(`スイムのプリセット ${pr.name}:AO の1本は15m 以下`, pr.blocks.filter((b) => b.intensity === 'AO').every((b) => (b.distance ?? 0) <= 15), true);
 }
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
