@@ -678,3 +678,8 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .past-sets { margin: 8px 0; }
 .past-sets .warm { color: var(--muted); font-size: 12px; }
 .past-sets .best { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; }
+
+/* タイマーの音・秒数の種目の自動スタート(0.22.0) */
+.timer-btn.timer-sound { width: var(--tap); padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.timer-btn.timer-sound[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.hold-mode .hold-auto { min-height: 48px; font-size: 14px; }
