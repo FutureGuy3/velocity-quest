@@ -742,3 +742,8 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .tempo-row > .segmented:only-child { grid-column: 1 / -1; }
 
 .tempo-row .tempo-val { width: 100%; font-size: 20px; }
+/* スイム前・スイム後ルーティン(スイムのメニューの一番上と一番下) */
+.routine-row.swim-part { padding: 10px 8px 10px 14px; border-style: dashed; }
+.routine-row.swim-part.has-record { border-style: solid; border-color: var(--accent); }
+.routine-row.swim-part .info { background: none; border: 0; padding: 0; text-align: left; align-items: flex-start; }
+.routine-row.swim-part .tag-mini { margin-bottom: 2px; }

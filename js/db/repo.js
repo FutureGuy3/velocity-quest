@@ -179,9 +179,22 @@ export function deleteGear(id) { return remove('gear', id); }
 
 /* ===================== ルーティン ===================== */
 
-/** ジムのルーティン(スイムのルーティンは kind: 'swim' で同じ表に入れ、ここには出さない) */
+/**
+ * ルーティンの種類(routines 表の kind)。ジムは kind なし。
+ * スイムのルーティンは 'swim'、スイム前・スイム後のルーティン(中身はジムと同じ種目の並び)は 'swimPre' / 'swimPost'
+ */
+export const SWIM_PART_KINDS = { pre: 'swimPre', post: 'swimPost' };
+const NOT_GYM_KINDS = new Set(['swim', 'swimPre', 'swimPost']);
+
+/** ジムのルーティン(スイム・スイム前・スイム後のルーティンは同じ表に入れ、ここには出さない) */
 export async function listRoutines() {
-  return (await db.routines.toArray()).filter((r) => alive(r) && r.kind !== 'swim')
+  return (await db.routines.toArray()).filter((r) => alive(r) && !NOT_GYM_KINDS.has(r.kind))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt.localeCompare(b.createdAt));
+}
+/** スイム前(part='pre')・スイム後(part='post')のルーティン */
+export async function listSwimPartRoutines(part) {
+  const kind = SWIM_PART_KINDS[part];
+  return (await db.routines.toArray()).filter((r) => alive(r) && r.kind === kind)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt.localeCompare(b.createdAt));
 }
 export function getRoutine(id) { return getAlive('routines', id); }
@@ -257,9 +270,13 @@ export async function getRoutineLastDates() {
 
 /* ===================== 練習(ジム) ===================== */
 
-export async function getActiveWorkout() {
+/**
+ * 記録中のジムの練習。スイム前・スイム後の記録(swimPart のある練習)はスイム練習の中で開くので、ふつうは含めない
+ * includeSwimParts: true で含める(新しい版への入れ替えを待つかどうかの判定など)
+ */
+export async function getActiveWorkout({ includeSwimParts = false } = {}) {
   const rows = await db.workouts.where('status').equals('active').toArray();
-  return rows.filter(alive).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] || null;
+  return rows.filter((w) => alive(w) && (includeSwimParts || !w.swimPart)).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] || null;
 }
 
 /** セットの値の項目(前回の値を引き継ぐときに使う) */
@@ -309,11 +326,11 @@ async function plannedSets(workout, item, plans, startOrder, count = 1) {
  * ルーティンから(またはルーティンなしで)開始。ルーティンはコピーして使い、予定のセットを用意する
  * date を渡すと過去の日付で記録する(スマホを忘れた日など。経過時間とタイマーは出さない)
  */
-export async function startWorkout({ routineId = null, date = null } = {}) {
+export async function startWorkout({ routineId = null, date = null, swimPart = null, poolSessionId = null } = {}) {
   const today = date || localDate();
   const backfill = !!date && date !== localDate();
   let items = [];
-  let title = 'フリー';
+  let title = swimPart === 'pre' ? 'スイム前' : swimPart === 'post' ? 'スイム後' : 'フリー';
   let routine = null;
   if (routineId) {
     routine = await getRoutine(routineId);
@@ -340,6 +357,8 @@ export async function startWorkout({ routineId = null, date = null } = {}) {
     items,
     timer: null,
     backfill,
+    // スイム前・スイム後の記録:どのスイム練習のものか(履歴はスイム練習の中に出し、ジムの一覧には出さない)
+    ...(swimPart ? { swimPart, poolSessionId } : {}),
   });
   const exMap = await getExerciseMap();
   let order = 1;
@@ -605,10 +624,13 @@ export async function deleteWorkout(id) {
   return remove('workouts', id);
 }
 
-/** 完了した練習を新しい順に返す */
-export async function listWorkouts({ limit = 200 } = {}) {
+/**
+ * 完了した練習を新しい順に返す。スイム前・スイム後の記録も含む(前回の値・メモなどに使う)。
+ * includeSwimParts: false でジムの練習だけ(履歴の一覧)
+ */
+export async function listWorkouts({ limit = 200, includeSwimParts = true } = {}) {
   const rows = await db.workouts.orderBy('date').reverse().toArray();
-  return rows.filter((w) => alive(w) && w.status === 'done').slice(0, limit);
+  return rows.filter((w) => alive(w) && w.status === 'done' && (includeSwimParts || !w.swimPart)).slice(0, limit);
 }
 
 /* ===================== セット ===================== */
@@ -927,24 +949,32 @@ export async function startPoolSession({ date = null, routineId = null, fromSess
   // メニュー:ルーティンから/前回の練習から/空
   let blocks = [];
   let pool = last.pool || 'short';
+  let parts = { preRoutineId: null, postRoutineId: null }; // スイム前・スイム後のルーティン
   if (routineId) {
     const r = await db.routines.get(routineId);
     blocks = copyBlocks(r?.blocks || []);
     if (r?.pool) pool = r.pool; // ルーティンにプールが決めてあれば、そのプールで始める
+    parts = swimPartIds(r);
   }
   else if (fromSessionId) {
     const src = await db.poolSessions.get(fromSessionId);
     blocks = copyBlocks(src?.blocks || []);
     if (src?.pool) pool = src.pool;
+    parts = swimPartIds(src);
   }
   return put('poolSessions', {
     date: date || localDate(), startedAt: nowIso(), endedAt: null, status: 'active', memo: '',
     pool, blocks, durationMin: null, distanceManual: null, face: null, routineId: routineId || null,
-    backfill: !!date && date !== localDate(),
+    backfill: !!date && date !== localDate(), ...parts,
   });
 }
 
 /* ---------- スイムのルーティン(ブロックの並び。routines 表に kind: 'swim' で入れる) ---------- */
+
+/** スイム前・スイム後のルーティンの id(スイムのルーティン・スイム練習が持つ) */
+function swimPartIds(src) {
+  return { preRoutineId: src?.preRoutineId || null, postRoutineId: src?.postRoutineId || null };
+}
 
 export async function listSwimRoutines() {
   return (await db.routines.toArray()).filter((r) => alive(r) && r.kind === 'swim')
@@ -966,13 +996,13 @@ export async function createSwimRoutineFromPreset(preset, pool) {
 /** 練習のメニューから、スイムのルーティンを作る */
 export async function createSwimRoutineFromPractice(sessionId, name) {
   const s = await db.poolSessions.get(sessionId);
-  return saveSwimRoutine({ name, blocks: copyBlocks(s?.blocks || []), pool: s?.pool || null });
+  return saveSwimRoutine({ name, blocks: copyBlocks(s?.blocks || []), pool: s?.pool || null, ...swimPartIds(s) });
 }
 /** 練習のメニューで、元のルーティンを上書きする */
 export async function applyPracticeToRoutine(session) {
   const r = session.routineId ? await db.routines.get(session.routineId) : null;
   if (!r || !alive(r)) return null;
-  return put('routines', { ...r, blocks: copyBlocks(session.blocks || []) });
+  return put('routines', { ...r, blocks: copyBlocks(session.blocks || []), ...swimPartIds(session) });
 }
 /** スイムのルーティンを最後に使った日 */
 export async function getSwimRoutineLastDates() {
@@ -1024,6 +1054,10 @@ export async function setPoolSessionDate(id, date) {
   const s = await db.poolSessions.get(id);
   if (!s) return null;
   for (const t of (await db.swimTimes.where('sessionId').equals(id).toArray()).filter(alive)) await put('swimTimes', { ...t, date });
+  for (const part of ['pre', 'post']) {
+    const w = await getSwimPartWorkout(s, part);
+    if (w) await setWorkoutDate(w.id, date);
+  }
   return put('poolSessions', { ...s, date });
 }
 
@@ -1041,11 +1075,65 @@ export function savePoolSession(s) { return put('poolSessions', s); }
 export async function finishPoolSession(id) {
   const s = await db.poolSessions.get(id);
   if (!s) return null;
+  // 記録中のままのスイム前・スイム後も終える
+  for (const part of ['pre', 'post']) {
+    const w = await getSwimPartWorkout(s, part);
+    if (w && w.status === 'active') await finishWorkout(w.id);
+  }
   return put('poolSessions', { ...s, status: 'done', endedAt: s.endedAt || nowIso() });
 }
 export async function deletePoolSession(id) {
+  const s = await db.poolSessions.get(id);
+  for (const part of ['pre', 'post']) {
+    const w = s ? await getSwimPartWorkout(s, part) : null;
+    if (w) await deleteWorkout(w.id);
+  }
   for (const t of (await db.swimTimes.where('sessionId').equals(id).toArray()).filter(alive)) await remove('swimTimes', t.id);
   return remove('poolSessions', id);
+}
+
+/* ---------- スイム前・スイム後(スイム練習の中の、ジムと同じ種目の記録) ---------- */
+
+/** スイム練習のスイム前(part='pre')・スイム後(part='post')の記録。まだなければ null */
+export async function getSwimPartWorkout(session, part) {
+  const id = session?.[`${part}WorkoutId`];
+  if (!id) return null;
+  const w = await db.workouts.get(id);
+  return w && alive(w) ? w : null;
+}
+
+/** スイム前・スイム後のルーティン(消されていれば null) */
+export async function getSwimPartRoutine(id) {
+  if (!id) return null;
+  const r = await db.routines.get(id);
+  return r && alive(r) && Object.values(SWIM_PART_KINDS).includes(r.kind) ? r : null;
+}
+
+/**
+ * スイム前・スイム後の記録を始める。選んであるルーティン(なければ種目なし)で、スイム練習と同じ日付の練習を作り、スイム練習につなぐ。
+ * すでにあればそれを返す
+ */
+export async function startSwimPart(sessionId, part) {
+  const s = await db.poolSessions.get(sessionId);
+  if (!s) return null;
+  const existing = await getSwimPartWorkout(s, part);
+  if (existing) return existing;
+  const routine = await getSwimPartRoutine(s[`${part}RoutineId`]);
+  const w = await startWorkout({
+    routineId: routine ? routine.id : null,
+    date: s.date !== localDate() || s.backfill ? s.date : null,
+    swimPart: part, poolSessionId: s.id,
+  });
+  await put('poolSessions', { ...s, [`${part}WorkoutId`]: w.id });
+  return w;
+}
+
+/** スイムのルーティン・スイム練習のスイム前・スイム後のルーティンを選ぶ(id=null で外す) */
+export async function setSwimPartRoutine(target, part, routineId) {
+  const table = target.type === 'session' ? 'poolSessions' : 'routines';
+  const row = await db[table].get(target.id);
+  if (!row) return null;
+  return put(table, { ...row, [`${part}RoutineId`]: routineId || null });
 }
 export async function listPoolSessions() {
   return (await db.poolSessions.orderBy('date').reverse().toArray()).filter((s) => alive(s) && s.status === 'done');
@@ -1153,7 +1241,7 @@ export async function getSeriesSummary(seriesId) {
 
 /** 練習とプール練習を合わせた履歴(新しい順) */
 export async function listHistory() {
-  const gym = (await listWorkouts()).map((w) => ({ kind: 'gym', date: w.date, startedAt: w.startedAt, item: w }));
+  const gym = (await listWorkouts({ includeSwimParts: false })).map((w) => ({ kind: 'gym', date: w.date, startedAt: w.startedAt, item: w }));
   const pool = (await listPoolSessions()).map((s) => ({ kind: 'pool', date: s.date, startedAt: s.startedAt, item: s }));
   return [...gym, ...pool].sort((a, b) => b.date.localeCompare(a.date) || (b.startedAt || '').localeCompare(a.startedAt || ''));
 }

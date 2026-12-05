@@ -101,7 +101,7 @@ function registerServiceWorker() {
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
     if (!hadController || reloading) return; // 初回の登録では読み込み直さない
-    if (await getActiveWorkout()) {
+    if (await getActiveWorkout({ includeSwimParts: true })) {
       toast('新しい版があります。トレーニングを終えてから開き直してください');
       return;
     }
@@ -128,7 +128,7 @@ async function ensureLatest() {
     const tried = `vq.update.tried.${latest}`;
     if (sessionStorage.getItem(tried)) return;
     sessionStorage.setItem(tried, '1');
-    if (await getActiveWorkout()) { toast(`新しい版(${latest})があります。トレーニングを終えてから開き直してください`); return; }
+    if (await getActiveWorkout({ includeSwimParts: true })) { toast(`新しい版(${latest})があります。トレーニングを終えてから開き直してください`); return; }
     const scope = new URL('./', location.href).href;
     for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === scope) await r.unregister();
     const prefix = `vq-app-${new URL(scope).pathname}-`;

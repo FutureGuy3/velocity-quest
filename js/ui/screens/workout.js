@@ -116,6 +116,9 @@ export async function renderWorkout({ params }) {
   let w = await getWorkout(params.id);
   if (!w) { toast('練習が見つかりません'); navigate('/home', { replace: true }); return; }
   const live = w.status === 'active';
+  // スイム前・スイム後の記録:終了・戻るでスイム練習の画面へ
+  const poolHome = w.swimPart && w.poolSessionId ? `/pool/${w.poolSessionId}` : null;
+  const partLabel = w.swimPart === 'pre' ? 'スイム前' : w.swimPart === 'post' ? 'スイム後' : '';
   // 過去の日付で記録しているときは、経過時間・休憩タイマー・消灯防止を使わない
   const timed = live && !w.backfill;
   let exMap = await getExerciseMap();
@@ -826,11 +829,12 @@ export async function renderWorkout({ params }) {
       await flush();
       if (apply) await applyWorkoutToRoutine(w);
       await finishWorkout(w.id);
+      if (poolHome) { toast(apply ? `${partLabel}を終えました。ルーティンにも反映しました` : `${partLabel}を終えました`); navigate(poolHome, { replace: true }); return; }
       toast(apply ? 'お疲れさまでした。ルーティンにも反映しました' : 'お疲れさまでした');
       navigate(`/history/${w.id}`, { replace: true });
     };
     actionSheet({
-      title: `トレーニングを終了します。${note}`,
+      title: `${poolHome ? partLabel : 'トレーニング'}を終了します。${note}`,
       actions: differs ? [
         { label: '終了してルーティンにも反映', onSelect: () => finish(true) },
         { label: '終了(ルーティンは変えない)', onSelect: () => finish(false) },
@@ -844,7 +848,7 @@ export async function renderWorkout({ params }) {
     if (!confirm('この練習を削除しますか?入力したセットも消えます。')) return;
     await deleteWorkout(w.id);
     toast('削除しました');
-    navigate('/home', { replace: true });
+    navigate(poolHome || '/home', { replace: true });
   }
 
   /** 種目ごとのメモ。前回までのメモ(新しい順に3つ)を日付つきで出す */
@@ -911,11 +915,14 @@ export async function renderWorkout({ params }) {
 
     mount(h('div', { class: 'workout' },
       h('header', { class: 'topbar workout-top' },
-        h('button', { class: 'icon-btn', 'aria-label': live ? 'ホームに戻る' : '戻る', onclick: async () => { await flush(); live ? navigate('/home') : back(`/history/${w.id}`); } }, icon('back')),
-        h('div', { class: 'topbar-title' }, titleInput, sub),
+        h('button', {
+          class: 'icon-btn', 'aria-label': poolHome ? 'スイム練習に戻る' : live ? 'ホームに戻る' : '戻る',
+          onclick: async () => { await flush(); poolHome ? navigate(poolHome) : live ? navigate('/home') : back(`/history/${w.id}`); },
+        }, icon('back')),
+        h('div', { class: 'topbar-title' }, poolHome ? h('span', { class: 'topbar-sub' }, `スイム練習の${partLabel}`) : null, titleInput, sub),
         live
           ? h('button', { class: 'btn btn-light', onclick: onFinish }, '終了')
-          : h('button', { class: 'btn btn-light', onclick: async () => { await flush(); navigate(`/history/${w.id}`, { replace: true }); } }, '完了')),
+          : h('button', { class: 'btn btn-light', onclick: async () => { await flush(); navigate(poolHome || `/history/${w.id}`, { replace: true }); } }, '完了')),
       timer ? timer.el : null,
       h('div', { class: 'ex-cards' }, w.items.flatMap((it, i) => (i < w.items.length - 1 ? [buildCard(it), betweenRow(it, w.items[i + 1])] : [buildCard(it)]))),
       !w.items.length ? h('p', { class: 'empty' }, '下の「種目を追加」から種目を足してください。') : null,
@@ -938,7 +945,8 @@ export async function renderWorkout({ params }) {
           }),
         }, '+ 種目を追加'),
         w.items.length > 1 ? h('button', { class: 'btn btn-ghost btn-block', onclick: reorderItems }, icon('sort', 18), '種目を並べ替える') : null,
-        h('div', { class: 'field' },
+        // スイム前・スイム後の日付はスイム練習に合わせる(スイム練習の画面で変える)
+        poolHome ? null : h('div', { class: 'field' },
           h('label', { for: 'w-date' }, '練習した日'),
           h('input', {
             id: 'w-date', class: 'input', type: 'date', value: w.date, max: localDate(),
