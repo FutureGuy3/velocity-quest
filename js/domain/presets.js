@@ -56,7 +56,7 @@ export const PRESETS = [
     items: [
       { ex: 'test-vertical-jump', sets: [] },
       { ex: 'leg-smith-squat', sets: [W(8, 60), ...S(3, 5, 150)] },
-      { ex: 'back-lat-pulldown', sets: S(3, 8, 90) },
+      { ex: 'back-machine-pulldown', sets: S(3, 8, 90) },
       { ex: 'chest-machine-press', sets: S(3, 8, 90) },
       { ex: 'leg-press', sets: S(3, 10, 90) },
       { ex: 'leg-curl', sets: S(2, 12, 60) },
@@ -92,7 +92,7 @@ export const PRESET_GROUPS = [
         note: '[マシン] レッグプレス、ラットプルダウン、チェストプレス、レッグカール [ストレッチ] プランク',
         items: [
           { ex: 'leg-press', sets: S(3, 12, 90) },
-          { ex: 'back-lat-pulldown', sets: S(3, 12, 90) },
+          { ex: 'back-machine-pulldown', sets: S(3, 12, 90) },
           { ex: 'chest-machine-press', sets: S(3, 12, 90) },
           { ex: 'leg-curl', sets: S(2, 12, 60) },
           { ex: 'core-plank', sets: T(2, 30, 60) },
@@ -130,7 +130,7 @@ export const PRESET_GROUPS = [
         note: '[マシン] レッグプレス、ラットプルダウン、チェストプレス、レッグカール [ストレッチ] シングルレッグ・ヒップリフト、プランク',
         items: [
           { ex: 'leg-press', sets: [W(10, 60), ...S(4, 6, 150)] },
-          { ex: 'back-lat-pulldown', sets: [W(10, 60), ...S(4, 6, 150)] },
+          { ex: 'back-machine-pulldown', sets: [W(10, 60), ...S(4, 6, 150)] },
           { ex: 'chest-machine-press', sets: S(3, 6, 120) },
           { ex: 'leg-curl', sets: S(3, 8, 90) },
           { ex: 'glute-single-leg-bridge', sets: S(2, 10, 60) },
@@ -157,32 +157,35 @@ export const PRESET_GROUPS = [
     period: '4〜6週',
     aim: '② で伸ばした筋力を、スタートやプルの「速さ」に変える時期です。重い種目のすぐあとに、同じ向きの動きを軽く速く行う組み合わせ(PAP)を使います。',
     rules: [
-      '重い種目は3〜5回 × 3セット。重さは② と同じか少し軽く、1回1回を素早く',
+      '重い種目(スミス・スクワット、アシスト懸垂)は3〜5回 × 3セット。1回1回を素早く。スミス・スクワットはここで初めて行うので、最初の週は軽い重さで形を覚え、速く動ける重さまで少しずつ上げます。アシスト懸垂は② と同じか少し軽く',
       '速い種目は全力で。動きが遅くなったら、その日はそこで止めます',
       'PAP には2つのやり方があります。「PAP 交互」(スクワット ⇄ ジャンプ):重い1セット → 3分休む → ジャンプ1セット → 2分休む → 重い1セット … と交互に。同じ場所でできる組み合わせに使います。「PAP ペア」(懸垂 → プルダウン):重い種目を全セット(間は3分)終えてから、3分休んで速い種目に。マシンを行き来しないで済みます。どちらもアプリがタイマーと次の種目を出します',
+      'バックエクステンションとグルートプレスは、下ろすときはゆっくり、上げるときは素早く',
+      'ブロードジャンプ(前へ跳ぶ)は1本ずつ着地を止めて5本、間は1分。距離を測れる人は「立ち幅跳び」(試技)に入れ替えると、距離の推移が残ります',
       '回数を増やすより、1回の質を大事にします',
     ],
     next: '大会の1〜2週前になったら、④ 試合前 に切り替えます。',
     presets: [
       {
         id: 'p3a', name: 'パワーA(スタート)',
-        note: '[フリー] スミス・スクワット ⇄ スクワットジャンプ(PAP 交互)、ダンベルRDL、ヒップスラスト、ケーブル・ツイスト',
+        note: '[フリー] スミス・スクワット ⇄ スクワットジャンプ(PAP 交互) [マシン] バックエクステンション(速く)、グルートプレス [フリー] ケーブル・ツイスト',
         items: [
           { ex: 'leg-smith-squat', sets: [W(8, 60), W(5, 90), ...S(3, 3, 180)], pap: true, linkNext: 'contrast' },
           { ex: 'plyo-squat-jump', sets: S(3, 3, 120) },
-          { ex: 'leg-db-rdl', sets: S(2, 5, 120) },
-          { ex: 'glute-smith-hip-thrust', sets: S(3, 5, 120) },
+          { ex: 'back-back-extension', sets: S(2, 5, 120) },
+          { ex: 'glute-machine-press', sets: S(3, 5, 120) },
           { ex: 'core-cable-twist', sets: S(2, 6, 60) },
         ],
       },
       {
         id: 'p3b', name: 'パワーB(プル)',
-        note: '[マシン] アシスト懸垂 → ラットプルダウンを軽く速く(PAP) [フリー] ストレートアームプルダウン、スクワットジャンプ',
+        note: '[マシン] アシスト懸垂 → マシン・ラットプルダウンを軽く速く(PAP) [フリー] ストレートアームプルダウン、トライセップス・プッシュダウン [ストレッチ] ブロードジャンプ',
         items: [
           { ex: 'back-pullup-assist', sets: S(3, 4, 180), pap: true, linkNext: 'pap' },
-          { ex: 'back-lat-pulldown', sets: S(3, 5, 120) },
+          { ex: 'back-machine-pulldown', sets: S(3, 5, 120) },
           { ex: 'back-straight-arm-pulldown', sets: S(2, 8, 90) },
-          { ex: 'plyo-squat-jump', sets: S(3, 5, 120) },
+          { ex: 'arm-tri-pushdown', sets: S(2, 8, 60) },
+          { ex: 'plyo-broad-jump', sets: S(5, 1, 60) },
         ],
       },
     ],
@@ -201,12 +204,12 @@ export const PRESET_GROUPS = [
     presets: [
       {
         id: 'p4a', name: '試合前',
-        note: '[フリー] スミス・スクワット ⇄ スクワットジャンプ(PAP 交互) [マシン] アシスト懸垂 → ラットプルダウンを軽く速く(PAP)',
+        note: '[フリー] スミス・スクワット ⇄ スクワットジャンプ(PAP 交互) [マシン] アシスト懸垂 → マシン・ラットプルダウンを軽く速く(PAP)',
         items: [
           { ex: 'leg-smith-squat', sets: [W(5, 90), ...S(2, 3, 180)], pap: true, linkNext: 'contrast' },
           { ex: 'plyo-squat-jump', sets: S(2, 3, 120) },
           { ex: 'back-pullup-assist', sets: S(2, 3, 180), pap: true, linkNext: 'pap' },
-          { ex: 'back-lat-pulldown', sets: S(2, 4, 120) },
+          { ex: 'back-machine-pulldown', sets: S(2, 4, 120) },
         ],
       },
     ],

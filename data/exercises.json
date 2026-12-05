@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "note": "最初から入れる種目。bodyPart と equipment は画面表示用の日本語。recordType は docs/design.md の記録の型のキー。unilateral=片側で行えるか。increment=重さの刻み(kg)。restSec=休憩の初期値(秒)。 swim=水泳の目的(start=スタート強化, turn=ターン強化, pull=プル強化, kick=キック強化)。",
   "exercises": [
     {"id":"chest-bb-bench","name":"バーベル・ベンチプレス","bodyPart":"胸","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
@@ -24,6 +24,7 @@
     {"id":"back-bb-row","name":"バーベル・ベントオーバーローイング","bodyPart":"背中","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
     {"id":"back-smith-row","name":"スミス・ベントオーバーローイング","bodyPart":"背中","equipment":"スミス","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
     {"id":"back-chest-supported-row","name":"ダンベル・チェストサポーテッドロー","bodyPart":"背中","equipment":"ダンベル","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":90,"swim":["pull"]},
+    {"id":"back-machine-pulldown","name":"マシン・ラットプルダウン","bodyPart":"背中","equipment":"マシン","recordType":"weight_reps","unilateral":false,"increment":5,"restSec":90,"swim":["pull"]},
     {"id":"back-cable-row","name":"ケーブル・シーテッドロー","bodyPart":"背中","equipment":"ケーブル","recordType":"weight_reps","unilateral":true,"increment":2.5,"restSec":90,"swim":["pull"]},
     {"id":"back-machine-row","name":"マシン・ローイング","bodyPart":"背中","equipment":"マシン","recordType":"weight_reps","unilateral":true,"increment":5,"restSec":90},
     {"id":"back-straight-arm-pulldown","name":"ケーブル・ストレートアームプルダウン","bodyPart":"背中","equipment":"ケーブル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":90,"swim":["pull"]},
@@ -73,6 +74,7 @@
 
     {"id":"glute-smith-hip-thrust","name":"スミス・ヒップスラスト","bodyPart":"臀部","equipment":"スミス","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120,"swim":["start"]},
     {"id":"glute-bb-hip-thrust","name":"バーベル・ヒップスラスト","bodyPart":"臀部","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120,"swim":["start"]},
+    {"id":"glute-machine-press","name":"グルートプレス","bodyPart":"臀部","equipment":"マシン","recordType":"weight_reps","unilateral":true,"increment":5,"restSec":90,"swim":["start","kick"]},
     {"id":"glute-hip-abduction","name":"ヒップアブダクション","bodyPart":"臀部","equipment":"マシン","recordType":"weight_reps","unilateral":false,"increment":5,"restSec":60,"swim":["kick"]},
     {"id":"glute-hip-adduction","name":"ヒップアダクション","bodyPart":"臀部","equipment":"マシン","recordType":"weight_reps","unilateral":false,"increment":5,"restSec":60,"swim":["kick"]},
     {"id":"glute-monster-walk","name":"モンスターウォーク","bodyPart":"臀部","equipment":"バンド","recordType":"distance_band","unilateral":false,"restSec":60,"swim":["kick"]},
@@ -100,6 +102,7 @@
     {"id":"plyo-knee-jump","name":"プライオ・ニージャンプ","bodyPart":"プライオ","equipment":"自重","recordType":"reps","unilateral":false,"restSec":90,"swim":["start"]},
     {"id":"plyo-depth-jump","name":"プライオ・デプスジャンプ","bodyPart":"プライオ","equipment":"自重","recordType":"height_reps","unilateral":false,"restSec":120,"swim":["start","turn"]},
     {"id":"plyo-hurdle-jump","name":"プライオ・ハードルジャンプ","bodyPart":"プライオ","equipment":"自重","recordType":"height_reps","unilateral":false,"restSec":90,"swim":["start"]},
+    {"id":"plyo-broad-jump","name":"プライオ・ブロードジャンプ","bodyPart":"プライオ","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60,"swim":["start"]},
     {"id":"plyo-squat-jump","name":"プライオ・スクワットジャンプ","bodyPart":"プライオ","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60,"swim":["start"]},
     {"id":"plyo-single-leg-hop","name":"プライオ・シングルレッグホップ","bodyPart":"プライオ","equipment":"自重","recordType":"contacts","unilateral":true,"restSec":60,"swim":["turn"]},
     {"id":"plyo-bounding","name":"プライオ・バウンディング","bodyPart":"プライオ","equipment":"自重","recordType":"reps","unilateral":false,"restSec":90,"swim":["start"]},
