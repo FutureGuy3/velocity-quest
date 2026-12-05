@@ -61,6 +61,7 @@ const PRECACHE = [
   './js/domain/swimPractice.js',
   './js/domain/swimPresets.js',
   './js/domain/guide.js',
+  './js/domain/guideMethod.js',
   './js/ui/screens/guide.js',
   './data/exercises.json',
   './vendor/dexie.mjs',

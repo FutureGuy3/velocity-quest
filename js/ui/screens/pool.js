@@ -81,7 +81,7 @@ function startTimeRecord() {
   });
 }
 
-/** スイムのプリセットから、スイムのルーティンを作る(ガイド「マケボイ流、速く泳ぐための9つの原則」に沿ったメニュー) */
+/** スイムのプリセットから、スイムのルーティンを作る(ガイド「マケボイ流スプリントの方法論」に沿ったメニュー) */
 function chooseSwimPreset() {
   openOverlay({
     title: 'プリセットから作る',
@@ -95,7 +95,7 @@ function chooseSwimPreset() {
       };
       return h('div', { class: 'preset-list' },
         h('p', { class: 'hint' }, '作ったメニューは、スイムのルーティンとして ▶ で始められます。距離・本数・休みは自由に直せます。'),
-        h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('sprint') }, '考え方を読む:マケボイ流、速く泳ぐための9つの原則'),
+        h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('sprint') }, '考え方を読む:マケボイ流スプリントの方法論'),
         SWIM_PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
           h('div', { class: 'trial-head' }, h('h2', {}, g.title)),
           h('p', { class: 'preset-aim' }, g.aim),
