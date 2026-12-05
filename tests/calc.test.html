@@ -21,6 +21,8 @@ import * as c from '../js/domain/calc.js';
 import * as sw from '../js/domain/swim.js';
 import * as sp from '../js/domain/swimPractice.js';
 import { SWIM_PRESET_GROUPS } from '../js/domain/swimPresets.js';
+import { PRESET_GROUPS } from '../js/domain/presets.js';
+const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
 const results = [];
 function eq(name, actual, expected) {
@@ -159,8 +161,8 @@ const dash10s = { key: 'b', count: 8, unit: 'time', seconds: 10, distance: 15, i
 const build = { key: 'c', count: 4, unit: 'distance', distance: 100, seconds: null, intensity: 'build', intensityTo: 'H', stroke: 'free', start: 'push', gear: 'none', interval: { type: 'cycle', sec: 120 } };
 const wup = { key: 'd', count: 1, unit: 'distance', distance: 400, intensity: 'E', stroke: 'free', start: 'push', gear: 'none', interval: { type: 'none' } };
 const noEst = { key: 'e', count: 8, unit: 'time', seconds: 10, distance: null, intensity: 'AO', stroke: 'free', start: 'dive', gear: 'none', interval: { type: 'none' } };
-eq('練習:15mダッシュの表示', sp.blockMain(dash15) + ' / ' + sp.blockDetail(dash15), '6 × 15m / AO · 自由形 · 飛び込み · レスト 0:45 · 目安 10秒');
-eq('練習:10秒ダッシュの表示', sp.blockMain(dash10s) + ' / ' + sp.blockDetail(dash10s), '8 × 10秒 / AO · 自由形 · 飛び込み · レスト 0:50 · 目安 15m');
+eq('練習:15mダッシュの表示', sp.blockMain(dash15) + ' / ' + sp.blockDetail(dash15), '15m × 6 / AO · 自由形 · 飛び込み · レスト 0:45 · 目安 10秒');
+eq('練習:10秒ダッシュの表示', sp.blockMain(dash10s) + ' / ' + sp.blockDetail(dash10s), '10秒 × 8 / AO · 自由形 · 飛び込み · レスト 0:50 · 目安 15m');
 eq('練習:ビルドの表示', sp.blockDetail(build), 'ビルド→H · 自由形 · 壁を蹴って · サイクル 2:00');
 eq('練習:10秒ダッシュの距離は目安で数える', sp.blockDistance(dash10s), 120);
 eq('練習:目安の距離がなければ距離に数えない', sp.blockDistance(noEst), 0);
@@ -183,6 +185,12 @@ for (const g of SWIM_PRESET_GROUPS) for (const pr of g.presets) {
   eq(`スイムのプリセット ${pr.name}:総距離 ${t.distance}m は500m 以内`, t.distance <= 500, true);
   eq(`スイムのプリセット ${pr.name}:AO の1本の目安は15秒以下`, pr.blocks.filter((b) => b.intensity === 'AO').every((b) => b.seconds > 0 && b.seconds <= 15), true);
   eq(`スイムのプリセット ${pr.name}:AO 以外に全力の目安秒数を入れない`, pr.blocks.filter((b) => b.intensity !== 'AO').every((b) => b.seconds == null), true);
+}
+// ジムのプリセット:種目は初期データにある。ケアのグループ以外にケアの種目を入れない(依頼者の決定 0.28.0)。導入・筋力はマシンとストレッチエリアだけ
+for (const g of PRESET_GROUPS) for (const pr of g.presets) {
+  eq(`ジムのプリセット ${pr.name}:種目はすべて初期データにある`, pr.items.filter((it) => !EX[it.ex]).map((it) => it.ex), []);
+  if (g.id !== 'care') eq(`ジムのプリセット ${pr.name}:ケアの種目を入れない`, pr.items.filter((it) => EX[it.ex]?.bodyPart === 'ケア').map((it) => it.ex), []);
+  if (g.id === 'p1' || g.id === 'p2') eq(`ジムのプリセット ${pr.name}:フリーウェイトの器具を使わない`, pr.items.filter((it) => ['ダンベル', 'スミス', 'バーベル', 'ケトルベル'].includes(EX[it.ex]?.equipment)).map((it) => it.ex), []);
 }
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');

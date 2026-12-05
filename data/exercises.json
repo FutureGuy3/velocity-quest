@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "note": "最初から入れる種目。bodyPart と equipment は画面表示用の日本語。recordType は docs/design.md の記録の型のキー。unilateral=片側で行えるか。increment=重さの刻み(kg)。restSec=休憩の初期値(秒)。 swim=水泳の目的(start=スタート強化, turn=ターン強化, pull=プル強化, kick=キック強化)。",
   "exercises": [
     {"id":"chest-bb-bench","name":"バーベル・ベンチプレス","bodyPart":"胸","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
@@ -65,6 +65,7 @@
     {"id":"leg-spanish-squat","name":"スパニッシュ・スクワット","bodyPart":"脚","equipment":"バンド","recordType":"time","unilateral":false,"restSec":60,"swim":["kick"]},
     {"id":"leg-split-squat","name":"スプリットスクワット","bodyPart":"脚","equipment":"ダンベル","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":90,"swim":["start"]},
     {"id":"leg-lunge","name":"ランジ","bodyPart":"脚","equipment":"ダンベル","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":90},
+    {"id":"leg-bw-squat","name":"自重スクワット","bodyPart":"脚","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60,"swim":["start","turn"]},
     {"id":"leg-db-goblet","name":"ダンベル・ゴブレットスクワット","bodyPart":"脚","equipment":"ダンベル","recordType":"weight_reps","unilateral":false,"increment":1,"restSec":90,"swim":["start"]},
     {"id":"leg-kb-goblet","name":"ケトルベル・ゴブレットスクワット","bodyPart":"脚","equipment":"ケトルベル","recordType":"weight_reps","unilateral":false,"increment":4,"restSec":90},
     {"id":"leg-calf-raise","name":"カーフレイズ","bodyPart":"脚","equipment":"スミス","recordType":"weight_reps","unilateral":true,"increment":2.5,"restSec":60,"swim":["turn","kick"]},
