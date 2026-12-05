@@ -7,17 +7,28 @@ import { actionSheet } from '../components/overlay.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restShort } from '../components/pads.js';
 import {
   getRoutine, saveRoutine, deleteRoutine, listRoutines, getExerciseMap, newRoutineItem,
-  normalizeLinks, LINK_TYPES, getLastBaarDoneAt,
+  normalizeLinks, LINK_TYPES, getLastBaarDoneAt, SWIM_PART_KINDS, listSwimPartRoutines, setSwimPartRoutine,
 } from '../../db/repo.js';
 import { recordTypeLabel, PAP_REST_SEC, BAAR, baarPlans } from '../../domain/recordTypes.js';
 import { baarPanel } from '../components/baarPanel.js';
 import { FIELD_META, TYPE_FIELDS } from '../setFormat.js';
 import { back } from '../../router.js';
 
-export async function renderRoutineEdit({ params }) {
+/**
+ * #/routine/new・#/routine/:id。スイム前・スイム後のルーティンも同じ画面で作る:
+ * #/routine/new?part=pre&attach=routine:<スイムのルーティンの id>(または session:<スイム練習の id>)
+ * → kind 'swimPre' で作り、保存したら attach 先のスイム前に選ぶ
+ */
+export async function renderRoutineEdit({ params, query = {} }) {
   const isNew = !params.id;
   const existing = isNew ? null : await getRoutine(params.id);
   if (!isNew && !existing) { toast('ルーティンが見つかりません'); back('/home'); return; }
+  // スイム前(pre)・スイム後(post)のルーティンか
+  const part = existing
+    ? Object.keys(SWIM_PART_KINDS).find((k) => SWIM_PART_KINDS[k] === existing.kind) || null
+    : (SWIM_PART_KINDS[query.part] ? query.part : null);
+  const partLabel = part === 'pre' ? 'スイム前' : part === 'post' ? 'スイム後' : '';
+  const fallback = part ? '/swim' : '/home';
   let exMap = await getExerciseMap();
   // 前回の Baar(ジムでも日常でも)を完了した時刻
   const lastBaarAt = await getLastBaarDoneAt();
@@ -75,23 +86,26 @@ export async function renderRoutineEdit({ params }) {
   async function onSave() {
     const name = st.name.trim();
     if (!name) { toast('ルーティンの名前を入れてください'); document.getElementById('rt-name')?.focus(); return; }
-    const order = existing?.order ?? (await listRoutines()).length + 1;
-    await saveRoutine({ ...(existing || {}), name, items: normalizeLinks(st.items), order });
+    const order = existing?.order ?? (part ? (await listSwimPartRoutines(part)).length : (await listRoutines()).length) + 1;
+    const saved = await saveRoutine({ ...(existing || {}), name, items: normalizeLinks(st.items), order, ...(part ? { kind: SWIM_PART_KINDS[part] } : {}) });
+    // 新しく作ったスイム前・スイム後のルーティンは、作るときに開いていたスイムのルーティン(またはスイム練習)に選ぶ
+    const [type, id] = String(query.attach || '').split(':');
+    if (isNew && part && id && (type === 'routine' || type === 'session')) await setSwimPartRoutine({ type, id }, part, saved.id);
     dirty = false;
-    toast(isNew ? 'ルーティンを作りました' : '保存しました');
-    back('/home');
+    toast(isNew ? `${partLabel}ルーティンを作りました` : '保存しました');
+    back(fallback);
   }
 
   async function onDelete() {
     if (!confirm(`ルーティン「${existing.name}」を削除しますか?過去の記録は残ります。`)) return;
     await deleteRoutine(existing.id);
     toast('削除しました');
-    back('/home');
+    back(fallback);
   }
 
   function onBack() {
     if (dirty && !confirm('保存していない変更があります。保存せずに戻りますか?')) return;
-    back('/home');
+    back(fallback);
   }
 
   function reorder() {
@@ -280,12 +294,14 @@ export async function renderRoutineEdit({ params }) {
     mount(h('div', {},
       h('header', { class: 'topbar' },
         h('button', { class: 'icon-btn', 'aria-label': '戻る', onclick: onBack }, icon('back')),
-        h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-h' }, isNew ? 'ルーティンを作る' : 'ルーティンの編集')),
+        h('div', { class: 'topbar-title' },
+          part ? h('span', { class: 'topbar-sub' }, `${partLabel}ルーティン`) : null,
+          h('span', { class: 'topbar-h' }, isNew ? 'ルーティンを作る' : 'ルーティンの編集')),
         h('button', { class: 'btn btn-primary', onclick: onSave }, '保存')),
       h('div', { class: 'form', style: { paddingBottom: '0' } },
         h('div', { class: 'field' },
           h('label', { for: 'rt-name' }, '名前'),
-          h('input', { id: 'rt-name', class: 'input', value: st.name, placeholder: '例:下半身・パワー', autocomplete: 'off', oninput: (e) => { st.name = e.target.value; touch(); } }))),
+          h('input', { id: 'rt-name', class: 'input', value: st.name, placeholder: part === 'pre' ? '例:アップ・活性化' : part === 'post' ? '例:ストレッチ' : '例:下半身・パワー', autocomplete: 'off', oninput: (e) => { st.name = e.target.value; touch(); } }))),
       h('div', { class: 'section-head' },
         h('h2', {}, `種目(${st.items.length})`),
         st.items.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: reorder }, icon('sort', 16), ' 並べ替え') : null),

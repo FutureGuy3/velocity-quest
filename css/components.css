@@ -114,9 +114,14 @@
 /* ---- ホーム:体重 ---- */
 .bw-card {
   margin: 14px var(--gutter) 0; padding: 14px 16px; border-radius: var(--r-lg);
-  background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; gap: 12px;
+  background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px;
 }
-.bw-card .bw-main { display: flex; flex-direction: column; gap: 4px; flex-grow: 1; min-width: 0; }
+/* 1段目:体重・日付・推移/2段目:数字と記録/3段目:補足 */
+.bw-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: -6px -4px -2px 0; }
+.bw-mid { display: flex; align-items: center; gap: 12px; }
+.bw-mid .bw-adjust, .bw-mid .bw-row { flex: 1; min-width: 0; }
+.bw-save { flex-shrink: 0; min-width: 72px; }
+.bw-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
 .bw-card .bw-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .big-input {
   width: 96px; background: transparent; border: none; border-bottom: 2px solid var(--accent); border-radius: 0;
@@ -405,6 +410,7 @@ body.overlay-open { overflow: hidden; }
 .reorder-row .meta { font-size: 12px; color: var(--muted); }
 .reorder-no { font-family: var(--font-num); font-weight: 700; font-size: 18px; color: var(--muted); width: 20px; text-align: center; }
 .reorder-handle { width: 52px; height: 48px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); touch-action: none; cursor: grab; flex-shrink: 0; }
+.reorder-del { width: var(--tap); height: var(--tap); flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--muted); border-radius: var(--r-md); }
 
 /* ---- 感触(色つきの顔) ---- */
 .faces button { color: var(--fc, var(--muted)); border-color: var(--line); }
@@ -714,14 +720,14 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 
 /* ---- ホーム:体重の日付(◀ 日付 ▶ 今日) ---- */
 .bw-wrap { display: block; }
-.bw-head { display: flex; justify-content: space-between; align-items: center; margin-top: -10px; margin-bottom: -8px; }
-.bw-date-row { display: flex; align-items: center; gap: 2px; margin-left: -10px; }
+.bw-date-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .bw-date-row .icon-btn[disabled] { opacity: .3; }
 .bw-date { position: relative; min-height: var(--tap); display: inline-flex; align-items: center; padding: 0 6px; font-size: 15px; font-weight: 700; border-bottom: 1px dashed var(--line-strong); }
 .bw-date.past { color: var(--accent); border-bottom-color: var(--accent); }
 /* 日付の文字の上に透明な日付の入力を重ね、押すと端末の日付選びが開く */
 .bw-date-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; margin: 0; }
-.bw-today { min-height: 36px; padding: 0 12px; margin-left: auto; font-size: 13px; }
+.bw-today { min-height: 36px; padding: 0 12px; margin-left: auto; font-size: 13px; flex-shrink: 0; }
+.bw-date { white-space: nowrap; }
 .bw-form-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -12px; }
 .bw-form-note .link-btn { flex-shrink: 0; }
 .bw-form-note .link-btn[hidden] { display: none; }
@@ -736,3 +742,8 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .tempo-row > .segmented:only-child { grid-column: 1 / -1; }
 
 .tempo-row .tempo-val { width: 100%; font-size: 20px; }
+/* スイム前・スイム後ルーティン(スイムのメニューの一番上と一番下) */
+.routine-row.swim-part { padding: 10px 8px 10px 14px; border-style: dashed; }
+.routine-row.swim-part.has-record { border-style: solid; border-color: var(--accent); }
+.routine-row.swim-part .info { background: none; border: 0; padding: 0; text-align: left; align-items: flex-start; }
+.routine-row.swim-part .tag-mini { margin-bottom: 2px; }

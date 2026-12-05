@@ -5,8 +5,9 @@ import {
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLastEnteredBodyweight, bodyweightEntryDate, saveBodyweight,
   listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates, listBaarExerciseIds, getLastBaarDoneAt,
-  getActiveWorkout, startWorkout, deleteWorkout, getActivePoolSession,
+  getActiveWorkout, startWorkout, deleteWorkout, getActivePoolSession, applyRoutineListEdit,
 } from '../../db/repo.js';
+import { openReorder } from '../components/reorder.js';
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
 import { startPool } from './pool.js';
@@ -82,10 +83,12 @@ export async function renderHome() {
     goals.length ? goalCarousel(goals, bests, today) : goalEmpty(),
     bodyweightCard(today, lastBw, bwFirst),
 
-    // ホームは 再開・目標・体重・ルーティン(▶で開始)だけ。作成・編集はジムタブ
+    // ホームは 再開・目標・体重・ルーティン(▶で開始、≡ で並べ替え・削除)。作成・中身の編集はジムタブ・スイムタブ
     h('div', { class: 'section-head' },
       h('h2', {}, 'ルーティン'),
-      h('a', { href: '#/workout' }, 'ジムで編集')),
+      routines.length || swimRoutines.length
+        ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンの並べ替え・削除', onclick: () => editRoutineList(routines, swimRoutines) }, icon('grip', 20))
+        : null),
     h('div', { class: 'stack' },
       routines.length || swimRoutines.length
         ? [
@@ -110,6 +113,26 @@ export async function renderHome() {
 
     h('p', { class: 'version-note' }, `版 ${self.VQ_VERSION}`),
   ), { showNav: true, navKey: 'home' });
+}
+
+/* ---------- ルーティン ---------- */
+
+/** ホームのルーティンの並べ替え・削除。ジムとスイムは見出しを分け、それぞれの中で並べ替える(タブの一覧と同じ順になる) */
+function editRoutineList(routines, swimRoutines) {
+  const groups = [
+    routines.length && { title: 'ジム', rows: routines.map((r) => ({ key: r.id, label: r.name, sub: `${r.items.length}種目` })) },
+    swimRoutines.length && { title: 'スイム', rows: swimRoutines.map((r) => ({ key: r.id, label: r.name, sub: `${(r.blocks || []).length}ブロック` })) },
+  ].filter(Boolean);
+  openReorder({
+    title: 'ルーティンの並べ替え・削除',
+    groups, deletable: true, deleteWhat: 'ルーティン',
+    onDone: async (keysPerGroup, removed) => {
+      await applyRoutineListEdit([], removed);
+      for (const ids of keysPerGroup) await applyRoutineListEdit(ids);
+      toast(removed.length ? `${removed.length}件を削除し、並び順を保存しました` : '並び順を保存しました');
+      renderHome();
+    },
+  });
 }
 
 /* ---------- 目標 ---------- */
@@ -196,16 +219,20 @@ function bodyweightCard(today, last, first) {
       class: 'bw-date-input', type: 'date', value: date, max: today, 'aria-label': '日付を選ぶ',
       onchange: (e) => { if (e.target.value && e.target.value <= today) { date = e.target.value; keyboard = false; draw(); } },
     });
-    const head = h('div', { class: 'bw-head' },
+    // 1段目:「体重」・日付(◀ 日付 ▶)・推移・一覧/2段目:数字と記録/3段目:補足(と、過去の日付なら「今日」)
+    const [, mm, dd] = date.split('-').map(Number);
+    const wd = '日月火水木金土'[new Date(date + 'T00:00').getDay()];
+    const top = h('div', { class: 'bw-top' },
       h('span', { class: 'label' }, '体重'),
+      h('div', { class: 'bw-date-row' },
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': '前の日', onclick: () => { date = shiftDate(date, -1); keyboard = false; draw(); } }, icon('back')),
+        h('span', { class: `bw-date${isToday ? '' : ' past'}` }, isToday ? `今日 ${mm}/${dd}` : `${mm}/${dd}(${wd})`, dateIn),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': '次の日', disabled: isToday, onclick: () => { date = shiftDate(date, 1); keyboard = false; draw(); } }, icon('forward'))),
       h('a', { class: 'bw-link', href: '#/bodyweight' }, '推移・一覧'));
-    const dateRow = h('div', { class: 'bw-date-row' },
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': '前の日', onclick: () => { date = shiftDate(date, -1); keyboard = false; draw(); } }, icon('back')),
-      h('span', { class: `bw-date${isToday ? '' : ' past'}` }, isToday ? `今日 ${formatDateShort(date)}` : formatDateJa(date), dateIn),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': '次の日', disabled: isToday, onclick: () => { date = shiftDate(date, 1); keyboard = false; draw(); } }, icon('forward')),
-      isToday ? null : h('button', { type: 'button', class: 'btn btn-ghost bw-today', onclick: () => { date = today; keyboard = false; draw(); } }, '今日'));
     const note = h('span', { id: 'bw-note', class: 'label' },
       existing ? `この日は記録済み(${existing.kg.toFixed(1)})` : last ? `前回の入力 ${last.kg.toFixed(1)}(${formatDateShort(last.date)}の分)` : '');
+    const foot = h('div', { class: 'bw-foot' }, note,
+      isToday ? null : h('button', { type: 'button', class: 'btn btn-ghost bw-today', onclick: () => { date = today; keyboard = false; draw(); } }, '今日に戻す'));
 
     async function save(kg) {
       if (!Number.isFinite(kg) || kg < 20 || kg > 300) { toast('体重は 20〜300 の数字で入れてください'); return false; }
@@ -231,9 +258,11 @@ function bodyweightCard(today, last, first) {
           if (!(await save(raw ? Number(raw) : NaN))) input.focus();
         },
       },
-      h('div', { class: 'bw-main' }, head, dateRow,
-        h('div', { class: 'bw-row' }, input, h('span', { class: 'muted' }, 'kg'), note)),
-      h('button', { class: 'btn btn-light', type: 'submit' }, existing ? '更新' : '記録'));
+      top,
+      h('div', { class: 'bw-mid' },
+        h('div', { class: 'bw-row' }, input, h('span', { class: 'muted' }, 'kg')),
+        h('button', { class: 'btn btn-light bw-save', type: 'submit' }, existing ? '更新' : '記録')),
+      foot);
     } else {
       /* ---- 2回目から:−0.1/+0.1 で調整 ---- */
       let v = Math.round(base.kg * 10) / 10;
@@ -246,10 +275,11 @@ function bodyweightCard(today, last, first) {
         onclick: () => { v = Math.round((v + d) * 10) / 10; num.textContent = v.toFixed(1); num.setAttribute('aria-label', `体重 ${v.toFixed(1)}kg(押すとキーボードで入れられます)`); },
       }, d > 0 ? '+0.1' : '−0.1');
       body = h('section', { class: 'bw-card', 'aria-label': '体重' },
-        h('div', { class: 'bw-main' }, head, dateRow,
+        top,
+        h('div', { class: 'bw-mid' },
           h('div', { class: 'bw-adjust' }, stepBtn(-0.1), h('span', { class: 'bw-num' }, num, h('span', { class: 'muted' }, 'kg')), stepBtn(0.1)),
-          note),
-        h('button', { class: 'btn btn-light', type: 'button', onclick: () => save(v) }, existing ? '更新' : '記録'));
+          h('button', { class: 'btn btn-light bw-save', type: 'button', onclick: () => save(v) }, existing ? '更新' : '記録')),
+        foot);
     }
     card.replaceChildren(body);
   }
