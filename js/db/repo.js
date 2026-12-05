@@ -4,7 +4,7 @@ import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal, migrateBacku
 import { setEstimate1RM, trialStats, betterBest, bestSet, goalProgress } from '../domain/calc.js';
 import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
 import {
-  normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, cutoffInfo, DEFAULT_CONDITIONS, matchesSwimGoal,
+  normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
 } from '../domain/swim.js';
 import { practiceTotals, practiceDistance, weeklySums } from '../domain/swimPractice.js';
 
@@ -187,6 +187,15 @@ export async function listRoutines() {
 export function getRoutine(id) { return getAlive('routines', id); }
 export function saveRoutine(r) { return put('routines', { items: [], ...r }); }
 export function deleteRoutine(id) { return remove('routines', id); }
+/** ルーティンの並び順を保存する(ids の順に order を 1, 2, …。ジムとスイムで別々に呼ぶ) */
+export async function reorderRoutines(ids) {
+  let n = 1;
+  for (const id of ids) {
+    const r = await db.routines.get(id);
+    if (r && alive(r) && r.order !== n) await put('routines', { ...r, order: n });
+    n++;
+  }
+}
 
 /** ルーティンの並び要素を作る */
 export function newRoutineItem(ex) {
@@ -675,6 +684,19 @@ export async function getBodyweightOn(date) {
   const rows = await db.bodyweights.where('date').equals(date).toArray();
   return rows.filter(alive).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] || null;
 }
+/** 最後に入力した体重(日付ではなく、入れた時刻が最も新しいもの) */
+export async function getLastEnteredBodyweight() {
+  const rows = await db.bodyweights.orderBy('updatedAt').reverse().toArray();
+  return rows.find(alive) || null;
+}
+/**
+ * 体重を入れる日付の初期値:最後に入れたのが今日のうちなら、そのとき入れた日付(過去の分をまとめて入れる途中)。
+ * 日が変わっていれば今日(翌朝に前の日の記録を上書きしないように)
+ */
+export function bodyweightEntryDate(last, today = localDate()) {
+  if (!last) return today;
+  return localDate(new Date(last.updatedAt)) === today && last.date <= today ? last.date : today;
+}
 /** その日以前で最も新しい体重 */
 export async function getLatestBodyweight(onOrBefore = localDate()) {
   const rows = await db.bodyweights.where('date').belowOrEqual(onOrBefore).reverse().toArray();
@@ -898,7 +920,11 @@ export async function startPoolSession({ date = null, routineId = null, fromSess
   // メニュー:ルーティンから/前回の練習から/空
   let blocks = [];
   let pool = last.pool || 'short';
-  if (routineId) blocks = copyBlocks((await db.routines.get(routineId))?.blocks || []);
+  if (routineId) {
+    const r = await db.routines.get(routineId);
+    blocks = copyBlocks(r?.blocks || []);
+    if (r?.pool) pool = r.pool; // ルーティンにプールが決めてあれば、そのプールで始める
+  }
   else if (fromSessionId) {
     const src = await db.poolSessions.get(fromSessionId);
     blocks = copyBlocks(src?.blocks || []);
@@ -926,13 +952,14 @@ export async function saveSwimRoutine(r) {
   return put('routines', { items: [], blocks: [], ...r, kind: 'swim', order });
 }
 /** スイムのプリセットから、スイムのルーティンを作る(作ったあと自由に直せる) */
-export async function createSwimRoutineFromPreset(preset) {
-  return saveSwimRoutine({ name: preset.name, blocks: copyBlocks(preset.blocks), presetId: preset.id });
+export async function createSwimRoutineFromPreset(preset, pool) {
+  const label = pool === 'long' ? '長水路' : '短水路';
+  return saveSwimRoutine({ name: `${preset.name}(${label})`, blocks: copyBlocks(preset.blocks), presetId: preset.id, pool });
 }
 /** 練習のメニューから、スイムのルーティンを作る */
 export async function createSwimRoutineFromPractice(sessionId, name) {
   const s = await db.poolSessions.get(sessionId);
-  return saveSwimRoutine({ name, blocks: copyBlocks(s?.blocks || []) });
+  return saveSwimRoutine({ name, blocks: copyBlocks(s?.blocks || []), pool: s?.pool || null });
 }
 /** 練習のメニューで、元のルーティンを上書きする */
 export async function applyPracticeToRoutine(session) {
@@ -1042,13 +1069,13 @@ export async function ensureSeries(conditions) {
 }
 
 /** タイムを1本記録する */
-export async function addSwimTime(session, conditions, seconds, { blockKey = null } = {}) {
+export async function addSwimTime(session, conditions, seconds, { blockKey = null, tempo = null } = {}) {
   const c = normalizeConditions(conditions);
   const s = await ensureSeries(c);
   const mine = await listSwimTimes(session.id);
   return put('swimTimes', {
     sessionId: session.id, seriesId: s.id, date: session.date, order: mine.length + 1,
-    seconds, valid: true, conditions: c, blockKey,
+    seconds, valid: true, conditions: c, blockKey, tempo: tempo ?? null, // tempo:テンポトレーナーの設定(片側1ストロークの秒数。系統は分けない)
   });
 }
 export async function listSwimTimes(sessionId) {
@@ -1074,7 +1101,7 @@ export async function getLastConditions() {
 }
 
 /**
- * 系統の推移:練習ごとの代表値(最高 or 有効な本数の平均。目安超え・無効は除く)を日付順に
+ * 系統の推移:練習ごとの代表値(最高 or 有効な本数の平均。無効は除く)を日付順に
  * [{ date, value, sessionId, count }]
  */
 export async function getSeriesProgress(seriesId, mode = 'best') {
@@ -1094,7 +1121,7 @@ export async function getSeriesProgress(seriesId, mode = 'best') {
 }
 
 /**
- * 水泳タイムの目標に数えるタイム(距離・泳法・プール・計測方法が合うもの。無効・目安超えは除く)
+ * 水泳タイムの目標に数えるタイム(距離・泳法・プール・計測方法が合うもの。無効は除く)
  * 日ごとの最高を日付順に [{ date, value }]
  */
 export async function getSwimGoalTimes(m) {

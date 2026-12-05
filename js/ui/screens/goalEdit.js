@@ -13,7 +13,7 @@ import { miniChart } from '../components/miniChart.js';
 import { BODY_PARTS } from '../../domain/recordTypes.js';
 import { GOAL_UNITS, fmtGoalValue } from '../goalFormat.js';
 import { back } from '../../router.js';
-import { CONDITIONS, SWIM_GOAL_DEFAULT, swimGoalName, matchesSwimGoal, normalizeConditions, optionLabel } from '../../domain/swim.js';
+import { CONDITIONS, MAIN_STROKES, SWIM_GOAL_DEFAULT, swimGoalName, matchesSwimGoal, normalizeConditions, optionLabel } from '../../domain/swim.js';
 
 const SWIM_GOAL_DISTANCES = [25, 50, 100, 200, 400, 800, 1500];
 

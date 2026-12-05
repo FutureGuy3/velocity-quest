@@ -6,13 +6,19 @@ export const CONDITIONS = [
   { key: 'pool', label: 'プール', options: [['short', '短水路'], ['long', '長水路']] },
   // 距離は 15/25/50/100m のほかに任意の距離(m)も入れられる(画面で「任意」を押す)
   { key: 'distance', label: '距離', options: [[15, '15m'], [25, '25m'], [50, '50m'], [100, '100m']] },
-  { key: 'stroke', label: '泳法', options: [['free', '自由形'], ['fly', 'バタフライ'], ['back', '背泳ぎ'], ['breast', '平泳ぎ'], ['im', '個人メドレー']] },
+  // 泳法の「その他」は名前を書く(平バタ・IMスライドなど)。書いた名前ごとに別の系統
+  { key: 'stroke', label: '泳法', options: [['free', '自由形'], ['fly', 'バタフライ'], ['back', '背泳ぎ'], ['breast', '平泳ぎ'], ['im', '個人メドレー'], ['other', 'その他']] },
   { key: 'start', label: 'スタート', options: [['push', '壁を蹴って'], ['dive', '飛び込み']] },
   { key: 'timing', label: '計測', options: [['hand', '自分(手動)'], ['buddy', '仲間(手動)'], ['video', '動画'], ['official', '大会公式']] },
   { key: 'gear', label: '器具', options: [['none', 'なし'], ['fins', 'フィン'], ['paddles', 'パドル'], ['both', 'フィン+パドル'], ['other', 'その他']] },
+  // 水着も系統を分ける(レース水着は練習用より速いため)。練習用のときは、系統の key と名前を水着を足す前と同じにする
+  { key: 'suit', label: '水着', options: [['practice', '練習用'], ['race', 'レース水着'], ['zeropos', 'ゼロポジ']] },
 ];
 
-export const DEFAULT_CONDITIONS = { pool: 'short', distance: 25, stroke: 'free', start: 'push', timing: 'hand', gear: 'none', gearOther: '' };
+/** 目標などで選べる泳法(「その他」を除く) */
+export const MAIN_STROKES = CONDITIONS.find((c) => c.key === 'stroke').options.filter(([v]) => v !== 'other');
+
+export const DEFAULT_CONDITIONS = { pool: 'short', distance: 25, stroke: 'free', strokeOther: '', start: 'push', timing: 'hand', gear: 'none', gearOther: '', suit: 'practice' };
 
 /** 版5で付けていた系統の自動の名前(計測の表記が「指ウォッチ」「仲間」だったころ)。名前の直しに使う */
 export function seriesAutoNameV5(c) {
@@ -33,8 +39,18 @@ export function normalizeConditions(c = {}) {
   const out = { ...DEFAULT_CONDITIONS, ...c };
   out.distance = Number(out.distance);
   out.gearOther = out.gear === 'other' ? String(out.gearOther || '').trim() : '';
+  out.strokeOther = out.stroke === 'other' ? String(out.strokeOther || '').trim() : '';
+  if (!['practice', 'race', 'zeropos'].includes(out.suit)) out.suit = 'practice';
   return out;
 }
+
+/** 泳法の文字(「その他」は書いた名前) */
+export function strokeText(c) {
+  const n = normalizeConditions(c);
+  return n.stroke === 'other' ? (n.strokeOther || 'その他') : optionLabel('stroke', n.stroke);
+}
+/** 水着の文字(練習用は出さない) */
+function suitText(n) { return n.suit === 'practice' ? null : optionLabel('suit', n.suit); }
 
 /**
  * 系統の key:プール・距離・泳法・スタート・計測方法・器具が同じなら同じ key。
@@ -42,7 +58,8 @@ export function normalizeConditions(c = {}) {
  */
 export function seriesKey(c) {
   const n = normalizeConditions(c);
-  return [n.pool, `${n.distance}m`, n.stroke, n.start, n.timing, n.gear === 'other' ? `other:${n.gearOther}` : n.gear].join('|');
+  return [n.pool, `${n.distance}m`, n.stroke === 'other' ? `other:${n.strokeOther}` : n.stroke, n.start, n.timing, n.gear === 'other' ? `other:${n.gearOther}` : n.gear,
+    ...(n.suit === 'practice' ? [] : [`suit:${n.suit}`])].join('|');
 }
 
 /** 系統の自動の名前(例:短水路25m 自由形・壁・指ウォッチ) */
@@ -50,15 +67,16 @@ export function seriesAutoName(c) {
   const n = normalizeConditions(c);
   const gear = n.gear === 'none' ? '' : `・${n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear)}`;
   const start = n.start === 'dive' ? '飛び込み' : '壁';
-  return `${optionLabel('pool', n.pool)}${n.distance}m ${optionLabel('stroke', n.stroke)}・${start}・${optionLabel('timing', n.timing)}${gear}`;
+  const suit = suitText(n) ? `・${suitText(n)}` : '';
+  return `${optionLabel('pool', n.pool)}${n.distance}m ${strokeText(n)}・${start}・${optionLabel('timing', n.timing)}${gear}${suit}`;
 }
 
 /** 条件の説明(一覧の小さな文字) */
 export function conditionsText(c) {
   const n = normalizeConditions(c);
   return [
-    optionLabel('pool', n.pool), `${n.distance}m`, optionLabel('stroke', n.stroke), optionLabel('start', n.start),
-    optionLabel('timing', n.timing), n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear),
+    optionLabel('pool', n.pool), `${n.distance}m`, strokeText(n), optionLabel('start', n.start),
+    optionLabel('timing', n.timing), n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear), optionLabel('suit', n.suit),
   ].join(' · ');
 }
 
@@ -67,12 +85,12 @@ export function conditionsText(c) {
 /** 条件から種目のキー(例 "50|free")。プール・スタート・計測・器具は問わない */
 export function eventKey(c) {
   const n = normalizeConditions(c);
-  return `${n.distance}|${n.stroke}`;
+  return `${n.distance}|${n.stroke === 'other' ? `other:${n.strokeOther}` : n.stroke}`;
 }
 /** 種目の名前(例「50m 自由形」) */
 export function eventName(c) {
   const n = normalizeConditions(c);
-  return `${n.distance}m ${optionLabel('stroke', n.stroke)}`;
+  return `${n.distance}m ${strokeText(n)}`;
 }
 /** 種目の中で系統を見分ける短い名前(例「長水路・飛び込み・大会公式」)。種目と同じ部分は省く */
 export function seriesShortName(c) {
@@ -80,6 +98,7 @@ export function seriesShortName(c) {
   return [
     optionLabel('pool', n.pool), optionLabel('start', n.start), optionLabel('timing', n.timing),
     n.gear === 'none' ? null : (n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear)),
+    suitText(n),
   ].filter(Boolean).join('・');
 }
 
@@ -101,35 +120,24 @@ export function swimGoalName(m) {
 /** 系統の色(新しい系統に順に割り当てる) */
 export const SERIES_COLORS = ['#5AB4FF', '#F5C542', '#3DDC97', '#E58BF0', '#FF8A4C', '#A3E635', '#F87171', '#C4B5FD'];
 
-export const CUTOFF_RATE = 0.03;
-
 /**
- * 打ち切りの判定(同じ練習・同じ系統のタイムを記録した順に渡す)
- * 有効な最初の3本の平均を基準にし、4本目以降で基準より3%遅いタイムは「目安超え」(平均から外す)
- * times: [{ seconds, valid }] → { base, cut, flags: [bool], best, average, validCount, total, suggestStop }
+ * 同じ練習・同じ系統のタイムのまとめ(記録した順に渡す)。無効の本は除く。
+ * 打ち切りの判定(以前の「最初の3本の平均より3%遅い」)は 0.25.0 で外した(その場で泳ぐ人が判断する)
+ * times: [{ seconds, valid }] → { best, average, validCount, total }
  */
-export function cutoffInfo(times) {
-  const valid = times.map((t, i) => ({ ...t, i })).filter((t) => t.valid !== false && Number.isFinite(Number(t.seconds)));
-  const firstThree = valid.slice(0, 3);
-  const base = firstThree.length === 3 ? round(firstThree.reduce((s, t) => s + Number(t.seconds), 0) / 3, 3) : null;
-  const cut = base != null ? round(base * (1 + CUTOFF_RATE), 3) : null;
-  const baseIdx = new Set(firstThree.map((t) => t.i));
-  const flags = times.map((t, i) => cut != null && t.valid !== false && !baseIdx.has(i) && Number(t.seconds) > cut);
-  const counted = valid.filter((t) => !flags[t.i]).map((t) => Number(t.seconds));
-  const lastIdx = times.length - 1;
+export function timesSummary(times) {
+  const counted = times.filter((t) => t.valid !== false && Number.isFinite(Number(t.seconds))).map((t) => Number(t.seconds));
   return {
-    base, cut, flags,
     best: counted.length ? Math.min(...counted) : null,
     average: counted.length ? round(counted.reduce((a, b) => a + b, 0) / counted.length, 3) : null,
     validCount: counted.length,
     total: times.length,
-    suggestStop: lastIdx >= 0 && flags[lastIdx] === true,
   };
 }
 
 /** 1回の練習の代表値:'best'=最高(最も速い)、'average'=有効な本数の平均 */
 export function sessionValue(times, mode = 'best') {
-  const info = cutoffInfo(times);
+  const info = timesSummary(times);
   return mode === 'average' ? info.average : info.best;
 }
 

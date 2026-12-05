@@ -1,6 +1,7 @@
 // スイム:スイムタブ、スイム練習(ブロック=練習メニュー・総距離・感触・メモ)、タイムを測る画面(試作 design/TimeEntry.dc.html)
 import { h, icon, mount, toast, formatDateJa, formatDateShort, faceIcon, FACE_COLORS } from '../dom.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
+import { openReorder } from '../components/reorder.js';
 import { openValuePad, openRestPicker, cellButton } from '../components/pads.js';
 import { seriesSection } from './compare.js';
 import { openGuide } from './guide.js';
@@ -10,15 +11,15 @@ import {
   addSwimTime, listSwimTimes, saveSwimTime, deleteSwimTime, getLastConditions, listSeries, seriesIdOf,
   setPoolSessionDate, localDate, changeSwimTimeConditions, newBlockKey, deletePracticeBlock,
   listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates, IS_PREVIEW,
-  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset,
+  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset, reorderRoutines,
 } from '../../db/repo.js';
 import { formatSeconds } from '../../domain/calc.js';
 import { FACES } from '../../domain/recordTypes.js';
 import {
-  CONDITIONS, normalizeConditions, seriesAutoName, cutoffInfo, conditionsText, optionLabel,
+  CONDITIONS, normalizeConditions, seriesAutoName, timesSummary, conditionsText, optionLabel, strokeText,
 } from '../../domain/swim.js';
 import {
-  CATEGORIES, INTENSITIES, LEVELS, INTERVALS, categoryLabel, newBlock, blockMain, blockDetail, clockText,
+  CATEGORIES, INTENSITIES, LEVELS, INTERVALS, categoryLabel, newBlock, blockMain, blockDetail, clockText, TEMPO_DEFAULT, tempoText,
   practiceTotals, practiceDistance, blockConditions, blockSeconds,
 } from '../../domain/swimPractice.js';
 import { navigate, back } from '../../router.js';
@@ -46,10 +47,21 @@ async function chooseStart({ date = null } = {}) {
     actions: [
       { label: '空の練習から(ブロックを1つずつ入れる)', onSelect: () => startPool({ date }) },
       last ? { label: `前回のメニューから(${formatDateShort(last.date)} · ${last.blocks.length}ブロック)`, onSelect: () => startPool({ date, fromSessionId: last.id }) } : null,
-      ...routines.map((r) => ({ label: `ルーティン:${r.name}(${(r.blocks || []).length}ブロック)`, onSelect: () => startPool({ date, routineId: r.id }) })),
+      ...routines.map((r) => ({ label: `ルーティン:${r.name}(${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${(r.blocks || []).length}ブロック)`, onSelect: () => startPool({ date, routineId: r.id }) })),
     ].filter(Boolean),
   });
 }
+
+/** ブロックの並べ替え(≡ をつかんで動かす一覧)。onDone に並べ替えたブロックの配列を渡す */
+function reorderBlocks(blocks, onDone) {
+  openReorder({
+    title: 'ブロックの並べ替え',
+    rows: blocks.map((b) => ({ key: b.key, label: `${categoryLabel(b.category)} ${blockMain(b)}`, sub: blockDetail(b) })),
+    onDone: (keys) => { const byKey = new Map(blocks.map((b) => [b.key, b])); onDone(keys.map((k) => byKey.get(k))); },
+  });
+}
+
+const POOL_LABEL = { short: '短水路', long: '長水路' };
 
 /** ルーティンの集計の文字(例「12ブロック · 3,200m · AO 210m」) */
 function routineSummary(blocks = []) {
@@ -82,19 +94,27 @@ function startTimeRecord() {
 }
 
 /** スイムのプリセットから、スイムのルーティンを作る(ガイド「マケボイ流スプリントの方法論」に沿ったメニュー) */
-function chooseSwimPreset() {
+async function chooseSwimPreset() {
+  // プール(短水路/長水路)を選んでから作る。初めは前回のタイムのプール
+  let pool = (await getLastConditions()).pool === 'long' ? 'long' : 'short';
   openOverlay({
     title: 'プリセットから作る',
     subtitle: 'スイムのメニュー',
     render(api) {
       const make = async (p) => {
         api.close(); // 先に閉じる(閉じると1つ前に戻るので、移ったあとに閉じると元の画面に戻ってしまう)
-        const r = await createSwimRoutineFromPreset(p);
-        toast(`「${p.name}」を作りました`);
+        const r = await createSwimRoutineFromPreset(p, pool);
+        toast(`「${r.name}」を作りました`);
         navigate(`/swim-routine/${r.id}`);
       };
+      const poolSeg = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'プール' });
+      const drawPool = () => poolSeg.replaceChildren(...Object.entries(POOL_LABEL).map(([v, l]) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(pool === v), onclick: () => { pool = v; drawPool(); },
+      }, l)));
+      drawPool();
       return h('div', { class: 'preset-list' },
-        h('p', { class: 'hint' }, '作ったメニューは、スイムのルーティンとして ▶ で始められます。距離・本数・休みは自由に直せます。'),
+        h('div', { class: 'field' }, h('span', { class: 'label' }, 'どのプールで泳ぎますか'), poolSeg),
+        h('p', { class: 'hint' }, '作ったメニューは、スイムのルーティンとして ▶ で始められます(選んだプールで記録します)。距離・本数・休みは自由に直せます。'),
         h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('sprint') }, '考え方を読む:マケボイ流スプリントの方法論'),
         SWIM_PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
           h('div', { class: 'trial-head' }, h('h2', {}, g.title)),
@@ -105,7 +125,7 @@ function chooseSwimPreset() {
             return h('button', { type: 'button', class: 'preset-row', onclick: () => make(p) },
               h('span', { class: 'info' },
                 h('span', { class: 'name' }, p.name),
-                h('span', { class: 'meta' }, `${p.blocks.length}ブロック · ${m(t.distance)}${p.blocks.some((x) => x.unit !== 'time' && x.distance == null) ? '(アップを除く)' : ''}${t.aoDistance ? ` · AO ${m(t.aoDistance)}/${Math.round(t.aoSeconds)}秒` : ''}`),
+                h('span', { class: 'meta' }, `${p.blocks.length}ブロック · ${m(t.distance)}${p.blocks.some((x) => x.unit !== 'time' && x.distance == null) ? '(空のブロックを除く)' : ''}${t.aoDistance ? ` · AO ${m(t.aoDistance)}/${Math.round(t.aoSeconds)}秒` : ''}`),
                 h('span', { class: 'meta' }, p.note)),
               h('span', { class: 'preset-make' }, '作る'));
           })))));
@@ -117,13 +137,22 @@ function chooseSwimPreset() {
 export async function newSwimRoutine() {
   const name = prompt('ルーティンの名前', 'スプリント練習');
   if (!name || !name.trim()) return;
-  const r = await saveSwimRoutine({ name: name.trim(), blocks: [] });
+  const r = await saveSwimRoutine({ name: name.trim(), blocks: [], pool: (await getLastConditions()).pool || 'short' });
   navigate(`/swim-routine/${r.id}`);
 }
 
 const m = (v) => `${Math.round(v).toLocaleString('ja-JP')}m`;
 
 /* ======================= #/swim(スイムタブ) ======================= */
+
+/** スイムのルーティンの並べ替え(ホームのルーティンの一覧も同じ順になる) */
+function reorderRoutineList(routines) {
+  openReorder({
+    title: 'スイムのルーティンの並べ替え',
+    rows: routines.map((r) => ({ key: r.id, label: r.name, sub: `${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${routineSummary(r.blocks)}` })),
+    onDone: async (ids) => { await reorderRoutines(ids); toast('並び順を保存しました(ホームの一覧も同じ順です)'); renderSwimTab(); },
+  });
+}
 
 export async function renderSwimTab() {
   const active = await getActivePoolSession();
@@ -157,15 +186,16 @@ export async function renderSwimTab() {
     h('div', { class: 'section-head' }, h('h2', {}, '練習タイムの系統')),
     series,
     h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン'),
-      h('div', { class: 'row', style: { gap: '16px' } },
+      h('div', { class: 'row', style: { gap: '8px' } },
         // スイムのプリセットは内容を詰めている途中なので、テスト版でだけ出す(本番では出さない)
+        routines.length > 1 ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンを並べ替える', onclick: () => reorderRoutineList(routines) }, icon('sort', 18)) : null,
         IS_PREVIEW ? h('button', { class: 'link-btn', type: 'button', onclick: chooseSwimPreset }, 'プリセット') : null,
         h('button', { class: 'link-btn', type: 'button', onclick: newSwimRoutine }, '+ 作る'))),
     h('div', { class: 'stack' },
       routines.length ? routines.map((r) => h('div', { class: 'routine-row' },
         h('a', { class: 'info', href: `#/swim-routine/${r.id}`, 'aria-label': `${r.name}を編集` },
           h('span', { class: 'name' }, r.name),
-          h('span', { class: 'meta' }, `${routineSummary(r.blocks)} · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
+          h('span', { class: 'meta' }, `${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${routineSummary(r.blocks)} · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
         h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play'))))
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '練習メニューをルーティンにしておくと、▶ で同じメニューから始められます。「+ 作る」か、練習の画面の「このメニューをルーティンとして保存」で作れます。')),
   ), { showNav: true, navKey: 'swim' });
@@ -260,17 +290,10 @@ export async function renderPool({ params }) {
   }
   function blockMenu(b, i) {
     const list = session.blocks;
-    const move = async (d) => {
-      const next = list.slice();
-      [next[i], next[i + d]] = [next[i + d], next[i]];
-      await save({ blocks: next }); draw(true);
-    };
     actionSheet({
       title: `${categoryLabel(b.category)} ${blockMain(b)}`,
       actions: [
         { label: '編集', onSelect: () => editBlock(b) },
-        i > 0 ? { label: '上へ移動', onSelect: () => move(-1) } : null,
-        i < list.length - 1 ? { label: '下へ移動', onSelect: () => move(1) } : null,
         { label: '複製(すぐ下に同じブロック)', onSelect: async () => { const c = { ...b, key: newBlockKey() }; const next = list.slice(); next.splice(i + 1, 0, c); await save({ blocks: next }); draw(true); } },
         { label: 'このブロックを削除', danger: true, onSelect: () => removeBlock(b) },
       ].filter(Boolean),
@@ -285,7 +308,6 @@ export async function renderPool({ params }) {
     const manual = session.distanceManual != null;
     const keys = new Set(session.blocks.map((b) => b.key));
     const free = times.filter((t) => !t.blockKey || !keys.has(t.blockKey));
-    const ints = INTENSITIES.filter(([k]) => totals.byIntensity[k] > 0).map(([k, l]) => `${l} ${m(totals.byIntensity[k])}`);
 
     const durBtn = cellButton({
       value: session.durationMin, placeholder: '—', label: '練習時間(分)',
@@ -320,13 +342,15 @@ export async function renderPool({ params }) {
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の距離'), h('span', { class: 'num big' }, m(totals.aoDistance))),
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の秒数'),
             h('span', { class: 'num big' }, totals.aoUnknown && !totals.aoSeconds ? '—' : `${totals.aoEstimated ? '≈' : ''}${Math.round(totals.aoSeconds)}秒`))),
-        ints.length ? h('p', { class: 'hint' }, ints.join(' · ')) : null,
         totals.aoEstimated || totals.aoUnknown || manual ? h('p', { class: 'hint sum-note' },
-          totals.aoUnknown ? '目安のない AO は秒数に入っていません。' : totals.aoEstimated ? '≈ は目安の秒数を含む見積もり。' : '',
+          totals.aoUnknown ? '全力泳の目安秒数のない AO は、秒数に入っていません。' : totals.aoEstimated ? '≈ は目安の秒数を含む見積もり。' : '',
           manual ? h('button', { type: 'button', class: 'link-btn', onclick: async () => { await save({ distanceManual: null }); draw(true); } }, '総距離を自動に戻す') : null) : null),
 
       // ブロック(練習メニュー)
-      h('div', { class: 'section-head' }, h('h2', {}, '練習メニュー'), h('span', { class: 'label' }, `${session.blocks.length}ブロック`)),
+      h('div', { class: 'section-head' }, h('h2', {}, '練習メニュー'),
+        h('div', { class: 'row', style: { gap: '16px' } },
+          h('span', { class: 'label' }, `${session.blocks.length}ブロック`),
+          session.blocks.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => reorderBlocks(session.blocks, async (next) => { await save({ blocks: next }); draw(true); }) }, icon('sort', 16), ' 並べ替え') : null)),
       h('div', { class: 'stack' },
         session.blocks.length ? session.blocks.map((b, i) => blockCard(b, i)) : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '「+ ブロックを追加」から、練習メニューを1行ずつ入れてください。'),
         h('button', { class: 'btn btn-dashed btn-block', type: 'button', onclick: addBlock }, '+ ブロックを追加')),
@@ -336,7 +360,7 @@ export async function renderPool({ params }) {
         h('h2', { style: { fontSize: '15px', marginBottom: '6px' } }, 'ブロックに入っていないタイム'),
         h('div', { class: 'trial-past' }, [...new Set(free.map((t) => t.seriesId))].map((id) => {
           const list = free.filter((t) => t.seriesId === id);
-          const inf = cutoffInfo(list);
+          const inf = timesSummary(list);
           return h('a', { href: `#/pool/${session.id}/time?series=${encodeURIComponent(id)}` },
             h('span', {}, seriesMap.get(id)?.name ?? seriesAutoName(list[0].conditions)),
             h('span', { class: 'num' }, `${list.length}本 · 最高 ${formatSeconds(inf.best)}`));
@@ -379,7 +403,7 @@ export async function renderPool({ params }) {
 
   function blockCard(b, i) {
     const mine = timesOf(b.key);
-    const inf = cutoffInfo(mine);
+    const inf = timesSummary(mine);
     const secs = b.intensity === 'AO' ? blockSeconds(b, mine) : null;
     return h('article', { class: `block-card${b.intensity === 'AO' ? ' ao' : ''}`, 'data-key': b.key },
       // 上段:区分と本数×距離(左)・タイムを記録と︙(右)。下段:強度などの詳しい内容を横いっぱいに
@@ -410,13 +434,10 @@ export async function renderSwimRoutineEdit({ params }) {
 
   function blockMenu(b, i) {
     const list = r.blocks;
-    const move = async (d) => { const next = list.slice(); [next[i], next[i + d]] = [next[i + d], next[i]]; await save({ blocks: next }); draw(true); };
     actionSheet({
       title: `${categoryLabel(b.category)} ${blockMain(b)}`,
       actions: [
         { label: '編集', onSelect: () => edit(b) },
-        i > 0 ? { label: '上へ移動', onSelect: () => move(-1) } : null,
-        i < list.length - 1 ? { label: '下へ移動', onSelect: () => move(1) } : null,
         { label: '複製(すぐ下に同じブロック)', onSelect: async () => { const next = list.slice(); next.splice(i + 1, 0, { ...b, key: newBlockKey() }); await save({ blocks: next }); draw(true); } },
         { label: 'このブロックを削除', danger: true, onSelect: async () => { await save({ blocks: list.filter((x) => x.key !== b.key) }); draw(true); } },
       ].filter(Boolean),
@@ -446,13 +467,22 @@ export async function renderSwimRoutineEdit({ params }) {
         h('button', { class: 'btn btn-primary', onclick: () => startPool({ routineId: r.id }) }, '始める')),
       h('div', { class: 'form-actions', style: { paddingTop: '4px' } },
         h('div', { class: 'field' }, h('label', { for: 'sr-name' }, '名前'),
-          h('input', { id: 'sr-name', class: 'input', value: r.name, onchange: async (e) => { const v = e.target.value.trim(); if (!v) { toast('名前を入れてください'); return; } await save({ name: v }); draw(true); } }))),
+          h('input', { id: 'sr-name', class: 'input', value: r.name, onchange: async (e) => { const v = e.target.value.trim(); if (!v) { toast('名前を入れてください'); return; } await save({ name: v }); draw(true); } })),
+        h('div', { class: 'field' }, h('span', { class: 'label' }, 'プール'),
+          h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'プール' },
+            Object.entries(POOL_LABEL).map(([v, l]) => h('button', {
+              type: 'button', role: 'radio', 'aria-checked': String(r.pool === v), onclick: async () => { await save({ pool: v }); draw(true); },
+            }, l))),
+          h('span', { class: 'hint' }, r.pool ? '▶ で始めると、このプールで記録します(練習の画面で変えられます)。' : 'プールを選んでおくと、▶ で始めたときにそのプールで記録します。'))),
       h('section', { class: 'card practice-sum', 'aria-label': 'メニューの集計' },
         h('div', { class: 'calc-box' },
           h('div', { class: 'cb grow' }, h('span', { class: 'k' }, '総距離'), h('span', { class: 'num big' }, m(t.distance))),
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の距離'), h('span', { class: 'num big' }, m(t.aoDistance))),
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の秒数'), h('span', { class: 'num big' }, `${t.aoUnknown && !t.aoSeconds ? '—' : `${Math.round(t.aoSeconds)}秒`}`)))),
-      h('div', { class: 'section-head' }, h('h2', {}, 'メニュー'), h('span', { class: 'label' }, `${r.blocks.length}ブロック`)),
+      h('div', { class: 'section-head' }, h('h2', {}, 'メニュー'),
+        h('div', { class: 'row', style: { gap: '16px' } },
+          h('span', { class: 'label' }, `${r.blocks.length}ブロック`),
+          r.blocks.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => reorderBlocks(r.blocks, async (next) => { await save({ blocks: next }); draw(true); }) }, icon('sort', 16), ' 並べ替え') : null)),
       h('div', { class: 'stack' },
         r.blocks.length ? r.blocks.map((b, i) => h('article', { class: `block-card${b.intensity === 'AO' ? ' ao' : ''}` },
           h('div', { class: 'block-head' },
@@ -474,6 +504,28 @@ export async function renderSwimRoutineEdit({ params }) {
     first = false;
   }
   draw();
+}
+
+/**
+ * テンポトレーナーの欄:使わない/使う と、使うときの設定(片側1ストロークの秒数。既定 0.50)。
+ * onChange(null | 秒) で知らせる。系統は分けない(参考の記録)
+ */
+function tempoField(tempo, onChange) {
+  const on = tempo != null;
+  return h('div', { class: 'field' }, h('span', { class: 'label' }, 'テンポトレーナー'),
+    h('div', { class: 'tempo-row' },
+      h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'テンポトレーナー' },
+        [[false, '使わない'], [true, '使う']].map(([v, l]) => h('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(on === v), onclick: () => onChange(v ? (tempo ?? TEMPO_DEFAULT) : null),
+        }, l))),
+      on ? h('button', {
+        type: 'button', class: 'cell-btn tempo-val num', 'aria-label': `テンポ ${Number(tempo).toFixed(2)}秒(押して変える)`,
+        onclick: () => openValuePad({
+          title: 'テンポ(片側1ストロークの秒数)', unit: '秒', value: tempo, start: TEMPO_DEFAULT, steps: [0.01, 0.05, 0.1], min: 0.1,
+          onChange: (v) => { if (v != null) onChange(v); },
+        }),
+      }, Number(tempo).toFixed(2)) : null),
+    on ? h('span', { class: 'hint' }, '片側1ストロークの秒数') : null);
 }
 
 /* ---------- ブロックの編集(下から出るパネルの代わりに全画面) ---------- */
@@ -500,16 +552,16 @@ function openBlockEditor({ block, isNew, onSave, onDelete = null }) {
         });
         return h('div', { class: 'field' }, h('span', { class: 'label' }, label), btn, hint ? h('span', { class: 'hint' }, hint) : null);
       };
+      // メモは区分のすぐ下(書いた内容が消えないよう、描き直しても同じ要素を使う)
+      const memoField = h('div', { class: 'field' }, h('label', { for: 'blk-memo' }, 'メモ'),
+        h('textarea', { id: 'blk-memo', class: 'input textarea', rows: 2, oninput: (e) => { b.memo = e.target.value; } }, b.memo || ''));
       const draw = () => {
+        // 「本数 × 秒数」は 0.25.0 で作れなくした。前に作ったブロックだけ、その形のまま直せる
         const isTime = b.unit === 'time';
         const opt = (key) => CONDITIONS.find((c) => c.key === key).options;
         wrap.replaceChildren(...[
           chips('区分', CATEGORIES, b.category, (v) => { b.category = v; }),
-          h('div', { class: 'field' }, h('span', { class: 'label' }, '量の決め方'),
-            h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': '量の決め方' },
-              [['distance', '本数 × 距離'], ['time', '本数 × 秒数']].map(([v, l]) => h('button', {
-                type: 'button', role: 'radio', 'aria-checked': String(b.unit === v), onclick: () => { b.unit = v; draw(); },
-              }, l)))),
+          memoField,
           h('div', { class: 'row2' },
             numField('本数', 'count', { unit: '本', steps: [1, 2, 5], start: 1 }),
             isTime
@@ -517,7 +569,7 @@ function openBlockEditor({ block, isNew, onSave, onDelete = null }) {
               // 距離はキーボードで入れる(150・250・300 など)。下のボタンでもすぐ選べる
               : h('div', { class: 'field' }, h('label', { for: 'blk-dist' }, '1本の距離(m)'),
                 h('input', {
-                  id: 'blk-dist', class: 'input num-input', inputmode: 'numeric', autocomplete: 'off', value: b.distance ?? '', placeholder: '例 150',
+                  id: 'blk-dist', class: 'input num-input', inputmode: 'decimal', autocomplete: 'off', value: b.distance ?? '', placeholder: '例 150',
                   oninput: (e) => {
                     const n = Number(String(e.target.value).normalize('NFKC').replace(/[^0-9.]/g, ''));
                     b.distance = n > 0 ? Math.round(n * 10) / 10 : null;
@@ -525,13 +577,16 @@ function openBlockEditor({ block, isNew, onSave, onDelete = null }) {
                   },
                 }))),
           !isTime ? h('div', { class: 'cond-opts', 'aria-label': '距離をすぐ選ぶ' },
-            [15, 25, 50, 100, 200, 400].map((d) => h('button', {
+            [12.5, 15, 20, 25, 50].map((d) => h('button', {
               type: 'button', class: 'cond-opt', 'data-d': String(d), 'aria-checked': String(Number(b.distance) === d), onclick: () => { b.distance = d; draw(); },
             }, `${d}m`))) : null,
           isTime
             ? numField('1本の目安の距離(なくてもよい)', 'distance', { unit: 'm', steps: [1, 5, 25], start: 15, clearable: true, hint: '入れると総距離と AO の距離に数えます(例:10秒ダッシュ ≈ 15m)' })
-            : numField('1本の目安の秒数(なくてもよい)', 'seconds', { unit: '秒', steps: [1, 5, 10], start: 10, clearable: true, hint: 'AO の秒数に使います。タイムを測った本数は、測ったタイムを使います' }),
+            : null,
           chips('強度', INTENSITIES.map(([v, l, sub]) => [v, l, sub]), b.intensity, (v) => { b.intensity = v; }),
+          // 全力泳の目安秒数:AO のときだけ。AO の秒数の集計に使う大事な項目なので枠で目立たせる
+          !isTime && b.intensity === 'AO' ? h('div', { class: 'ao-sec-box' },
+            numField('全力泳の目安秒数', 'seconds', { unit: '秒', steps: [1, 5, 10], start: 10, clearable: true, hint: 'AO の秒数に使います。タイムを測った本数は、測ったタイムを使います' })) : null,
           h('button', { type: 'button', class: 'link-btn', style: { marginTop: '-8px' }, onclick: () => openGuide('intensity') }, 'E・M・H・AO、サイクルとレストの決まり'),
           b.intensity === 'build' || b.intensity === 'descend'
             ? chips('どこまで上げるか', LEVELS, b.intensityTo || 'H', (v) => { b.intensityTo = v; }) : null,
@@ -549,17 +604,19 @@ function openBlockEditor({ block, isNew, onSave, onDelete = null }) {
               }),
             }, clockText(b.interval.sec)) : null),
           chips('泳法', opt('stroke'), b.stroke, (v) => { b.stroke = v; }),
+          b.stroke === 'other' ? h('div', { class: 'field' }, h('label', { for: 'blk-stroke' }, '泳法の名前'),
+            h('input', { id: 'blk-stroke', class: 'input', value: b.strokeOther || '', placeholder: '例:平バタ、IMスライド', oninput: (e) => { b.strokeOther = e.target.value; } })) : null,
           chips('スタート', opt('start'), b.start, (v) => { b.start = v; }),
           chips('器具', opt('gear'), b.gear, (v) => { b.gear = v; }),
           b.gear === 'other' ? h('div', { class: 'field' }, h('label', { for: 'blk-gear' }, '器具名'),
             h('input', { id: 'blk-gear', class: 'input', value: b.gearOther || '', placeholder: '例:シュノーケル', oninput: (e) => { b.gearOther = e.target.value; } })) : null,
-          h('div', { class: 'field' }, h('label', { for: 'blk-memo' }, 'メモ'),
-            h('textarea', { id: 'blk-memo', class: 'input textarea', rows: 2, oninput: (e) => { b.memo = e.target.value; } }, b.memo || '')),
+          chips('水着', opt('suit'), b.suit || 'practice', (v) => { b.suit = v; }),
+          tempoField(b.tempo, (v) => { b.tempo = v; draw(); }),
           h('button', {
             class: 'btn btn-primary btn-block', type: 'button',
             onclick: async () => {
-              if (!(Number(b.count) > 0)) { toast('本数を入れてください'); return; }
-              if (b.unit === 'time' ? !(Number(b.seconds) > 0) : !(Number(b.distance) > 0)) { toast(b.unit === 'time' ? '1本の秒数を入れてください' : '1本の距離を入れてください'); return; }
+              // 本数・距離は空でもよい(アップ・ダウンなどを後で決める)
+              if (b.stroke === 'other' && !String(b.strokeOther || '').trim()) { toast('泳法の名前を入れてください'); return; }
               api.close();
               await onSave({ ...b });
             },
@@ -604,6 +661,9 @@ export async function renderPoolTime({ params, query = {} }) {
     cond = normalizeConditions(mine.length ? mine[mine.length - 1].conditions
       : (isRecord ? { ...lastAll, timing: 'official', start: 'dive', gear: 'none' } : lastAll));
   }
+  // テンポトレーナー:この画面の最後のタイム → ブロックの設定。1本ずつ保存する(系統は分けない)
+  const lastHere = scope()[scope().length - 1];
+  let tempo = lastHere ? (lastHere.tempo ?? null) : (block?.tempo ?? null);
   let digits = '';
   let condOpen = !scope().length && !block;
 
@@ -614,13 +674,12 @@ export async function renderPoolTime({ params, query = {} }) {
     const sec = digitsToSeconds(digits);
     if (sec == null) { toast('タイムを入れてください'); return; }
     if (cond.gear === 'other' && !cond.gearOther) { toast('器具の名前を入れてください'); return; }
-    await addSwimTime(session, cond, sec, { blockKey });
+    if (cond.stroke === 'other' && !cond.strokeOther) { toast('泳法の名前を入れてください'); return; }
+    await addSwimTime(session, cond, sec, { blockKey, tempo });
     condOpen = false;
     times = await listSwimTimes(session.id);
     seriesMap = new Map((await listSeries()).map((s) => [s.id, s]));
     digits = '';
-    const info = cutoffInfo(seriesTimes(curSeriesId()));
-    if (info.suggestStop) toast(`目安(${formatSeconds(info.cut)})を超えました。この系統は終了を提案します`);
     if (block && scope().length === Number(block.count)) toast(`${block.count}本 そろいました`);
     draw(true);
   }
@@ -634,8 +693,10 @@ export async function renderPoolTime({ params, query = {} }) {
       toast(msg); draw(true);
     };
     actionSheet({
-      title: `${n}本目 ${formatSeconds(t.seconds)}:いまは ${optionLabel('pool', c.pool)}・${optionLabel('timing', c.timing)}`,
+      title: `${n}本目 ${formatSeconds(t.seconds)}:いまは ${optionLabel('pool', c.pool)}・${optionLabel('timing', c.timing)}・${optionLabel('suit', c.suit)}`,
       actions: [
+        ...CONDITIONS.find((x) => x.key === 'suit').options.filter(([v]) => v !== c.suit)
+          .map(([v, l]) => ({ label: `水着を「${l}」に直す`, onSelect: () => fix({ suit: v }, `水着を${l}に直しました`) })),
         ...CONDITIONS.find((x) => x.key === 'timing').options.filter(([v]) => v !== c.timing)
           .map(([v, l]) => ({ label: `計測を「${l}」に直す`, onSelect: () => fix({ timing: v }, `計測を${l}に直しました`) })),
         ...CONDITIONS.find((x) => x.key === 'pool').options.filter(([v]) => v !== c.pool)
@@ -648,8 +709,12 @@ export async function renderPoolTime({ params, query = {} }) {
     actionSheet({
       title: `${n}本目 ${formatSeconds(t.seconds)}`,
       actions: [
-        { label: t.valid === false ? '有効に戻す' : '無効にする(フライングなど。平均と判定から外す)', onSelect: async () => { await saveSwimTime({ ...t, valid: t.valid === false }); times = await listSwimTimes(session.id); draw(true); } },
-        { label: '計測方法・プールを直す', onSelect: () => fixMenu(t, n) },
+        { label: t.valid === false ? '有効に戻す' : '無効にする(フライングなど。最高と平均から外す)', onSelect: async () => { await saveSwimTime({ ...t, valid: t.valid === false }); times = await listSwimTimes(session.id); draw(true); } },
+        { label: '計測方法・プール・水着を直す', onSelect: () => fixMenu(t, n) },
+        { label: t.tempo != null ? `テンポを直す(いまは ${Number(t.tempo).toFixed(2)})` : 'テンポを入れる', onSelect: () => openValuePad({
+          title: `${n}本目のテンポ(片側1ストロークの秒数)`, unit: '秒', value: t.tempo, start: tempo ?? TEMPO_DEFAULT, steps: [0.01, 0.05, 0.1], min: 0.1,
+          onChange: async (v) => { t = await saveSwimTime({ ...t, tempo: v }); times = await listSwimTimes(session.id); draw(true); },
+        }) },
         { label: 'この記録を削除', danger: true, onSelect: async () => { await deleteSwimTime(t.id); times = await listSwimTimes(session.id); draw(true); } },
       ],
     });
@@ -701,7 +766,7 @@ export async function renderPoolTime({ params, query = {} }) {
     const sid = curSeriesId();
     const known = seriesMap.get(sid);
     const mine = seriesTimes(sid);
-    const info = cutoffInfo(mine);
+    const info = timesSummary(mine);
     const all = scope();
     const display = h('span', { class: `time-display num${digits ? '' : ' empty'}` }, digits ? formatSeconds(digitsToSeconds(digits)) : '--.--');
     const note = h('span', { class: 'hint key-note' }, ' ');
@@ -738,7 +803,12 @@ export async function renderPoolTime({ params, query = {} }) {
         condOpen && (all.length || block) ? h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => { condOpen = false; draw(true); } }, '条件をたたむ') : null,
         condOpen && cond.gear === 'other' ? h('div', { class: 'field' },
           h('label', { for: 'gear-other' }, '器具名'),
-          h('input', { id: 'gear-other', class: 'input', value: cond.gearOther, placeholder: '例:シュノーケル', onchange: (e) => { cond = normalizeConditions({ ...cond, gearOther: e.target.value }); draw(true); } })) : null),
+          h('input', { id: 'gear-other', class: 'input', value: cond.gearOther, placeholder: '例:シュノーケル', onchange: (e) => { cond = normalizeConditions({ ...cond, gearOther: e.target.value }); draw(true); } })) : null,
+        condOpen && cond.stroke === 'other' ? h('div', { class: 'field' },
+          h('label', { for: 'stroke-other' }, '泳法の名前'),
+          h('input', { id: 'stroke-other', class: 'input', value: cond.strokeOther, placeholder: '例:平バタ、IMスライド', onchange: (e) => { cond = normalizeConditions({ ...cond, strokeOther: e.target.value }); draw(true); } })) : null,
+        // テンポは系統を分けない参考の記録。条件をたたんでいても変えられるようにする
+        tempoField(tempo, (v) => { tempo = v; draw(true); })),
 
       h('section', { class: 'time-entry', 'aria-label': 'タイム' },
         h('span', { class: 'label' }, block ? `${mine.length + 1}本目 / ${block.count}本` : `${mine.length + 1}本目`),
@@ -749,13 +819,11 @@ export async function renderPoolTime({ params, query = {} }) {
 
       h('section', { class: 'card', 'aria-label': '今日の記録', style: { margin: '12px var(--gutter) 0' } },
         h('div', { class: 'trial-head' },
-          h('h2', { style: { fontSize: '16px' } }, block ? 'このブロックの記録' : '今日の記録'),
-          h('span', { class: 'label' }, info.cut != null ? `打ち切り目安 ${formatSeconds(info.cut)}秒` : '3本で目安を出します')),
-        info.suggestStop ? h('p', { class: 'stop-banner' }, '目安を超えました。この系統は終了を提案します。') : null,
+          h('h2', { style: { fontSize: '16px' } }, block ? 'このブロックの記録' : '今日の記録')),
         mine.length ? h('div', { class: 'swim-list' },
           mine.map((t, i) => {
-            const flag = t.valid === false ? '無効' : info.flags[i] ? '目安超え · 平均から外す' : (i < 3 && info.base != null ? '基準' : '');
-            return h('button', { type: 'button', class: `swim-row${info.flags[i] ? ' over' : ''}${t.valid === false ? ' invalid' : ''}`, onclick: () => timeMenu(t, i + 1) },
+            const flag = [t.valid === false ? '無効' : '', tempoText(t.tempo)].filter(Boolean).join(' · ');
+            return h('button', { type: 'button', class: `swim-row${t.valid === false ? ' invalid' : ''}`, onclick: () => timeMenu(t, i + 1) },
               h('span', { class: 'n' }, `${i + 1}`),
               h('span', { class: 'num t' }, formatSeconds(t.seconds)),
               h('span', { class: 'f' }, flag));
@@ -768,7 +836,7 @@ export async function renderPoolTime({ params, query = {} }) {
         h('h2', { style: { fontSize: '15px', marginBottom: '6px' } }, block ? 'このブロックのほかの系統' : 'この練習のほかの系統'),
         h('div', { class: 'trial-past' }, others.map((id) => {
           const list = seriesTimes(id);
-          const inf = cutoffInfo(list);
+          const inf = timesSummary(list);
           const s = seriesMap.get(id);
           return h('button', {
             type: 'button', class: 'target-row', onclick: () => { cond = normalizeConditions(list[list.length - 1].conditions); condOpen = false; draw(); },
