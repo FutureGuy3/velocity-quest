@@ -1,11 +1,14 @@
 // スイム練習:ブロック(練習メニューの1行)の決まりと集計。計算は純粋関数で、tests/calc.test.html で確かめる
 //
-// ブロック = 区分・本数 × 1本の量・強度・間隔・泳法・スタート・器具・メモ
+// ブロック = 区分・本数 × 1本の量・強度・間隔・泳法・スタート・器具・水着・テンポ・メモ
+//   (0.25.0 から画面で作るのは「本数 × 距離」だけ。前に作った「本数 × 秒数」は表示と集計を続ける)
+//   suit:'practice'(練習用)/'race'(レース水着)/'zeropos'(ゼロポジ)。タイムの系統の条件になる
+//   tempo:テンポトレーナーの設定(片側1ストロークの秒数。使わないときは null)。系統は分けない(参考の記録)
 //   unit が 'distance' なら「本数 × 距離」で決めた練習(seconds は1本の目安の秒数。なくてもよい)
 //   unit が 'time'     なら「本数 × 秒数」で決めた練習(distance は1本の目安の距離。なくてもよい)
 //   例:15mダッシュ = { unit:'distance', count:6, distance:15, seconds:10 }、10秒ダッシュ = { unit:'time', count:8, seconds:10, distance:15 }
 import { round } from './calc.js';
-import { normalizeConditions, optionLabel } from './swim.js';
+import { normalizeConditions, optionLabel, strokeText } from './swim.js';
 
 export const CATEGORIES = [
   ['wup', 'W-up'], ['drill', 'ドリル'], ['kick', 'キック'], ['pull', 'プル'], ['swim', 'スイム'], ['main', 'メイン'], ['down', 'ダウン'],
@@ -30,9 +33,14 @@ export function newBlock(key, prev = null) {
   return {
     key, category: 'wup', count: 1, unit: 'distance', distance: 400, seconds: null,
     intensity: 'E', intensityTo: 'H', interval: { type: 'none', sec: null },
-    stroke: 'free', start: 'push', gear: 'none', gearOther: '', memo: '',
+    stroke: 'free', strokeOther: '', start: 'push', gear: 'none', gearOther: '', suit: 'practice', tempo: null, memo: '',
   };
 }
+
+/** テンポトレーナーの既定(片側1ストロークの秒数) */
+export const TEMPO_DEFAULT = 0.5;
+/** テンポの文字(0.5 → 「テンポ 0.50」) */
+export function tempoText(t) { return t == null || t === '' ? '' : `テンポ ${Number(t).toFixed(2)}`; }
 
 /** 1本の秒数 → 「1:00」 */
 export function clockText(sec) {
@@ -43,15 +51,17 @@ export function clockText(sec) {
 
 /** 「6 × 15m」「8 × 10秒」 */
 export function blockMain(b) {
-  const n = num(b.count) ?? 0;
+  const n = num(b.count) ?? '—';
   return b.unit === 'time' ? `${n} × ${num(b.seconds) ?? '—'}秒` : `${n} × ${num(b.distance) ?? '—'}m`;
 }
 
 /** カードの2行目:強度・泳法・スタート・器具・間隔・目安 */
 export function blockDetail(b) {
-  const c = normalizeConditions({ stroke: b.stroke, start: b.start, gear: b.gear, gearOther: b.gearOther });
-  const parts = [intensityLabel(b), optionLabel('stroke', c.stroke), optionLabel('start', c.start)];
+  const c = normalizeConditions({ stroke: b.stroke, strokeOther: b.strokeOther, start: b.start, gear: b.gear, gearOther: b.gearOther, suit: b.suit });
+  const parts = [intensityLabel(b), strokeText(c), optionLabel('start', c.start)];
   if (c.gear !== 'none') parts.push(c.gear === 'other' ? (c.gearOther || 'その他') : optionLabel('gear', c.gear));
+  if (c.suit !== 'practice') parts.push(optionLabel('suit', c.suit));
+  if (num(b.tempo) != null) parts.push(tempoText(b.tempo));
   const iv = b.interval || {};
   if (iv.type === 'cycle' && iv.sec) parts.push(`サイクル ${clockText(iv.sec)}`);
   if (iv.type === 'rest' && iv.sec) parts.push(`レスト ${clockText(iv.sec)}`);
@@ -114,7 +124,7 @@ export function practiceDistance(session, totals) {
 /** ブロックでタイムを測るときの条件(距離は1本の距離。秒数で決めた練習は目安の距離) */
 export function blockConditions(b, pool, timing) {
   return normalizeConditions({
-    pool, distance: num(b.distance) ?? 25, stroke: b.stroke, start: b.start, gear: b.gear, gearOther: b.gearOther, timing,
+    pool, distance: num(b.distance) ?? 25, stroke: b.stroke, strokeOther: b.strokeOther, start: b.start, gear: b.gear, gearOther: b.gearOther, suit: b.suit, timing,
   });
 }
 

@@ -1,9 +1,9 @@
-// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、今日の体重、ルーティン一覧と開始
+// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、ルーティン一覧と開始
 import { h, icon, mount, toast, formatDateJa, formatDateShort } from '../dom.js';
 import {
   localDate, IS_PREVIEW,
   getPinnedGoals, getGoalBest,
-  getBodyweightOn, getLatestBodyweight, saveBodyweight,
+  getBodyweightOn, getLastEnteredBodyweight, bodyweightEntryDate, saveBodyweight,
   listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates, listBaarExerciseIds, getLastBaarDoneAt,
   getActiveWorkout, startWorkout, deleteWorkout, getActivePoolSession,
 } from '../../db/repo.js';
@@ -59,11 +59,13 @@ export function choosePreset() {
 
 export async function renderHome() {
   const today = localDate();
-  const [goals, active, routines, lastDates, todayBw, latestBw, activePool] = await Promise.all([
+  const [goals, active, routines, lastDates, lastBw, activePool] = await Promise.all([
     getPinnedGoals(), getActiveWorkout(), listRoutines(), getRoutineLastDates(),
-    getBodyweightOn(today), getLatestBodyweight(), getActivePoolSession(),
+    getLastEnteredBodyweight(), getActivePoolSession(),
   ]);
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
+  const bwDate = bodyweightEntryDate(lastBw, today);
+  const bwFirst = { date: bwDate, existing: await getBodyweightOn(bwDate) };
   const [swimRoutines, swimLast, baarIds, lastBaarAt] = await Promise.all([listSwimRoutines(), getSwimRoutineLastDates(), listBaarExerciseIds(), getLastBaarDoneAt()]);
   const baarSet = new Set(baarIds);
 
@@ -78,7 +80,7 @@ export async function renderHome() {
     active ? activeCard(active) : null,
     activePool ? activePoolCard(activePool) : null,
     goals.length ? goalCarousel(goals, bests, today) : goalEmpty(),
-    bodyweightCard(today, todayBw, latestBw),
+    bodyweightCard(today, lastBw, bwFirst),
 
     // ホームは 再開・目標・体重・ルーティン(▶で開始)だけ。作成・編集はジムタブ
     h('div', { class: 'section-head' },
@@ -169,62 +171,90 @@ function goalEmpty() {
 
 /* ---------- 体重 ---------- */
 
+/** 日付を1日ずらす('2026-12-05', -1 → '2026-12-04') */
+function shiftDate(date, d) {
+  const [y, m, day] = date.split('-').map(Number);
+  return localDate(new Date(y, m - 1, day + d));
+}
+
 /**
- * 今日の体重。初めてのときはキーボードで入れる。
- * 一度でも記録があれば、前回の値から −0.1/+0.1 のボタンで調整して記録する(数字を押すとキーボードでも入れられる)
+ * 体重のカード。日付を ◀ ▶ と「今日」で選んで記録する(過去の分もここで入れられる)。
+ * 日付の初期値は、最後に入れたのが今日のうちならそのときの日付、日が変わっていれば今日。保存しても日付は動かさない。
+ * 初めてのときはキーボード。一度でも記録があれば −0.1/+0.1 で調整(出発点はその日の記録、なければ最後に入力した体重)。数字を押すとキーボード
  */
-function bodyweightCard(today, todayBw, latestBw, { keyboard = false } = {}) {
-  const prev = todayBw ? null : latestBw; // 今日の記録がなければ直近の記録を「前回」として出す
-  const base = todayBw || latestBw;
-  const head = h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '-10px', marginBottom: '-8px' } },
-    h('label', { for: 'bw', class: 'label' }, '今日の体重'),
-    h('a', { class: 'bw-link', href: '#/bodyweight' }, '推移・一覧'));
-  const note = h('span', { id: 'bw-note', class: 'label' },
-    todayBw ? '今日は記録済み' : prev ? `前回 ${prev.kg.toFixed(1)}(${formatDateShort(prev.date)})` : '');
+function bodyweightCard(today, last, first) {
+  const card = h('div', { class: 'bw-wrap' });
+  let date = first.date;
+  let keyboard = false;
 
-  async function save(kg) {
-    if (!Number.isFinite(kg) || kg < 20 || kg > 300) { toast('体重は 20〜300 の数字で入れてください'); return false; }
-    await saveBodyweight(today, Math.round(kg * 10) / 10);
-    toast(`${kg.toFixed(1)}kg を記録しました`);
-    renderHome();
-    return true;
-  }
-
-  /* ---- 初めて、または数字を押したとき:キーボード ---- */
-  if (!base || keyboard) {
-    const input = h('input', {
-      id: 'bw', class: 'big-input', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done',
-      value: base ? base.kg.toFixed(1) : '', placeholder: '00.0', 'aria-describedby': 'bw-note',
+  async function draw(pre) {
+    // 最初の表示は先に読んだ値を使う(画面のちらつきを防ぐ)
+    const existing = pre ? pre.existing : await getBodyweightOn(date);
+    const base = existing || last;
+    const isToday = date === today;
+    const dateIn = h('input', {
+      class: 'bw-date-input', type: 'date', value: date, max: today, 'aria-label': '日付を選ぶ',
+      onchange: (e) => { if (e.target.value && e.target.value <= today) { date = e.target.value; keyboard = false; draw(); } },
     });
-    if (keyboard) setTimeout(() => { input.focus(); input.select(); }, 50);
-    return h('form', {
-      class: 'bw-card', 'aria-label': '今日の体重',
-      onsubmit: async (e) => {
-        e.preventDefault();
-        const raw = input.value.trim().replace(',', '.');
-        if (!(await save(raw ? Number(raw) : NaN))) input.focus();
-      },
-    },
-    h('div', { class: 'bw-main' }, head,
-      h('div', { class: 'bw-row' }, input, h('span', { class: 'muted' }, 'kg'), note)),
-    h('button', { class: 'btn btn-light', type: 'submit' }, todayBw ? '更新' : '記録'));
-  }
+    const head = h('div', { class: 'bw-head' },
+      h('span', { class: 'label' }, '体重'),
+      h('a', { class: 'bw-link', href: '#/bodyweight' }, '推移・一覧'));
+    const dateRow = h('div', { class: 'bw-date-row' },
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': '前の日', onclick: () => { date = shiftDate(date, -1); keyboard = false; draw(); } }, icon('back')),
+      h('span', { class: `bw-date${isToday ? '' : ' past'}` }, isToday ? `今日 ${formatDateShort(date)}` : formatDateJa(date), dateIn),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': '次の日', disabled: isToday, onclick: () => { date = shiftDate(date, 1); keyboard = false; draw(); } }, icon('forward')),
+      isToday ? null : h('button', { type: 'button', class: 'btn btn-ghost bw-today', onclick: () => { date = today; keyboard = false; draw(); } }, '今日'));
+    const note = h('span', { id: 'bw-note', class: 'label' },
+      existing ? `この日は記録済み(${existing.kg.toFixed(1)})` : last ? `前回の入力 ${last.kg.toFixed(1)}(${formatDateShort(last.date)}の分)` : '');
 
-  /* ---- 2回目から:前回の値を −0.1/+0.1 で調整 ---- */
-  let v = Math.round(base.kg * 10) / 10;
-  const num = h('button', {
-    id: 'bw', type: 'button', class: 'bw-value num', 'aria-label': `体重 ${v.toFixed(1)}kg(押すとキーボードで入れられます)`,
-    onclick: (e) => e.currentTarget.closest('.bw-card').replaceWith(bodyweightCard(today, todayBw, latestBw, { keyboard: true })),
-  }, v.toFixed(1));
-  const stepBtn = (d) => h('button', {
-    type: 'button', class: 'bw-step', 'aria-label': `${d > 0 ? '0.1増やす' : '0.1減らす'}`,
-    onclick: () => { v = Math.round((v + d) * 10) / 10; num.textContent = v.toFixed(1); num.setAttribute('aria-label', `体重 ${v.toFixed(1)}kg(押すとキーボードで入れられます)`); },
-  }, d > 0 ? '+0.1' : '−0.1');
-  return h('section', { class: 'bw-card', 'aria-label': '今日の体重' },
-    h('div', { class: 'bw-main' }, head,
-      h('div', { class: 'bw-adjust' }, stepBtn(-0.1), h('span', { class: 'bw-num' }, num, h('span', { class: 'muted' }, 'kg')), stepBtn(0.1)),
-      note),
-    h('button', { class: 'btn btn-light', type: 'button', onclick: () => save(v) }, todayBw ? '更新' : '記録'));
+    async function save(kg) {
+      if (!Number.isFinite(kg) || kg < 20 || kg > 300) { toast('体重は 20〜300 の数字で入れてください'); return false; }
+      await saveBodyweight(date, Math.round(kg * 10) / 10);
+      toast(`${isToday ? '今日' : formatDateShort(date)} の体重 ${kg.toFixed(1)}kg を記録しました`);
+      renderHome();
+      return true;
+    }
+
+    let body;
+    if (!base || keyboard) {
+      /* ---- 初めて、または数字を押したとき:キーボード ---- */
+      const input = h('input', {
+        id: 'bw', class: 'big-input', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done',
+        value: base ? base.kg.toFixed(1) : '', placeholder: '00.0', 'aria-describedby': 'bw-note', 'aria-label': '体重(kg)',
+      });
+      if (keyboard) setTimeout(() => { input.focus(); input.select(); }, 50);
+      body = h('form', {
+        class: 'bw-card', 'aria-label': '体重',
+        onsubmit: async (e) => {
+          e.preventDefault();
+          const raw = input.value.trim().replace(',', '.');
+          if (!(await save(raw ? Number(raw) : NaN))) input.focus();
+        },
+      },
+      h('div', { class: 'bw-main' }, head, dateRow,
+        h('div', { class: 'bw-row' }, input, h('span', { class: 'muted' }, 'kg'), note)),
+      h('button', { class: 'btn btn-light', type: 'submit' }, existing ? '更新' : '記録'));
+    } else {
+      /* ---- 2回目から:−0.1/+0.1 で調整 ---- */
+      let v = Math.round(base.kg * 10) / 10;
+      const num = h('button', {
+        id: 'bw', type: 'button', class: 'bw-value num', 'aria-label': `体重 ${v.toFixed(1)}kg(押すとキーボードで入れられます)`,
+        onclick: () => { keyboard = true; draw(); },
+      }, v.toFixed(1));
+      const stepBtn = (d) => h('button', {
+        type: 'button', class: 'bw-step', 'aria-label': `${d > 0 ? '0.1増やす' : '0.1減らす'}`,
+        onclick: () => { v = Math.round((v + d) * 10) / 10; num.textContent = v.toFixed(1); num.setAttribute('aria-label', `体重 ${v.toFixed(1)}kg(押すとキーボードで入れられます)`); },
+      }, d > 0 ? '+0.1' : '−0.1');
+      body = h('section', { class: 'bw-card', 'aria-label': '体重' },
+        h('div', { class: 'bw-main' }, head, dateRow,
+          h('div', { class: 'bw-adjust' }, stepBtn(-0.1), h('span', { class: 'bw-num' }, num, h('span', { class: 'muted' }, 'kg')), stepBtn(0.1)),
+          note),
+        h('button', { class: 'btn btn-light', type: 'button', onclick: () => save(v) }, existing ? '更新' : '記録'));
+    }
+    card.replaceChildren(body);
+  }
+  draw(first);
+  return card;
 }
 
 /* ---------- 記録中のトレーニング ---------- */
