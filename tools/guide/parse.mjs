@@ -39,6 +39,7 @@ export function parseText(text, { mode }) {
       const o = { text: body, where: where || '(冒頭)', did: '' };
       if (/タイトル/.test(body)) { pendingTitle = true; o.did = '次の行を記事の題名にした'; }
       else if (/表/.test(body)) { pendingTable = { table: true, head: null, rows: [] }; o.did = '続く「|」区切りの行を表にした'; o.table = pendingTable; }
+      else if (/箇条書き/.test(body)) o.did = '箇条書きにした(「-」の直後が数字でも箇条書きになるよう読み取りを直したので、この注文がなくても同じ結果)';
       else o.did = '(扱いを確認)';
       log.orders.push(o);
       continue;
@@ -86,7 +87,7 @@ export function parseText(text, { mode }) {
 
     // 箇条書き
     const bm = /^(--|-|⇒)\s*(.*)$/.exec(t);
-    if (bm && !/^-\d/.test(t)) {
+    if (bm) {
       const depth = bm[1] === '--' ? 2 : 1;
       const text = bm[1] === '⇒' ? '⇒ ' + bm[2].trim() : bm[2].trim();
       let lb = last();

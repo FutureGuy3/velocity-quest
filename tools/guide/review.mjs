@@ -42,8 +42,6 @@ function inline(t) {
   return parts.map((p) => p.math ? `<span class="math">${p.math}</span>` : esc(p.s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')).join('');
 }
 
-// ---- 原稿のずれの手直し(確認一覧に出す) ----
-const SPLIT_LEAD = 'ストリームラインの抵抗削減と関節保護';
 
 const DEFAULT_HEAD = ['しくみ', '特徴', '主に使う時間'];
 function block(b) {
@@ -57,11 +55,10 @@ function block(b) {
     return `<section class="sec l${b.level}"><${tag}>${inline(b.title)}</${tag}>${inner}</section>`;
   }
   if (b.p != null) {
-    if (b.p.startsWith(SPLIT_LEAD) && b.p.length > SPLIT_LEAD.length) {
-      return `<p class="leadline">${esc(SPLIT_LEAD)}</p><p>${inline(b.p.slice(SPLIT_LEAD.length))}</p>`;
-    }
     return `<p>${inline(b.p)}</p>`;
   }
+  if (b.note) return `<div class="note"><span class="nt">注意</span>${inline(b.note)}</div>`;
+  if (b.refs) return `<ol class="refs">${b.refs.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
   if (b.h4) return `<p class="minor">${inline(b.h4)}</p>`;
   if (b.ul) return `<ul>${b.ul.map((x) => `<li${x.text.startsWith('⇒') ? ' class="arrow"' : ''}>${inline(x.text)}${(x.more || []).map((y) => `<span class="more">${inline(y)}</span>`).join('')}${x.sub ? `<ul>${x.sub.map((y) => `<li>${inline(y.text)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>`;
   if (b.ol) return `<ol start="${b.start || 1}">${b.ol.map((x) => `<li>${inline(x)}</li>`).join('')}</ol>`;
@@ -74,6 +71,32 @@ function block(b) {
   }
   return '';
 }
+
+// 医療の注意(依頼者の指示で追加)と参考文献(Claude が追加)
+const NOTES = {
+  '栄養戦略：プロテインとクレアチン': '量は一般的な目安で、医療の助言ではありません。腎臓の病気がある人、薬を飲んでいる人は、医師に相談してから取り入れてください。',
+  'レース当日のカフェイン戦略': 'マケボイ選手が大会で使っている方法で、一般の人にすすめる量ではありません。医療の助言ではありません。多くとると動悸・不眠・胃の不調などが起きることがあります。心臓の病気や高血圧のある人、薬を飲んでいる人、妊娠中の人は医師に相談してください。',
+};
+const added = [];
+(function addNotes(node) {
+  for (const c of node.children) {
+    if (c.level && NOTES[c.title]) { c.children.push({ note: NOTES[c.title] }); added.push(c.title); }
+    if (c.children) addNotes(c);
+  }
+})(main.root);
+const REFS = [
+  '有酸素と筋トレの干渉:Wilson JM, et al. Concurrent training: a meta-analysis examining interference of aerobic and resistance exercises. J Strength Cond Res. 2012;26(8):2293-2307.',
+  '有酸素と筋トレの干渉:Schumann M, et al. Compatibility of concurrent aerobic and strength training for skeletal muscle size and function: an updated systematic review and meta-analysis. Sports Med. 2022;52(3):601-612.',
+  'たんぱく質:Morton RW, et al. A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains in muscle mass and strength. Br J Sports Med. 2018;52(6):376-384.',
+  'クレアチン:Kreider RB, et al. ISSN exercise & sports nutrition review update: safety and efficacy of creatine supplementation. J Int Soc Sports Nutr. 2017;14:18.',
+  'PAP(活動後増強):Seitz LB, Haff GG. Factors modulating post-activation potentiation of jump, sprint, throw, and upper-body ballistic performances: a systematic review with meta-analysis. Sports Med. 2016;46(2):231-240.',
+  'カフェイン:Guest NS, et al. International Society of Sports Nutrition position stand: caffeine and exercise performance. J Int Soc Sports Nutr. 2021;18:1.',
+  '静的ストレッチ:Behm DG, Chaouachi A. A review of the acute effects of static and dynamic stretching on performance. Eur J Appl Physiol. 2011;111(11):2633-2651.',
+];
+main.root.children.push({ level: 1, title: '参考文献', star: false, children: [
+  { p: 'マケボイ選手個人についての資料ではなく、この記事に出てくる考え方(有酸素と筋トレの干渉、たんぱく質、クレアチン、PAP、カフェイン、静的ストレッチ)について、一般に知られている研究です。' },
+  { refs: REFS },
+] });
 
 const mainHtml = `<p class="lead">${main.lead.map(inline).join('</p><p class="lead">')}</p>` + main.root.children.map(block).join('\n');
 const artHtml = arts.map((d) => { curWhere = `別記事「${d.title}」`; return `<template id="${artId.get(d.title)}" data-title="${esc(d.title)}">${d.root.children.map(block).join('\n')}</template>`; }).join('\n');
@@ -183,31 +206,35 @@ ul.stars li{display:flex;gap:8px;align-items:baseline}
 .ov-close{min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--deep);color:var(--ink);font:inherit;font-weight:700;padding:0 12px;cursor:pointer}
 .ov-body{overflow-y:auto;flex:1;padding:16px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}
 .ov-body .article{max-width:760px;margin:0 auto}
+.note{margin:12px 0;padding:10px 12px;border:1px solid var(--ask);border-radius:10px;background:var(--deep);font-size:14px;line-height:1.7}
+.note .nt{display:inline-block;font-weight:700;color:var(--ask);margin-right:8px}
+.refs{font-size:13px;line-height:1.6;color:var(--sub);padding-left:1.4em}
+.refs li{margin:6px 0;overflow-wrap:anywhere}
+.tools{display:flex;justify-content:flex-end;margin:0 0 10px}
+.intro{color:var(--sub)}
 @media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}h1{font-size:24px}}
 </style>
 <div class="wrap">
 <h1>方法論の確認</h1>
-<p class="intro">いただいた本文と別記事集を、決めた印で読み取った結果です。下の記事は、アプリでの見え方と同じ動きにしてあります(★は折りたたみ、☆は上に重ねて開く)。まだアプリには入れていません。</p>
+<p class="intro">いただいた本文と別記事集を、決めた印で読み取った結果です。下の記事は、アプリでの見え方と同じ動きにしてあります(★は折りたたみ、☆は上に重ねて開く)。「★をすべて開く」で全文を一度に読めます。まだアプリには入れていません。</p>
 
-<details class="panel ask" open><summary>返事がほしいこと<span class="n">4</span></summary><div class="pb"><ol class="q">
-<li><b>以前「使わない」と決めた案と似た内容が入っています。</b>12/3 に、混ざったソースにもとづくとして捨てた案(努力度70〜90%のドリル、キック単独練習の禁止、スプリント・フロート・スプリント、ウォール・シュラッグなど)と、次の箇所が重なります。一掃したソースで確かめた内容なら、このままで構いません。
-<ul><li>本文「スプリント・フロート・スプリント(ギアチェンジ練習)」と、別記事「水中で耐乳酸トレーニングをしない…」の同じ名前の話</li><li>別記事「新しい技術を習得するには」の「努力度70〜85%のサブマックス」</li><li>本文「壁を蹴る前のアンカーポイント動作」(肩を耳に近づけて引き上げる。ウォール・シュラッグに近い)</li><li>本文「特異的キックスプリント」の「ビート板キックはスプリントに結びつかない」</li></ul></li>
-<li><b>数字の食い違いが10か所あります</b>(下の「数字の食い違い」)。どちらに合わせるか、または幅のまま両方残すかを決めてください。私は数字を勝手に直していません。</li>
-<li><b>今の記事にあって、新しい文章にないもの:</b>参考文献4件(有酸素と筋トレの干渉、タンパク質、クレアチン)、栄養の「医療の助言ではありません」の注意、タンパク質を3〜4回に分ける話と年齢の話、有酸素運動のあと6時間あける話。<br>おすすめは、<b>栄養とカフェインの項目に注意の枠を付けること</b>です。カフェインの「決勝で350〜500mg を一気に」は量が多く、配る相手はマスターズの仲間なので、持病や薬のある人向けの一言を付けたいと考えます。参考文献も付けるかどうか決めてください。</li>
-<li><b>原稿の小さな手直し</b>を下の「書き方の読み取り」に挙げました。違っていたら教えてください。</li>
-</ol></div></details>
+<details class="panel ask" open><summary>おかしなところ<span class="n">5</span></summary><div class="pb"><ol class="q">
+<li><b>ストロークの秒数が合いません。</b>本文「ストロークレート」の「60〜63ストローク/分(1ストローク約0.47〜0.50秒)」と、その下の「58ストローク/分(1ストローク約0.52秒)」。1分に60回なら1回は約1.0秒です。0.47〜0.50秒は<b>片腕1回ぶん</b>(左右1回ずつで1回と数えたときの半分)にあたります。案:「60〜63回/分(左右1回ずつで約0.95〜1.0秒、片腕では約0.47〜0.50秒)」「58回/分(左右1回ずつで約1.03秒、片腕では約0.52秒)」。</li>
+<li><b>レストの「1:16」と「8分」が同じ意味に読めます。</b>本文「メイン練習 › レスト(休息)の取り方」の「作業対休息比は1:16以上(1本泳ぐごとに8分以上…)」。10秒の全力なら16倍は約2分40秒で、本文「スプリントは疲れの無い状態で」では「最低でも16倍(約3分)。マケボイは8〜12分」と書き分けています。案:「1:16以上(10秒なら約3分)。マケボイは1本ごとに8分以上、十分回復するまで休む」。</li>
+<li><b>加重懸垂の重さが、+85kg と +70kg の2通りあります。</b>本文と別記事「マケボイ式筋トレ」は +85kg に直っていますが、次は +70kg のままです:別記事「【特異性の原則】水泳への応用」(自重+70kg以上、70kg加重×2レップ)、「マケボイ式筋トレ」(+70kg加重懸垂×2回 のPAPセット)、「マケボイ式A/Bルーティン」(+70〜+75kg超、+70kg加重懸垂 2回)、「週間スケジュールと疲労管理」(自重+70kg以上、70kg×2レップ)。<br>プールサイドのPAPセット(2回)や、ピラミッドでの重さは「最大の重さ」とは別なので、+70kg のままでも筋は通ります。意図どおりなら、このままで構いません。「最大は+85kg」とそろえたい箇所があれば教えてください。</li>
+<li><b>閉じかっこが抜けています。</b>別記事「マケボイの選択:水中で耐乳酸トレーニングはしない」の「「100kgの加重懸垂ができる人間は、40kgの懸垂10回を誰よりも楽にこなせる(ストレングス・リザーブ)。」の後ろの 」 がありません。案:「…楽にこなせる」(ストレングス・リザーブ)。</li>
+<li><b>スイムの回数(小さな違い)。</b>別記事「マケボイの超低ボリューム泳」は「週に1〜3回程度」、「週間スケジュールと疲労管理」は「週2回の超高強度スイム」で内訳は週3回(高強度2+技術1)。全力の日は週2回、と読めば両立します。気になる場合だけ直してください。</li>
+</ol>
+<p>ほかの数字(15m の通過、メインの本数、80秒の距離、ウォームアップの距離、1回と1週間の距離)は、そろっていることを確かめました。</p></div></details>
 
-<details class="panel"><summary>数字の食い違い<span class="n">${diffs.length}</span></summary><div class="pb"><div class="tw"><table><thead><tr><th>項目</th><th>新しい文章の中</th><th>以前の確認</th></tr></thead><tbody>${diffRows}</tbody></table></div></div></details>
-
-<details class="panel"><summary>書き方の読み取り(手直し)<span class="n">7</span></summary><div class="pb"><ul>
-<li>行の途中の改行を2か所つないだ:本文「関節保護」の「…を扱い、水中/でも爆発的な…」、別記事「マケボイ式筋トレ」の「…設計されており/、週3回…」</li>
-<li>本文「特異的モビリティ戦略」の最初の段落が「ストリームラインの抵抗削減と関節保護マケボイにとって…」とつながっていたので、「ストリームラインの抵抗削減と関節保護」を小見出しのように分けた</li>
-<li>表(エネルギーの3つのしくみ)に見出しの行がないので、今の記事と同じ「しくみ/特徴/主に使う時間」を補った</li>
-<li>「**…**」は太字にした(本文「アンカーポイント動作」の2か所)</li>
-<li>「1.…」が1行だけのところは小見出し、続けて並ぶところは番号付きの箇条書きにした</li>
-<li>閉じかっこが抜けている:別記事「水中で耐乳酸…」の「100kgの加重懸垂ができる人間は、…(ストレングス・リザーブ)。」(」がない)</li>
-<li>言葉の確認:本文「イージスイム」(イージースイム?)、本文「神経筋出力が極大化させると」(極大化すると?)、別記事「特異性の原則」の「パワーラックを全力キックしながら」(その場で全力キック?)</li>
+<details class="panel"><summary>今回入れたもの<span class="n">4</span></summary><div class="pb"><ul>
+<li><b>医療の注意</b>を「栄養戦略:プロテインとクレアチン」と「レース当日のカフェイン戦略」の終わりに入れました(記事の中の「注意」の枠)。</li>
+<li><b>参考文献</b>(7件)を記事の最後に入れました。マケボイ選手個人の資料ではなく、記事に出てくる考え方についての一般的な研究です。要らなければ外します。</li>
+<li><b>箇条書きの不具合は、私の読み取りの誤りでした。</b>「-」の直後が数字(-2016年 など)だと箇条書きにしない作りになっていたので直しました。付けていただいた《注文》3か所はそのまま箇条書きになります。今後は注文なしで大丈夫です(付いていても問題ありません)。</li>
+<li>「※マケボイは、努力度90%の…」の行は、※を印としては使わない決まりなので、そのまま文章として表示しています。</li>
 </ul></div></details>
+
+<details class="panel"><summary>別記事の一覧(確認用)<span class="n">${arts.length}</span></summary><div class="pb"><p>アプリでは本文のリンクからだけ開きます。確認しやすいよう、ここからも開けるようにしました。</p><div class="links">${arts.map((d) => `<button type="button" class="artlink" data-art="${artId.get(d.title)}"><span>${esc(d.title)}</span><span class="go" aria-hidden="true">›</span></button>`).join('')}</div></div></details>
 
 <details class="panel"><summary>★ タップで開く項目<span class="n">${M.log.stars.length}</span></summary><div class="pb"><p>章(■)には★がないので、5つの章はいつも見えます。下の項目は閉じた状態で表示し、タップで開きます。</p><ul class="stars">${starRows}</ul></div></details>
 
@@ -218,6 +245,7 @@ ul.stars li{display:flex;gap:8px;align-items:baseline}
 <details class="panel"><summary>数式<span class="n">${'{{MATHN}}'}</span></summary><div class="pb"><p>すべて簡単な式なので、すべて A(文字に置き換え)にしました。B(画像)にした式はありません。</p><div class="tw"><table><thead><tr><th>場所</th><th>元の書き方</th><th>表示</th><th>方法</th></tr></thead><tbody>{{MATHROWS}}</tbody></table></div></div></details>
 
 <div class="divider">記事(アプリでの見え方)</div>
+<div class="tools"><button type="button" id="openAll" class="ov-close">★をすべて開く</button></div>
 <article class="article"><h1 class="atitle">${esc(main.title)}</h1>
 ${mainHtml}
 </article>
@@ -268,6 +296,14 @@ ${artHtml}
   document.addEventListener('click', (e) => {
     const b = e.target.closest('.artlink');
     if (b && b.dataset.art) open(b.dataset.art);
+  });
+  const oa = document.getElementById('openAll');
+  oa.addEventListener('click', () => {
+    const all = document.querySelectorAll('.wrap details.fold');
+    const opening = oa.dataset.state !== 'open';
+    all.forEach((d) => { d.open = opening; });
+    oa.dataset.state = opening ? 'open' : '';
+    oa.textContent = opening ? '★をすべて閉じる' : '★をすべて開く';
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && stack.length) shut(); });
 }
