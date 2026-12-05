@@ -6,7 +6,7 @@
 
 | 項目 | 値 |
 | --- | --- |
-| 作業用ブランチ | `claude/loving-bardeen-chzeqz`(2026-12-05 に 0.25.0 を `claude/exciting-volta-87tcgf` へ取り込んだ。以後はこちらで作業)(2026-12-05 に `claude/sleepy-goldberg-4unnk8` から引き継いだ。テスト版 `…/velocity-quest/preview/` に出る) |
+| 作業用ブランチ | `claude/exciting-volta-87tcgf`(2026-12-05 に `claude/loving-bardeen-chzeqz` の 0.25.0 を取り込んで引き継いだ。テスト版 `…/velocity-quest/preview/` に出る。注意:古いブランチに push するとテスト版がそれで上書きされる) |
 | テスト版の版 | 0.25.0(依頼者がテスト版で確認済み、OK) |
 | 本番(main)の版 | 0.23.0(PR #1〜#6 はマージ済み。開いているプルリクエストはない) |
 | main との差 | 作業用ブランチが 0.24.0・0.25.0 の分だけ先(まだ本番に出していない)。スイムのプリセットの入口は `IS_PREVIEW` でテスト版にだけ出している |
