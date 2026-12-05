@@ -10,7 +10,7 @@ import {
   startPoolSession, getActivePoolSession, getPoolSession, savePoolSession, finishPoolSession, deletePoolSession,
   addSwimTime, listSwimTimes, saveSwimTime, deleteSwimTime, getLastConditions, listSeries, seriesIdOf,
   setPoolSessionDate, localDate, changeSwimTimeConditions, newBlockKey, deletePracticeBlock,
-  listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates, IS_PREVIEW,
+  listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates,
   getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset, reorderRoutines,
 } from '../../db/repo.js';
 import { formatSeconds } from '../../domain/calc.js';
@@ -189,7 +189,7 @@ export async function renderSwimTab() {
       h('div', { class: 'row', style: { gap: '8px' } },
         // スイムのプリセットは内容を詰めている途中なので、テスト版でだけ出す(本番では出さない)
         routines.length > 1 ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンを並べ替える', onclick: () => reorderRoutineList(routines) }, icon('sort', 18)) : null,
-        IS_PREVIEW ? h('button', { class: 'link-btn', type: 'button', onclick: chooseSwimPreset }, 'プリセット') : null,
+        h('button', { class: 'link-btn', type: 'button', onclick: chooseSwimPreset }, 'プリセット'),
         h('button', { class: 'link-btn', type: 'button', onclick: newSwimRoutine }, '+ 作る'))),
     h('div', { class: 'stack' },
       routines.length ? routines.map((r) => h('div', { class: 'routine-row' },
