@@ -18,6 +18,11 @@ const HOLD_MODE_KEY = (exerciseId) => `vq.holdMode.${exerciseId}`;
 function savedHoldMode(exerciseId) {
   try { return localStorage.getItem(HOLD_MODE_KEY(exerciseId)) === 'quick' ? 'quick' : 'timer'; } catch { return 'timer'; }
 }
+/** 秒数の種目で、休憩が終わったら次のセットの秒数タイマーを自動で始めるか。種目ごとにこの端末で覚える(既定はオフ) */
+const HOLD_AUTO_KEY = (exerciseId) => `vq.holdAuto.${exerciseId}`;
+function savedHoldAuto(exerciseId) {
+  try { return localStorage.getItem(HOLD_AUTO_KEY(exerciseId)) === 'on'; } catch { return false; }
+}
 import { keepScreenOn, allowScreenOff } from '../components/wakeLock.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restText } from '../components/pads.js';
 import {
@@ -150,6 +155,13 @@ export async function renderWorkout({ params }) {
   const timer = timed ? createRestTimer({
     initial: w.timer,
     onChange: (state) => { w.timer = state; saveW(); },
+    // 休憩が終わったら、予約してあった秒数の種目のセットを自動で始める
+    onFinish: (state) => {
+      const it = w.items.find((x) => x.key === state.auto?.itemKey);
+      const s = it && sets.find((x) => x.id === state.auto.setId);
+      if (!it || !s || s.done || !canAutoHold(it)) return;
+      startHold(it, s, setLabel(it, s));
+    },
   }) : null;
 
   let elapsedTick = null;
@@ -249,10 +261,12 @@ export async function renderWorkout({ params }) {
 
     const allDone = mine.filter((x) => !x.warmup).every((x) => x.done);
     const nextItem = w.items[w.items.indexOf(it) + 1];
+    // 秒数の種目で「自動で始める」なら、休憩のあとに同じ種目の次のセットを始める
+    const auto = nextSet && canAutoHold(it) ? { itemKey: it.key, setId: nextSet.id } : null;
     if (it.pap && !set.warmup) {
-      timer.start(PAP_REST_SEC, { label: '休憩 · PAP', pap: true, next: allDone ? nameOf(nextItem) : null });
+      timer.start(PAP_REST_SEC, { label: '休憩 · PAP', pap: true, next: allDone ? nameOf(nextItem) : null, auto, from: it.key });
     } else {
-      timer.start(rest, { label: '休憩', next: allDone ? nameOf(nextItem) : null });
+      timer.start(rest, { label: '休憩', next: allDone ? nameOf(nextItem) : null, auto, from: it.key });
     }
     if (allDone && nextItem) { redrawCard(it); focusNext(nextItem); return; }
     redrawCard(it);
@@ -627,6 +641,11 @@ export async function renderWorkout({ params }) {
 
   /** 秒数の種目の入れ方(タイマーで数える/すぐ完了にする) */
   function holdMode(it) { return it.holdMode || savedHoldMode(it.exerciseId); }
+  function holdAuto(it) { return it.holdAuto ?? savedHoldAuto(it.exerciseId); }
+  function canAutoHold(it) {
+    const rt = exMap.get(it.exerciseId)?.recordType;
+    return HOLD_TYPES.includes(rt) && holdMode(it) === 'timer' && holdAuto(it);
+  }
   function holdModeBox(it) {
     const mode = holdMode(it);
     return h('div', { class: 'hold-mode' },
@@ -641,7 +660,22 @@ export async function renderWorkout({ params }) {
         }, l))),
       h('p', { class: 'hint' }, mode === 'timer'
         ? '各セットの ▶ を押すと秒数を数えます。最後の5秒で画面が緑になり、STOP で完了して休憩に入ります。'
-        : '練習のあとにまとめて入れるとき用です。✓ ですぐ完了になり、休憩タイマーは動きません。'));
+        : '練習のあとにまとめて入れるとき用です。✓ ですぐ完了になり、休憩タイマーは動きません。'),
+      mode === 'timer' ? h('label', { class: 'switch-row hold-auto' }, h('span', {}, '休憩が終わったら、次のセットを自動で始める'),
+        h('span', { class: 'switch' }, h('input', {
+          type: 'checkbox', checked: holdAuto(it),
+          onchange: async (e) => {
+            it.holdAuto = e.target.checked;
+            try { localStorage.setItem(HOLD_AUTO_KEY(it.exerciseId), it.holdAuto ? 'on' : 'off'); } catch { /* 何もしない */ }
+            // この種目のセットのあとの休憩中に切り替えたら、今の休憩にも反映する
+            if (timer && w.timer?.from === it.key && w.timer.endsAt > Date.now()) {
+              const nx = itemSets(it.key).find((x) => !x.done);
+              timer.setAuto(it.holdAuto && nx ? { itemKey: it.key, setId: nx.id } : null);
+            } else {
+              await saveW();
+            }
+          },
+        }), h('span', {}))) : null);
   }
 
   /** 秒数のタイマーを始める(片側のときは左の秒数。秒数が空なら 30秒) */

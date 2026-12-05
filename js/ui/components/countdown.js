@@ -1,7 +1,8 @@
-// 画面全体のカウントダウン(音は鳴らさない。遠くからでも見えるように、画面全体の色と大きな数字で知らせる)
+// 画面全体のカウントダウン(遠くからでも見えるように、画面全体の色と大きな数字で知らせる。音は設定でオンにしたときだけ:sound.js)
 //  休憩の終わり:最後の5秒で画面全体が赤くなり 5・4・3・2・1・GO
 //  秒数の種目(Baar プロトコルなど):押すと数え始め、最後の5秒で明るい緑になり 5・4・3・2・1・STOP
 import { h } from '../dom.js';
+import { beep } from './sound.js';
 
 let flashEl = null;
 let flashHideTimer = null;
@@ -19,6 +20,7 @@ export function showFlash(text, variant = 'go') {
   const num = flashEl.querySelector('.fc-num');
   if (num.textContent !== text) {
     num.textContent = text;
+    beep(/^\d+$/.test(text) ? 'tick' : 'end');
     // 数字が変わるたびに少し弾ませる
     num.classList.remove('pop'); void num.offsetWidth; num.classList.add('pop');
   }
@@ -72,6 +74,7 @@ export function startHoldTimer({ seconds, title = '', sub = '', onDone, onCancel
       el.className = 'final-count stop';
       numEl.textContent = 'STOP';
       numEl.classList.remove('pop'); void numEl.offsetWidth; numEl.classList.add('pop');
+      beep('end');
       try { navigator.vibrate?.([250, 100, 250]); } catch { /* 何もしない */ }
       setTimeout(() => { el.remove(); onDone?.(); }, 1300);
       return;
@@ -82,7 +85,7 @@ export function startHoldTimer({ seconds, title = '', sub = '', onDone, onCancel
     const text = last ?? String(Math.ceil(left / 1000));
     if (numEl.textContent !== text) {
       numEl.textContent = text;
-      if (last) { numEl.classList.remove('pop'); void numEl.offsetWidth; numEl.classList.add('pop'); }
+      if (last) { numEl.classList.remove('pop'); void numEl.offsetWidth; numEl.classList.add('pop'); beep('tick'); }
     }
     barEl.style.width = `${Math.max(0, Math.min(100, (left / (total * 1000)) * 100))}%`;
   }
