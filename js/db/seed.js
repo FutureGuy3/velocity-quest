@@ -39,6 +39,8 @@ export async function seedIfNeeded() {
       if (done < 7 && cur.builtin && cur.id === 'leg-spanish-squat' && cur.recordType === 'reps') upd = { ...(upd || cur), recordType: 'time' };
       // 版8:ケーブルの刻み 1.25kg を 2.5kg に(ボタンを 2.5・5・10 にそろえる。利用者が変えた刻みは残す)
       if (done < 8 && cur.builtin && cur.equipment === 'ケーブル' && cur.increment === 1.25) upd = { ...(upd || cur), increment: 2.5 };
+      // 版13:スクワットジャンプを「自重+加重」に(重りを持って跳ぶこともあるため。重り0で自重。利用者が変えていなければ)
+      if (done < 13 && cur.builtin && cur.id === 'plyo-squat-jump' && cur.recordType === 'reps') upd = { ...(upd || cur), recordType: 'bw_plus' };
       if (upd) await s.putExercise(upd);
       continue;
     }
