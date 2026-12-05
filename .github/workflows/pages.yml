@@ -55,8 +55,12 @@ jobs:
           else
             git init -q tmp && cd tmp
             git fetch -q --filter=blob:none "https://github.com/${{ github.repository }}.git" '+refs/heads/*:refs/remotes/origin/*'
-            # main にまだ入っていない変更があるブランチのうち、いちばん新しいもの(なければ main)
-            b=$(git for-each-ref --sort=-committerdate --no-merged=refs/remotes/origin/main --format='%(refname:lstrip=3)' refs/remotes/origin | grep -v '^main$' | head -n 1)
+            # main にまだ入っていない変更があるブランチのうち、いちばん新しいもの。
+            # ただし main より古いブランチ(取り残された古い作業)は選ばない。なければ main(テスト版=本番)。
+            # 例:作業用ブランチをマージした直後に、前の会話の古いブランチがテスト版に出て版が巻き戻るのを防ぐ。
+            main_t=$(git log -1 --format=%ct refs/remotes/origin/main)
+            b=$(git for-each-ref --sort=-committerdate --no-merged=refs/remotes/origin/main --format='%(committerdate:unix) %(refname:lstrip=3)' refs/remotes/origin \
+                | awk -v m="$main_t" '$2 != "main" && $1 > m { print $2; exit }')
             echo "branch=${b:-main}" >> "$GITHUB_OUTPUT"
           fi
 
