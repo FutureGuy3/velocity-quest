@@ -31,7 +31,7 @@ import {
   workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
   changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt, getRecentExerciseSessions,
-  reorderRoutines,
+  applyRoutineListEdit,
 } from '../../db/repo.js';
 import {
   totalWeight, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
@@ -66,11 +66,16 @@ export async function renderWorkoutStart() {
         h('button', { class: 'btn btn-dashed btn-block', type: 'button', onclick: () => go(null) }, 'ルーティンなしで記録'));
     },
   });
-  // ルーティンの並べ替え(ホームのルーティンの一覧も同じ順になる)
+  // ルーティンの並べ替えと削除(ホームのルーティンの一覧も同じ順になる)
   const reorderList = () => openReorder({
-    title: 'ルーティンの並べ替え',
+    title: 'ルーティンの並べ替え・削除',
     rows: routines.map((r) => ({ key: r.id, label: r.name, sub: `${r.items.length}種目` })),
-    onDone: async (ids) => { await reorderRoutines(ids); toast('並び順を保存しました(ホームの一覧も同じ順です)'); renderWorkoutStart(); },
+    deletable: true, deleteWhat: 'ルーティン',
+    onDone: async (ids, removed) => {
+      await applyRoutineListEdit(ids, removed);
+      toast(removed.length ? `${removed.length}件を削除し、並び順を保存しました` : '並び順を保存しました(ホームの一覧も同じ順です)');
+      renderWorkoutStart();
+    },
   });
   const discard = async () => {
     if (!confirm('記録中のトレーニングを破棄しますか?入力したセットも消えます。')) return;
@@ -86,9 +91,13 @@ export async function renderWorkoutStart() {
       h('div', { class: 'row' },
         h('button', { class: 'btn btn-primary', onclick: () => navigate(`/workout/${active.id}`) }, '再開'),
         h('button', { class: 'btn btn-ghost', onclick: discard }, '破棄'))) : null,
-    h('div', { class: 'section-head', style: { paddingTop: '8px' } }, h('h2', {}, 'ルーティン'),
+    // ルーティンを使わない始め方を先に
+    h('div', { class: 'stack', style: { paddingTop: '8px' } },
+      h('button', { class: 'btn btn-dashed btn-block', onclick: () => start(null) }, 'ルーティンなしで開始'),
+      h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)')),
+    h('div', { class: 'section-head' }, h('h2', {}, 'ルーティン'),
       h('div', { style: { display: 'flex', gap: '16px' } },
-        routines.length > 1 ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンを並べ替える', onclick: reorderList }, icon('sort', 18)) : null,
+        routines.length ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンの並べ替え・削除', onclick: reorderList }, icon('grip', 20)) : null,
         h('button', { class: 'link-btn', type: 'button', onclick: choosePreset }, 'プリセット'),
         h('a', { href: '#/routine/new' }, '+ 新規作成'))),
     h('div', { class: 'stack' },
@@ -97,9 +106,7 @@ export async function renderWorkoutStart() {
           h('span', { class: 'name' }, r.name),
           h('span', { class: 'meta' }, `${r.items.length}種目 · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
         h('button', { class: 'play-btn', 'aria-label': `${r.name}を開始`, onclick: () => start(r.id) }, icon('play'))))
-        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。「+ 新規作成」か「プリセット」から作れます。'),
-      h('button', { class: 'btn btn-dashed btn-block', onclick: () => start(null) }, 'ルーティンなしで開始'),
-      h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)')),
+        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。「+ 新規作成」か「プリセット」から作れます。')),
   ), { showNav: true, navKey: 'workout' });
 }
 

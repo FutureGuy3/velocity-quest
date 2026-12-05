@@ -197,6 +197,13 @@ export async function reorderRoutines(ids) {
   }
 }
 
+/** ルーティンの一覧の編集(並べ替えの画面の「完了」):removedIds を削除(論理削除)し、残りを ids の順に並べる */
+export async function applyRoutineListEdit(ids, removedIds = []) {
+  for (const id of removedIds) await deleteRoutine(id);
+  const gone = new Set(removedIds);
+  await reorderRoutines(ids.filter((id) => !gone.has(id)));
+}
+
 /** ルーティンの並び要素を作る */
 export function newRoutineItem(ex) {
   // Baar プロトコル:30秒 × 4セット、休憩2分(部位はトレーニングの画面で選ぶ)

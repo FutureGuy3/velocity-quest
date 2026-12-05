@@ -11,7 +11,7 @@ import {
   addSwimTime, listSwimTimes, saveSwimTime, deleteSwimTime, getLastConditions, listSeries, seriesIdOf,
   setPoolSessionDate, localDate, changeSwimTimeConditions, newBlockKey, deletePracticeBlock,
   listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates,
-  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset, reorderRoutines,
+  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset, applyRoutineListEdit,
 } from '../../db/repo.js';
 import { formatSeconds } from '../../domain/calc.js';
 import { FACES } from '../../domain/recordTypes.js';
@@ -145,12 +145,17 @@ const m = (v) => `${Math.round(v).toLocaleString('ja-JP')}m`;
 
 /* ======================= #/swim(スイムタブ) ======================= */
 
-/** スイムのルーティンの並べ替え(ホームのルーティンの一覧も同じ順になる) */
+/** スイムのルーティンの並べ替えと削除(ホームのルーティンの一覧も同じ順になる) */
 function reorderRoutineList(routines) {
   openReorder({
-    title: 'スイムのルーティンの並べ替え',
+    title: 'スイムのルーティンの並べ替え・削除',
     rows: routines.map((r) => ({ key: r.id, label: r.name, sub: `${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${routineSummary(r.blocks)}` })),
-    onDone: async (ids) => { await reorderRoutines(ids); toast('並び順を保存しました(ホームの一覧も同じ順です)'); renderSwimTab(); },
+    deletable: true, deleteWhat: 'ルーティン',
+    onDone: async (ids, removed) => {
+      await applyRoutineListEdit(ids, removed);
+      toast(removed.length ? `${removed.length}件を削除し、並び順を保存しました` : '並び順を保存しました(ホームの一覧も同じ順です)');
+      renderSwimTab();
+    },
   });
 }
 
@@ -183,12 +188,9 @@ export async function renderSwimTab() {
     h('div', { class: 'stack' },
       h('button', { class: 'btn btn-light btn-block time-record-start', onclick: startTimeRecord }, 'タイム記録(大会など)'),
       h('p', { class: 'hint', style: { padding: '0 4px' } }, '練習メニューをブロック(例:メイン 6 × 15m AO)で入れ、ブロックの中でタイムを測れます。練習の外(大会など)のタイムは「タイム記録」から入れます。どちらも「履歴」タブに並びます。')),
-    h('div', { class: 'section-head' }, h('h2', {}, '練習タイムの系統')),
-    series,
     h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン'),
       h('div', { class: 'row', style: { gap: '8px' } },
-        // スイムのプリセットは内容を詰めている途中なので、テスト版でだけ出す(本番では出さない)
-        routines.length > 1 ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンを並べ替える', onclick: () => reorderRoutineList(routines) }, icon('sort', 18)) : null,
+        routines.length ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンの並べ替え・削除', onclick: () => reorderRoutineList(routines) }, icon('grip', 20)) : null,
         h('button', { class: 'link-btn', type: 'button', onclick: chooseSwimPreset }, 'プリセット'),
         h('button', { class: 'link-btn', type: 'button', onclick: newSwimRoutine }, '+ 作る'))),
     h('div', { class: 'stack' },
@@ -198,6 +200,8 @@ export async function renderSwimTab() {
           h('span', { class: 'meta' }, `${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${routineSummary(r.blocks)} · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
         h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play'))))
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '練習メニューをルーティンにしておくと、▶ で同じメニューから始められます。「+ 作る」か、練習の画面の「このメニューをルーティンとして保存」で作れます。')),
+    h('div', { class: 'section-head' }, h('h2', {}, '練習タイムの系統')),
+    series,
   ), { showNav: true, navKey: 'swim' });
 }
 
