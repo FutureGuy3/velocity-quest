@@ -1,6 +1,6 @@
 // 体重:推移のグラフ、記録の一覧、日付を選んで記録、直す・削除
 import { h, icon, mount, toast, formatDateJa, formatDateShort } from '../dom.js';
-import { listBodyweights, saveBodyweight, deleteBodyweight, localDate } from '../../db/repo.js';
+import { listBodyweights, saveBodyweight, deleteBodyweight, localDate, getLastEnteredBodyweight, bodyweightEntryDate } from '../../db/repo.js';
 import { parseNumber, daysBetween } from '../../domain/calc.js';
 import { actionSheet } from '../components/overlay.js';
 import { miniChart } from '../components/miniChart.js';
@@ -25,7 +25,13 @@ export async function renderBodyweight() {
   const min = shown.reduce((m, b) => (m == null || b.kg < m.kg ? b : m), null);
 
   /* ---------- 記録する(日付を選べる) ---------- */
-  const dateIn = h('input', { id: 'bw-date', class: 'input', type: 'date', value: today, max: today });
+  // 日付の初期値はホームと同じ決まり:最後に入れたのが今日のうちならそのときの日付、日が変わっていれば今日
+  const startDate = bodyweightEntryDate(await getLastEnteredBodyweight(), today);
+  const todayBtn = h('button', { type: 'button', class: 'link-btn', hidden: startDate === today, onclick: () => { dateIn.value = today; todayBtn.hidden = true; } }, '今日にする');
+  const dateIn = h('input', {
+    id: 'bw-date', class: 'input', type: 'date', value: startDate, max: today,
+    onchange: () => { todayBtn.hidden = (dateIn.value || today) === today; },
+  });
   const kgIn = h('input', { id: 'bw-kg', class: 'input num-input', inputmode: 'decimal', placeholder: latest ? latest.kg.toFixed(1) : '00.0' });
   async function onAdd(e) {
     e.preventDefault();
@@ -41,7 +47,7 @@ export async function renderBodyweight() {
     actionSheet({
       title: `${formatDateJa(b.date)} ${kg(b.kg)}`,
       actions: [
-        { label: '値を直す', onSelect: () => { dateIn.value = b.date; kgIn.value = b.kg.toFixed(1); kgIn.focus(); kgIn.scrollIntoView({ block: 'center' }); } },
+        { label: '値を直す', onSelect: () => { dateIn.value = b.date; todayBtn.hidden = b.date === today; kgIn.value = b.kg.toFixed(1); kgIn.focus(); kgIn.scrollIntoView({ block: 'center' }); } },
         { label: 'この記録を削除', danger: true, onSelect: async () => {
           if (!confirm(`${formatDateJa(b.date)} の体重 ${kg(b.kg)} を削除しますか?`)) return;
           await deleteBodyweight(b.id); toast('削除しました'); renderBodyweight();
@@ -77,7 +83,7 @@ export async function renderBodyweight() {
         h('div', { class: 'row2' },
           h('div', { class: 'field' }, h('label', { for: 'bw-date' }, '日付'), dateIn),
           h('div', { class: 'field' }, h('label', { for: 'bw-kg' }, '体重 kg'), kgIn)),
-        h('p', { class: 'hint', style: { marginTop: '-8px' } }, '同じ日にもう一度記録すると上書きします。'),
+        h('div', { class: 'bw-form-note' }, h('p', { class: 'hint' }, '同じ日にもう一度記録すると上書きします。'), todayBtn),
         h('button', { class: 'btn btn-light btn-block', type: 'submit' }, '記録する'))),
 
     h('div', { class: 'section-head' }, h('h2', {}, `記録(${all.length})`)),

@@ -1,6 +1,7 @@
 // スイム:スイムタブ、スイム練習(ブロック=練習メニュー・総距離・感触・メモ)、タイムを測る画面(試作 design/TimeEntry.dc.html)
 import { h, icon, mount, toast, formatDateJa, formatDateShort, faceIcon, FACE_COLORS } from '../dom.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
+import { openReorder } from '../components/reorder.js';
 import { openValuePad, openRestPicker, cellButton } from '../components/pads.js';
 import { seriesSection } from './compare.js';
 import { openGuide } from './guide.js';
@@ -10,7 +11,7 @@ import {
   addSwimTime, listSwimTimes, saveSwimTime, deleteSwimTime, getLastConditions, listSeries, seriesIdOf,
   setPoolSessionDate, localDate, changeSwimTimeConditions, newBlockKey, deletePracticeBlock,
   listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates, IS_PREVIEW,
-  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset,
+  getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset, reorderRoutines,
 } from '../../db/repo.js';
 import { formatSeconds } from '../../domain/calc.js';
 import { FACES } from '../../domain/recordTypes.js';
@@ -46,10 +47,21 @@ async function chooseStart({ date = null } = {}) {
     actions: [
       { label: '空の練習から(ブロックを1つずつ入れる)', onSelect: () => startPool({ date }) },
       last ? { label: `前回のメニューから(${formatDateShort(last.date)} · ${last.blocks.length}ブロック)`, onSelect: () => startPool({ date, fromSessionId: last.id }) } : null,
-      ...routines.map((r) => ({ label: `ルーティン:${r.name}(${(r.blocks || []).length}ブロック)`, onSelect: () => startPool({ date, routineId: r.id }) })),
+      ...routines.map((r) => ({ label: `ルーティン:${r.name}(${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${(r.blocks || []).length}ブロック)`, onSelect: () => startPool({ date, routineId: r.id }) })),
     ].filter(Boolean),
   });
 }
+
+/** ブロックの並べ替え(≡ をつかんで動かす一覧)。onDone に並べ替えたブロックの配列を渡す */
+function reorderBlocks(blocks, onDone) {
+  openReorder({
+    title: 'ブロックの並べ替え',
+    rows: blocks.map((b) => ({ key: b.key, label: `${categoryLabel(b.category)} ${blockMain(b)}`, sub: blockDetail(b) })),
+    onDone: (keys) => { const byKey = new Map(blocks.map((b) => [b.key, b])); onDone(keys.map((k) => byKey.get(k))); },
+  });
+}
+
+const POOL_LABEL = { short: '短水路', long: '長水路' };
 
 /** ルーティンの集計の文字(例「12ブロック · 3,200m · AO 210m」) */
 function routineSummary(blocks = []) {
@@ -82,19 +94,27 @@ function startTimeRecord() {
 }
 
 /** スイムのプリセットから、スイムのルーティンを作る(ガイド「マケボイ流スプリントの方法論」に沿ったメニュー) */
-function chooseSwimPreset() {
+async function chooseSwimPreset() {
+  // プール(短水路/長水路)を選んでから作る。初めは前回のタイムのプール
+  let pool = (await getLastConditions()).pool === 'long' ? 'long' : 'short';
   openOverlay({
     title: 'プリセットから作る',
     subtitle: 'スイムのメニュー',
     render(api) {
       const make = async (p) => {
         api.close(); // 先に閉じる(閉じると1つ前に戻るので、移ったあとに閉じると元の画面に戻ってしまう)
-        const r = await createSwimRoutineFromPreset(p);
-        toast(`「${p.name}」を作りました`);
+        const r = await createSwimRoutineFromPreset(p, pool);
+        toast(`「${r.name}」を作りました`);
         navigate(`/swim-routine/${r.id}`);
       };
+      const poolSeg = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'プール' });
+      const drawPool = () => poolSeg.replaceChildren(...Object.entries(POOL_LABEL).map(([v, l]) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(pool === v), onclick: () => { pool = v; drawPool(); },
+      }, l)));
+      drawPool();
       return h('div', { class: 'preset-list' },
-        h('p', { class: 'hint' }, '作ったメニューは、スイムのルーティンとして ▶ で始められます。距離・本数・休みは自由に直せます。'),
+        h('div', { class: 'field' }, h('span', { class: 'label' }, 'どのプールで泳ぎますか'), poolSeg),
+        h('p', { class: 'hint' }, '作ったメニューは、スイムのルーティンとして ▶ で始められます(選んだプールで記録します)。距離・本数・休みは自由に直せます。'),
         h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('sprint') }, '考え方を読む:マケボイ流スプリントの方法論'),
         SWIM_PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
           h('div', { class: 'trial-head' }, h('h2', {}, g.title)),
@@ -117,13 +137,22 @@ function chooseSwimPreset() {
 export async function newSwimRoutine() {
   const name = prompt('ルーティンの名前', 'スプリント練習');
   if (!name || !name.trim()) return;
-  const r = await saveSwimRoutine({ name: name.trim(), blocks: [] });
+  const r = await saveSwimRoutine({ name: name.trim(), blocks: [], pool: (await getLastConditions()).pool || 'short' });
   navigate(`/swim-routine/${r.id}`);
 }
 
 const m = (v) => `${Math.round(v).toLocaleString('ja-JP')}m`;
 
 /* ======================= #/swim(スイムタブ) ======================= */
+
+/** スイムのルーティンの並べ替え(ホームのルーティンの一覧も同じ順になる) */
+function reorderRoutineList(routines) {
+  openReorder({
+    title: 'スイムのルーティンの並べ替え',
+    rows: routines.map((r) => ({ key: r.id, label: r.name, sub: `${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${routineSummary(r.blocks)}` })),
+    onDone: async (ids) => { await reorderRoutines(ids); toast('並び順を保存しました(ホームの一覧も同じ順です)'); renderSwimTab(); },
+  });
+}
 
 export async function renderSwimTab() {
   const active = await getActivePoolSession();
@@ -157,15 +186,16 @@ export async function renderSwimTab() {
     h('div', { class: 'section-head' }, h('h2', {}, '練習タイムの系統')),
     series,
     h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン'),
-      h('div', { class: 'row', style: { gap: '16px' } },
+      h('div', { class: 'row', style: { gap: '8px' } },
         // スイムのプリセットは内容を詰めている途中なので、テスト版でだけ出す(本番では出さない)
+        routines.length > 1 ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンを並べ替える', onclick: () => reorderRoutineList(routines) }, icon('sort', 18)) : null,
         IS_PREVIEW ? h('button', { class: 'link-btn', type: 'button', onclick: chooseSwimPreset }, 'プリセット') : null,
         h('button', { class: 'link-btn', type: 'button', onclick: newSwimRoutine }, '+ 作る'))),
     h('div', { class: 'stack' },
       routines.length ? routines.map((r) => h('div', { class: 'routine-row' },
         h('a', { class: 'info', href: `#/swim-routine/${r.id}`, 'aria-label': `${r.name}を編集` },
           h('span', { class: 'name' }, r.name),
-          h('span', { class: 'meta' }, `${routineSummary(r.blocks)} · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
+          h('span', { class: 'meta' }, `${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${routineSummary(r.blocks)} · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
         h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play'))))
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '練習メニューをルーティンにしておくと、▶ で同じメニューから始められます。「+ 作る」か、練習の画面の「このメニューをルーティンとして保存」で作れます。')),
   ), { showNav: true, navKey: 'swim' });
@@ -260,17 +290,10 @@ export async function renderPool({ params }) {
   }
   function blockMenu(b, i) {
     const list = session.blocks;
-    const move = async (d) => {
-      const next = list.slice();
-      [next[i], next[i + d]] = [next[i + d], next[i]];
-      await save({ blocks: next }); draw(true);
-    };
     actionSheet({
       title: `${categoryLabel(b.category)} ${blockMain(b)}`,
       actions: [
         { label: '編集', onSelect: () => editBlock(b) },
-        i > 0 ? { label: '上へ移動', onSelect: () => move(-1) } : null,
-        i < list.length - 1 ? { label: '下へ移動', onSelect: () => move(1) } : null,
         { label: '複製(すぐ下に同じブロック)', onSelect: async () => { const c = { ...b, key: newBlockKey() }; const next = list.slice(); next.splice(i + 1, 0, c); await save({ blocks: next }); draw(true); } },
         { label: 'このブロックを削除', danger: true, onSelect: () => removeBlock(b) },
       ].filter(Boolean),
@@ -326,7 +349,10 @@ export async function renderPool({ params }) {
           manual ? h('button', { type: 'button', class: 'link-btn', onclick: async () => { await save({ distanceManual: null }); draw(true); } }, '総距離を自動に戻す') : null) : null),
 
       // ブロック(練習メニュー)
-      h('div', { class: 'section-head' }, h('h2', {}, '練習メニュー'), h('span', { class: 'label' }, `${session.blocks.length}ブロック`)),
+      h('div', { class: 'section-head' }, h('h2', {}, '練習メニュー'),
+        h('div', { class: 'row', style: { gap: '16px' } },
+          h('span', { class: 'label' }, `${session.blocks.length}ブロック`),
+          session.blocks.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => reorderBlocks(session.blocks, async (next) => { await save({ blocks: next }); draw(true); }) }, icon('sort', 16), ' 並べ替え') : null)),
       h('div', { class: 'stack' },
         session.blocks.length ? session.blocks.map((b, i) => blockCard(b, i)) : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '「+ ブロックを追加」から、練習メニューを1行ずつ入れてください。'),
         h('button', { class: 'btn btn-dashed btn-block', type: 'button', onclick: addBlock }, '+ ブロックを追加')),
@@ -410,13 +436,10 @@ export async function renderSwimRoutineEdit({ params }) {
 
   function blockMenu(b, i) {
     const list = r.blocks;
-    const move = async (d) => { const next = list.slice(); [next[i], next[i + d]] = [next[i + d], next[i]]; await save({ blocks: next }); draw(true); };
     actionSheet({
       title: `${categoryLabel(b.category)} ${blockMain(b)}`,
       actions: [
         { label: '編集', onSelect: () => edit(b) },
-        i > 0 ? { label: '上へ移動', onSelect: () => move(-1) } : null,
-        i < list.length - 1 ? { label: '下へ移動', onSelect: () => move(1) } : null,
         { label: '複製(すぐ下に同じブロック)', onSelect: async () => { const next = list.slice(); next.splice(i + 1, 0, { ...b, key: newBlockKey() }); await save({ blocks: next }); draw(true); } },
         { label: 'このブロックを削除', danger: true, onSelect: async () => { await save({ blocks: list.filter((x) => x.key !== b.key) }); draw(true); } },
       ].filter(Boolean),
@@ -446,13 +469,22 @@ export async function renderSwimRoutineEdit({ params }) {
         h('button', { class: 'btn btn-primary', onclick: () => startPool({ routineId: r.id }) }, '始める')),
       h('div', { class: 'form-actions', style: { paddingTop: '4px' } },
         h('div', { class: 'field' }, h('label', { for: 'sr-name' }, '名前'),
-          h('input', { id: 'sr-name', class: 'input', value: r.name, onchange: async (e) => { const v = e.target.value.trim(); if (!v) { toast('名前を入れてください'); return; } await save({ name: v }); draw(true); } }))),
+          h('input', { id: 'sr-name', class: 'input', value: r.name, onchange: async (e) => { const v = e.target.value.trim(); if (!v) { toast('名前を入れてください'); return; } await save({ name: v }); draw(true); } })),
+        h('div', { class: 'field' }, h('span', { class: 'label' }, 'プール'),
+          h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'プール' },
+            Object.entries(POOL_LABEL).map(([v, l]) => h('button', {
+              type: 'button', role: 'radio', 'aria-checked': String(r.pool === v), onclick: async () => { await save({ pool: v }); draw(true); },
+            }, l))),
+          h('span', { class: 'hint' }, r.pool ? '▶ で始めると、このプールで記録します(練習の画面で変えられます)。' : 'プールを選んでおくと、▶ で始めたときにそのプールで記録します。'))),
       h('section', { class: 'card practice-sum', 'aria-label': 'メニューの集計' },
         h('div', { class: 'calc-box' },
           h('div', { class: 'cb grow' }, h('span', { class: 'k' }, '総距離'), h('span', { class: 'num big' }, m(t.distance))),
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の距離'), h('span', { class: 'num big' }, m(t.aoDistance))),
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の秒数'), h('span', { class: 'num big' }, `${t.aoUnknown && !t.aoSeconds ? '—' : `${Math.round(t.aoSeconds)}秒`}`)))),
-      h('div', { class: 'section-head' }, h('h2', {}, 'メニュー'), h('span', { class: 'label' }, `${r.blocks.length}ブロック`)),
+      h('div', { class: 'section-head' }, h('h2', {}, 'メニュー'),
+        h('div', { class: 'row', style: { gap: '16px' } },
+          h('span', { class: 'label' }, `${r.blocks.length}ブロック`),
+          r.blocks.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => reorderBlocks(r.blocks, async (next) => { await save({ blocks: next }); draw(true); }) }, icon('sort', 16), ' 並べ替え') : null)),
       h('div', { class: 'stack' },
         r.blocks.length ? r.blocks.map((b, i) => h('article', { class: `block-card${b.intensity === 'AO' ? ' ao' : ''}` },
           h('div', { class: 'block-head' },
