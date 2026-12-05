@@ -727,3 +727,12 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .bw-form-note .link-btn[hidden] { display: none; }
 .section-head .row { display: flex; align-items: center; }
 .sort-btn { min-width: var(--tap); justify-content: center; }
+
+/* ---- スイム:全力泳の目安秒数(AO のときだけ。枠で目立たせる)・テンポ ---- */
+.ao-sec-box { border: 2px solid var(--accent); border-radius: var(--r-md); padding: 10px 12px 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ao-sec-box .label { color: var(--accent); font-weight: 700; }
+.ao-sec-box .hint { color: var(--text); }
+.tempo-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 10px; }
+.tempo-row > .segmented:only-child { grid-column: 1 / -1; }
+
+.tempo-row .tempo-val { width: 100%; font-size: 20px; }

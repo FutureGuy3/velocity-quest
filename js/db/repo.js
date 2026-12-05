@@ -4,7 +4,7 @@ import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal, migrateBacku
 import { setEstimate1RM, trialStats, betterBest, bestSet, goalProgress } from '../domain/calc.js';
 import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
 import {
-  normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, cutoffInfo, DEFAULT_CONDITIONS, matchesSwimGoal,
+  normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
 } from '../domain/swim.js';
 import { practiceTotals, practiceDistance, weeklySums } from '../domain/swimPractice.js';
 
@@ -1069,13 +1069,13 @@ export async function ensureSeries(conditions) {
 }
 
 /** タイムを1本記録する */
-export async function addSwimTime(session, conditions, seconds, { blockKey = null } = {}) {
+export async function addSwimTime(session, conditions, seconds, { blockKey = null, tempo = null } = {}) {
   const c = normalizeConditions(conditions);
   const s = await ensureSeries(c);
   const mine = await listSwimTimes(session.id);
   return put('swimTimes', {
     sessionId: session.id, seriesId: s.id, date: session.date, order: mine.length + 1,
-    seconds, valid: true, conditions: c, blockKey,
+    seconds, valid: true, conditions: c, blockKey, tempo: tempo ?? null, // tempo:テンポトレーナーの設定(片側1ストロークの秒数。系統は分けない)
   });
 }
 export async function listSwimTimes(sessionId) {
@@ -1101,7 +1101,7 @@ export async function getLastConditions() {
 }
 
 /**
- * 系統の推移:練習ごとの代表値(最高 or 有効な本数の平均。目安超え・無効は除く)を日付順に
+ * 系統の推移:練習ごとの代表値(最高 or 有効な本数の平均。無効は除く)を日付順に
  * [{ date, value, sessionId, count }]
  */
 export async function getSeriesProgress(seriesId, mode = 'best') {
@@ -1121,7 +1121,7 @@ export async function getSeriesProgress(seriesId, mode = 'best') {
 }
 
 /**
- * 水泳タイムの目標に数えるタイム(距離・泳法・プール・計測方法が合うもの。無効・目安超えは除く)
+ * 水泳タイムの目標に数えるタイム(距離・泳法・プール・計測方法が合うもの。無効は除く)
  * 日ごとの最高を日付順に [{ date, value }]
  */
 export async function getSwimGoalTimes(m) {

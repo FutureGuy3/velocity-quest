@@ -103,18 +103,21 @@ eq('系統:器具その他は名前まで区別', sw.seriesKey({ gear: 'other', 
 eq('系統:自動の名前', sw.seriesAutoName({ pool: 'long', distance: 50, start: 'dive', timing: 'video' }), '長水路50m 自由形・飛び込み・動画');
 eq('系統:版5の名前', sw.seriesAutoNameV5({ distance: 25 }), '短水路25m 自由形・壁・指ウォッチ');
 
-// 水泳:打ち切り
+// 水泳:タイムのまとめ(打ち切りの判定は 0.25.0 で外した)
 const ts = (arr) => arr.map((v) => (typeof v === 'number' ? { seconds: v, valid: true } : v));
-const k1 = sw.cutoffInfo(ts([13.08, 13.15, 13.12, 13.30, 13.60]));
-eq('打ち切り:基準=最初の3本の平均 13.117', k1.base, 13.117);
-eq('打ち切り:目安=基準×1.03 = 13.511', k1.cut, 13.511);
-eq('打ち切り:13.60 は目安超え', k1.flags, [false, false, false, false, true]);
-eq('打ち切り:平均は目安超えを除く 4本', k1.validCount, 4);
-eq('打ち切り:平均 13.163', k1.average, 13.163);
-eq('打ち切り:最後が目安超えなら終了を提案', k1.suggestStop, true);
-const k2 = sw.cutoffInfo(ts([{ seconds: 15.0, valid: false }, 13.1, 13.2, 13.0, 14.0]));
-eq('打ち切り:無効の本は基準に入れない(基準=13.1)', k2.base, 13.1);
-eq('打ち切り:3本未満は判定しない', sw.cutoffInfo(ts([13, 14])).cut, null);
+const k1 = sw.timesSummary(ts([13.08, 13.15, 13.12, 13.30, 13.60]));
+eq('まとめ:最高', k1.best, 13.08);
+eq('まとめ:平均は有効な全部 13.25', k1.average, 13.25);
+const k2 = sw.timesSummary(ts([{ seconds: 12.0, valid: false }, 13.1, 13.2]));
+eq('まとめ:無効の本は最高にも平均にも入れない', [k2.best, k2.validCount, k2.total].join(','), '13.1,2,3');
+// 水泳:水着と泳法「その他」
+eq('系統:練習用の水着は今までと同じ key', sw.seriesKey({ pool: 'short', distance: 25, suit: 'practice' }), 'short|25m|free|push|hand|none');
+eq('系統:レース水着は別の系統', sw.seriesKey({ suit: 'race' }) !== sw.seriesKey({}), true);
+eq('系統:レース水着とゼロポジも別', sw.seriesKey({ suit: 'race' }) !== sw.seriesKey({ suit: 'zeropos' }), true);
+eq('系統:レース水着の名前', sw.seriesAutoName({ pool: 'long', distance: 50, start: 'dive', timing: 'official', suit: 'race' }), '長水路50m 自由形・飛び込み・大会公式・レース水着');
+eq('系統:泳法その他は名前まで区別', sw.seriesKey({ stroke: 'other', strokeOther: '平バタ' }) !== sw.seriesKey({ stroke: 'other', strokeOther: 'IMスライド' }), true);
+eq('系統:泳法その他の名前', sw.seriesAutoName({ distance: 25, stroke: 'other', strokeOther: '平バタ' }), '短水路25m 平バタ・壁・自分(手動)');
+eq('系統:泳法その他以外では名前を持たない', sw.normalizeConditions({ stroke: 'free', strokeOther: 'x' }).strokeOther, '');
 eq('代表値:最高', sw.sessionValue(ts([13.08, 13.15, 13.12])), 13.08);
 eq('代表値:平均', sw.sessionValue(ts([13.08, 13.15, 13.12]), 'average'), 13.117);
 
@@ -173,12 +176,13 @@ eq('練習:手で直した総距離が優先', sp.practiceDistance({ distanceMan
 eq('練習:タイムの条件はブロックから', sw.seriesKey(sp.blockConditions(dash15, 'short', 'hand')), sw.seriesKey({ pool: 'short', distance: 15, stroke: 'free', start: 'dive', timing: 'hand', gear: 'none' }));
 eq('週:月曜日から(日曜は前の週)', [sp.weekStart('2026-11-30'), sp.weekStart('2026-11-29'), sp.weekStart('2026-12-06')].join(','), '2026-11-30,2026-11-23,2026-11-30');
 eq('週:合計', JSON.stringify(sp.weeklySums([{ date: '2026-11-24', value: 3000 }, { date: '2026-11-26', value: 2500 }, { date: '2026-12-01', value: 4000 }])), JSON.stringify([{ date: '2026-11-23', value: 5500 }, { date: '2026-11-30', value: 4000 }]));
-// スイムのプリセット:全力(AO)の合計は80秒以内、AO の1本は10秒程度(15m 以下)
+// スイムのプリセット:全力(AO)の合計は80秒以内。AO の1本は10秒程度(タイム計測の25m は15秒まで許容)
 for (const g of SWIM_PRESET_GROUPS) for (const pr of g.presets) {
   const t = sp.practiceTotals(pr.blocks, () => []);
   eq(`スイムのプリセット ${pr.name}:AO の合計 ${t.aoSeconds}秒 は80秒以内`, t.aoSeconds <= 80 && !t.aoUnknown, true);
   eq(`スイムのプリセット ${pr.name}:総距離 ${t.distance}m は500m 以内`, t.distance <= 500, true);
-  eq(`スイムのプリセット ${pr.name}:AO の1本は15m 以下`, pr.blocks.filter((b) => b.intensity === 'AO').every((b) => (b.distance ?? 0) <= 15), true);
+  eq(`スイムのプリセット ${pr.name}:AO の1本の目安は15秒以下`, pr.blocks.filter((b) => b.intensity === 'AO').every((b) => b.seconds > 0 && b.seconds <= 15), true);
+  eq(`スイムのプリセット ${pr.name}:AO 以外に全力の目安秒数を入れない`, pr.blocks.filter((b) => b.intensity !== 'AO').every((b) => b.seconds == null), true);
 }
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');
