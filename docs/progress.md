@@ -1,4 +1,4 @@
-# 進み具合と引き継ぎ(2026-12-02 時点)
+# 進み具合と引き継ぎ(2026-12-05 時点)
 
 新しいセッションは、作業を始める前にこの文書を読む。詳しい経緯は `docs/stage1-plan.md`・`docs/stage2-plan.md`・`docs/stage3-plan.md`(版ごとの「作ったもの」の記録)にある。
 
@@ -6,10 +6,10 @@
 
 | 項目 | 値 |
 | --- | --- |
-| 作業用ブランチ | `claude/sleepy-goldberg-4unnk8`(2026-12-02 に `claude/upbeat-ritchie-6xwyx9` から引き継いだ。テスト版 `…/velocity-quest/preview/` に出る) |
-| テスト版の版 | 0.22.0 |
-| 本番(main)の版 | 0.21.3(PR #1〜#5 はマージ済み。#6〈0.23.0 を本番へ〉を依頼者のマージ待ち) |
-| main との差 | 作業用ブランチが main より1コミット先(0.21.4:スイムのプリセットを4つに組み直した。テスト版でだけ見える) |
+| 作業用ブランチ | `claude/loving-bardeen-chzeqz`(2026-12-05 に `claude/sleepy-goldberg-4unnk8` から引き継いだ。テスト版 `…/velocity-quest/preview/` に出る) |
+| テスト版の版 | 0.23.0 |
+| 本番(main)の版 | 0.23.0(PR #1〜#6 はマージ済み) |
+| main との差 | なし(スイムのプリセットは main にも入っているが、入口は `IS_PREVIEW` でテスト版にだけ出している) |
 | データ版(Dexie) | 7 |
 | 初期データ版(data/exercises.json) | 10 |
 | 計算のテスト | tests/calc.test.html(111件、すべて成功) |
