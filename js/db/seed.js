@@ -7,7 +7,18 @@ import { getMeta, setMeta, _seedInternals } from './repo.js';
 export const DEFAULT_GEAR = [
   { id: 'gear-smith', name: 'スミスマシン', barWeight: 15 },
   { id: 'gear-barbell', name: 'バーベル(オリンピックバー)', barWeight: 20 },
+  // 版14:トラップバー(重さはジムで違うので、設定の「器具」で直す)
+  { id: 'gear-trapbar', name: 'トラップバー', barWeight: 25 },
 ];
+
+// 版14:名前の変更(利用者が名前を変えていなければ新しい名前にする。記録は id でつながる)
+const RENAMES_V14 = {
+  'glute-single-leg-bridge': ['シングルレッグ・ヒップリフト', 'ヒップリフト'],
+  'leg-calf-raise': ['カーフレイズ', 'スミス・カーフレイズ'],
+  'care-band-er': ['バンド・エクスターナルローテーション', 'バンド・エクスターナル'],
+  'care-cable-er': ['ケーブル・エクスターナルローテーション', 'ケーブル・エクスターナル'],
+  'care-cable-ir': ['ケーブル・インターナルローテーション', 'ケーブル・インターナル'],
+};
 
 const GEAR_BY_EQUIPMENT = { 'スミス': 'gear-smith', 'バーベル': 'gear-barbell' };
 
@@ -23,6 +34,8 @@ export async function seedIfNeeded() {
 
   if (done === 0) {
     for (const g of DEFAULT_GEAR) await s.putGear({ ...g, builtin: true });
+  } else if (done < 14 && !(await s.getGearRaw('gear-trapbar'))) {
+    await s.putGear({ ...DEFAULT_GEAR.find((g) => g.id === 'gear-trapbar'), builtin: true });
   }
 
   for (const [i, e] of data.exercises.entries()) {
@@ -41,6 +54,7 @@ export async function seedIfNeeded() {
       if (done < 8 && cur.builtin && cur.equipment === 'ケーブル' && cur.increment === 1.25) upd = { ...(upd || cur), increment: 2.5 };
       // 版13:スクワットジャンプを「自重+加重」に(重りを持って跳ぶこともあるため。重り0で自重。利用者が変えていなければ)
       if (done < 13 && cur.builtin && cur.id === 'plyo-squat-jump' && cur.recordType === 'reps') upd = { ...(upd || cur), recordType: 'bw_plus' };
+      if (done < 14 && cur.builtin && RENAMES_V14[cur.id] && cur.name === RENAMES_V14[cur.id][0]) upd = { ...(upd || cur), name: RENAMES_V14[cur.id][1] };
       if (upd) await s.putExercise(upd);
       continue;
     }
@@ -57,7 +71,7 @@ export async function seedIfNeeded() {
       unit: e.unit ?? null,
       swim: e.swim || [],
       baar: !!e.baar,
-      gearId: GEAR_BY_EQUIPMENT[e.equipment] ?? null,
+      gearId: e.gearId ?? GEAR_BY_EQUIPMENT[e.equipment] ?? null,
       favorite: false,
       hidden: false,
       builtin: true,

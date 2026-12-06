@@ -82,7 +82,8 @@ export async function renderWorkoutStart() {
     await deleteWorkout(active.id); toast('破棄しました'); renderWorkoutStart();
   };
   mount(h('div', {},
-    h('header', { class: 'topbar' }, h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, 'ジム'))),
+    h('header', { class: 'topbar' }, h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, 'ジム')),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': '種目の管理', onclick: () => openPicker({ mode: 'manage', context: '登録・編集・非表示' }) }, icon('listEdit'))),
     active ? h('section', { class: 'active-card', 'aria-label': '記録中のトレーニング' },
       h('div', {},
         h('p', { class: 'label', style: { color: 'var(--accent)', fontWeight: 700 } }, '記録中'),

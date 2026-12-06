@@ -112,7 +112,7 @@ async function getAlive(table, id) {
 
 /** filter: { bodyPart, equipment, q, includeHidden } */
 export async function listExercises(filter = {}) {
-  const { bodyPart, equipment, q, swim, favorite, includeHidden = false } = filter;
+  const { bodyPart, equipment, q, swim, favorite, custom = false, includeHidden = false } = filter;
   let rows = await db.exercises.toArray();
   rows = rows.filter(alive);
   if (!includeHidden) rows = rows.filter((r) => !r.hidden);
@@ -120,6 +120,7 @@ export async function listExercises(filter = {}) {
   if (equipment) rows = rows.filter((r) => r.equipment === equipment);
   if (swim) rows = rows.filter((r) => (r.swim || []).includes(swim));
   if (favorite) rows = rows.filter((r) => r.favorite);
+  if (custom) rows = rows.filter((r) => !r.builtin);
   if (q) {
     const needle = normalize(q);
     rows = rows.filter((r) => normalize(r.name).includes(needle));
@@ -1370,6 +1371,7 @@ export async function _seedInternals() {
     hasExercise: async (id) => !!(await db.exercises.get(id)),
     getExerciseRaw: (id) => db.exercises.get(id),
     countGear: () => db.gear.count(),
+    getGearRaw: (id) => db.gear.get(id),
     putExercise: (ex) => put('exercises', ex),
     putGear: (g) => put('gear', g),
   };

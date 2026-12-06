@@ -15,7 +15,7 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
   const manage = mode === 'manage';
   const st = {
     q: '',
-    part: readPart(),
+    part: (() => { const p = readPart(); return p === 'mine' && !manage ? '' : p; })(),
     equip: '',
     selected: [],
     showHidden: false,
@@ -35,9 +35,9 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
 
       const tabs = h('div', { class: 'part-tabs', role: 'tablist', 'aria-label': '部位' });
       // 部位のあとに水泳の目的(swim:start など)を並べる
-      // すべて → お気に入り → 部位 → 水泳の目的
-      const tabKeys = ['', 'fav', ...BODY_PARTS, ...Object.keys(SWIM_TAGS).map((k) => `swim:${k}`)];
-      const tabLabel = (k) => (k === 'fav' ? 'お気に入り' : k.startsWith('swim:') ? SWIM_TAGS[k.slice(5)] : k || 'すべて');
+      // すべて → お気に入り →(管理のときだけ)自分で登録 → 部位 → 水泳の目的
+      const tabKeys = ['', 'fav', ...(manage ? ['mine'] : []), ...BODY_PARTS, ...Object.keys(SWIM_TAGS).map((k) => `swim:${k}`)];
+      const tabLabel = (k) => (k === 'fav' ? 'お気に入り' : k === 'mine' ? '自分で登録' : k.startsWith('swim:') ? SWIM_TAGS[k.slice(5)] : k || 'すべて');
       const drawTabs = () => tabs.replaceChildren(...tabKeys.map((p) => h('button', {
         role: 'tab', 'aria-selected': String(st.part === p), class: p.startsWith('swim:') ? 'swim-tab' : null,
         onclick: () => { st.part = p; savePart(p); drawTabs(); refresh(); },
@@ -56,7 +56,8 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         const my = ++seq; // 入力が速いときに古い結果で上書きしない
         const rows = await listExercises({
           // 検索語があるときは、タブに関係なくすべての種目から探す
-          bodyPart: !st.q.trim() && st.part && st.part !== 'fav' && !st.part.startsWith('swim:') ? st.part : null,
+          bodyPart: !st.q.trim() && st.part && st.part !== 'fav' && st.part !== 'mine' && !st.part.startsWith('swim:') ? st.part : null,
+          custom: !st.q.trim() && st.part === 'mine',
           favorite: !st.q.trim() && st.part === 'fav',
           swim: !st.q.trim() && st.part.startsWith('swim:') ? st.part.slice(5) : null,
           equipment: st.equip || null, q: st.q.trim() || null,
@@ -65,6 +66,7 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         if (my !== seq) return;
         const emptyText = st.part === 'fav' && !st.q.trim()
           ? 'お気に入りはまだありません。各種目の右の ☆ を押すと、ここに入ります。'
+          : st.part === 'mine' && !st.q.trim() ? '自分で登録した種目はまだありません。下の「自分で種目を登録」から足せます。'
           : '見つかりません。下の「自分で種目を登録」から足せます。';
         list.replaceChildren(...(rows.length ? rows.map(row) : [h('li', { class: 'empty' }, emptyText)]));
         const n = st.selected.length;

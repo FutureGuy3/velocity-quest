@@ -70,6 +70,9 @@ export const PRESETS = [
  * 筋トレの経験がない人(まずはマスターズの仲間)が、①導入 → ②筋力 → ③パワー変換 → ④試合前 と順に進める。
  * 週2回のジムで A と B を交互に行う想定。中身は docs/stage3-plan.md の表に合わせる(依頼者が直す下書き)。
  */
+// 肩のウォームアップと肩のケアの7種目(依頼者が決めた。0.31.0)
+const SHOULDER_CARE = ['care-band-er', 'care-band-ir', 'care-band-scaption', 'care-band-pull-apart', 'care-band-y-raise', 'care-scap-pushup', 'care-scap-pullup'];
+
 const T = (n, sec, rest) => Array.from({ length: n }, () => ({ warmup: false, seconds: sec, restSec: rest }));
 
 export const PRESET_GROUPS = [
@@ -121,13 +124,13 @@ export const PRESET_GROUPS = [
       '5〜6回 × 3〜4セット。その日の最初の脚と背中の種目の前に、軽い重さでウォームアップを1セット',
       '重さは「あと1〜2回できる」くらい。毎回少しずつ(マシンはピン1つ分)上げます',
       '休憩は2〜3分。次のセットも同じ力が出せるように、しっかり休みます',
-      '自重スクワット、ヒップリフト、体幹の種目は、重さを足さずにフォームを確かめながら行います。バックエクステンションは、楽になったらプレートを抱えて重さを足します',
+      '自重スクワット、ヒップリフト(片脚ずつ)、体幹の種目は、重さを足さずにフォームを確かめながら行います。バックエクステンションは、楽になったらプレートを抱えて重さを足します',
     ],
     next: '6〜8週たって重さの伸びがゆるやかになったら、③ パワー変換 に進みます。',
     presets: [
       {
         id: 'p2a', name: '筋力A',
-        note: '[マシン] レッグプレス、ラットプルダウン、チェストプレス、レッグカール [ストレッチ] シングルレッグ・ヒップリフト、プランク',
+        note: '[マシン] レッグプレス、ラットプルダウン、チェストプレス、レッグカール [ストレッチ] ヒップリフト(片脚)、プランク',
         items: [
           { ex: 'leg-press', sets: [W(10, 60), ...S(4, 6, 150)] },
           { ex: 'back-machine-pulldown', sets: [W(10, 60), ...S(4, 6, 150)] },
@@ -213,6 +216,16 @@ export const PRESET_GROUPS = [
           { ex: 'back-machine-pulldown', sets: S(2, 4, 120) },
         ],
       },
+      {
+        id: 'p4ex', name: '試合前EX',
+        note: '筋トレに慣れた人向け。[フリー] スミス・スクワット ⇄ スクワットジャンプ(PAP 交互) [マシン] 加重懸垂 → 自重懸垂を素早く(PAP)。加重懸垂は、あと2回くらいできる余力を残せる重さで',
+        items: [
+          { ex: 'leg-smith-squat', sets: [W(5, 90), ...S(2, 3, 180)], pap: true, linkNext: 'contrast' },
+          { ex: 'plyo-squat-jump', sets: S(2, 3, 120) },
+          { ex: 'back-pullup-weighted', sets: S(2, 2, 180), pap: true, linkNext: 'pap' },
+          { ex: 'back-pullup-bw', sets: S(2, 4, 120) },
+        ],
+      },
     ],
   },
   {
@@ -221,27 +234,28 @@ export const PRESET_GROUPS = [
     period: 'いつでも(ほかのメニューに足して)',
     aim: '水泳で負担のかかる肩まわりを整えるメニューです。短い時間で、ほかのメニューの最後や家でも行えます。',
     rules: [
-      '軽い重さで15回 × 2セット。痛みのない範囲で',
+      '肩の7種目は、どれも15回。トレーニングや泳ぐ前のウォームアップなら各1セット(種目の間は30秒)。ケアが目的なら、7種目を休まず続けて2周(1周ごとに1分休む)',
+      '痛みのない範囲で行います',
       '腱(肘・肩・膝など)を強くする・痛みをやわらげる Baar プロトコルは、トレーニングに足す(最初に入ります)か、「Baar(日常)」でトレーニングから6時間以上あけて行います',
     ],
     next: '',
     presets: [
       {
+        id: 'care-warmup', name: '肩のウォームアップ',
+        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。各1セット',
+        items: SHOULDER_CARE.map((ex) => ({ ex, sets: S(1, 15, 30) })),
+      },
+      {
+        id: 'care1', name: '肩のケア',
+        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。7種目を続けて2周(サーキット)',
+        // 7種目をスーパーセットでつなぐ(続けて行い、最後の種目のあとに1分休んで2周目)
+        items: SHOULDER_CARE.map((ex, i, a) => ({ ex, sets: S(2, 15, 60), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
+      },
+      {
         id: 'baar-daily', name: 'Baar(日常)',
         note: 'Baar プロトコルだけの短いメニュー(10分ほど)。トレーニングから6時間以上あけて、家や職場で。道具がなくてもできる種目はガイドに',
         items: [
           { ex: 'care-baar-protocol', sets: baarPlans() },
-        ],
-      },
-      {
-        id: 'care1', name: '肩のケア',
-        note: '[フリー] 肩の外旋、フェイスプル、Yレイズ、プルアパート [マシン] スキャプラプルアップ(懸垂のバーで)',
-        items: [
-          { ex: 'care-side-lying-er', sets: S(2, 15, 45) },
-          { ex: 'sh-face-pull', sets: S(2, 15, 45) },
-          { ex: 'care-db-y-raise', sets: S(2, 12, 45) },
-          { ex: 'care-band-pull-apart', sets: S(2, 15, 45) },
-          { ex: 'care-scap-pullup', sets: S(2, 8, 45) },
         ],
       },
     ],
