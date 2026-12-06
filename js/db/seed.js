@@ -11,6 +11,9 @@ export const DEFAULT_GEAR = [
   { id: 'gear-trapbar', name: 'トラップバー', barWeight: 25 },
 ];
 
+// 版15:ストレッチは動きながら行う(ダイナミックストレッチ)ので、記録の型を「時間」から「回数」に(依頼者)
+const STRETCH_REPS_V15 = new Set(["sh-trx-hang-stretch", "sh-trx-streamline-stretch", "sh-bar-hang-stretch", "sh-bar-streamline-stretch", "sh-doorway-stretch", "sh-sleeper-stretch", "sh-wall-ir-stretch", "sh-wall-er-stretch", "care-foam-roller-ext", "care-sphinx"]);
+
 // 版14:名前の変更(利用者が名前を変えていなければ新しい名前にする。記録は id でつながる)
 const RENAMES_V14 = {
   'glute-single-leg-bridge': ['シングルレッグ・ヒップリフト', 'ヒップリフト'],
@@ -55,6 +58,7 @@ export async function seedIfNeeded() {
       // 版13:スクワットジャンプを「自重+加重」に(重りを持って跳ぶこともあるため。重り0で自重。利用者が変えていなければ)
       if (done < 13 && cur.builtin && cur.id === 'plyo-squat-jump' && cur.recordType === 'reps') upd = { ...(upd || cur), recordType: 'bw_plus' };
       if (done < 14 && cur.builtin && RENAMES_V14[cur.id] && cur.name === RENAMES_V14[cur.id][0]) upd = { ...(upd || cur), name: RENAMES_V14[cur.id][1] };
+      if (done < 15 && cur.builtin && STRETCH_REPS_V15.has(cur.id) && cur.recordType === 'time') upd = { ...(upd || cur), recordType: 'reps' };
       if (upd) await s.putExercise(upd);
       continue;
     }

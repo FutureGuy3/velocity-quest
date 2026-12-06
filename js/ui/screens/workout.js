@@ -27,10 +27,10 @@ import { keepScreenOn, allowScreenOff } from '../components/wakeLock.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restText } from '../components/pads.js';
 import {
   getWorkout, saveWorkout, listSets, saveSet, deleteSet, addSet, getExerciseMap, getGear,
-  getLastSets, getBestSet, addWorkoutItems, removeWorkoutItem, finishWorkout, deleteWorkout,
+  getBestSet, getRecentItemSessions, addWorkoutItems, removeWorkoutItem, finishWorkout, deleteWorkout,
   workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
-  changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt, getRecentExerciseSessions,
+  changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt,
   applyRoutineListEdit,
 } from '../../db/repo.js';
 import {
@@ -125,7 +125,8 @@ export async function renderWorkout({ params }) {
   let exMap = await getExerciseMap();
   let sets = await listSets(w.id);
   const gearCache = new Map();
-  const info = new Map();        // exerciseId → { last, best }
+  const info = new Map();        // exerciseId → { best, memos }
+  const itemInfo = new Map();    // itemKey → { last, recent }(前回までの記録。ルーティンの同じ種目を優先。0.32.0)
   const trials = new Map();      // itemKey → trial
   const activeSet = new Map();   // itemKey → setId
   const cardEls = new Map();     // itemKey → element
@@ -138,11 +139,14 @@ export async function renderWorkout({ params }) {
       if (!ex) continue;
       if (!info.has(ex.id)) {
         info.set(ex.id, {
-          last: await getLastSets(ex.id, { excludeWorkoutId: w.id }),
           best: await getBestSet(ex.id, ex.recordType, { excludeWorkoutId: w.id }),
           memos: await getRecentExerciseMemos(ex.id, { excludeWorkoutId: w.id }),
-          recent: await getRecentExerciseSessions(ex.id, { excludeWorkoutId: w.id, limit: 3 }),
         });
+      }
+      const ii = itemInfo.get(it.key);
+      if (!ii || ii.exerciseId !== it.exerciseId) {
+        const recent = await getRecentItemSessions(w, it, { limit: 3 });
+        itemInfo.set(it.key, { exerciseId: it.exerciseId, recent, last: recent[0]?.sets || [] });
       }
       if (ex.gearId && !gearCache.has(ex.gearId)) gearCache.set(ex.gearId, await getGear(ex.gearId));
       if (ex.recordType === 'trials' && !trials.has(it.key)) trials.set(it.key, await getWorkoutTrial(w.id, it.key));
@@ -416,7 +420,7 @@ export async function renderWorkout({ params }) {
         // 空の欄は、このセットの前のセット(なければ前回の記録)の値から始める
         const mine = itemSets(it.key);
         const before = mine.slice(0, mine.indexOf(set)).reverse().find((x) => (side ? x[side]?.[field] : x[field]) != null);
-        const lastRec = (info.get(it.exerciseId)?.last || []).find((x) => x[field] != null);
+        const lastRec = (itemInfo.get(it.key)?.last || []).find((x) => x[field] != null);
         const start = before ? (side ? before[side][field] : before[field]) : lastRec?.[field] ?? null;
         openValuePad({
           title: `${ex?.name ?? ''} · セット ${setLabel(it, set)} · ${label}`,
@@ -518,7 +522,7 @@ export async function renderWorkout({ params }) {
     const mine = itemSets(it.key);
     const active = pickActive(it);
     const gear = ex.gearId ? gearCache.get(ex.gearId) : null;
-    const inf = info.get(ex.id) || {};
+    const inf = { ...(info.get(ex.id) || {}), recent: itemInfo.get(it.key)?.recent || [] };
 
     // 重さの内訳(バーのある種目)/実負荷(自重系)
     const derived = h('div', {});

@@ -1,70 +1,12 @@
 import { baarPlans } from './recordTypes.js';
-// 水泳選手(スプリント)向けのルーティンのプリセット。選ぶと、自由に直せるルーティンとして作られる。
+// ルーティンのプリセット。選ぶと、自由に直せるルーティンとして作られる。
 // 重さは空にしてあり、記録するときに前回の値が入る。休憩は秒。
-// 書き方:種目 id、sets(セットの予定の配列)、pap、linkNext('superset' | 'pap' で次の種目とつなぐ)
+// 書き方:種目 id、sets(セットの予定の配列)、pap、linkNext('superset' | 'pap' | 'contrast' で次の種目とつなぐ)
 
 const W = (reps, rest = 60, extra = {}) => ({ warmup: true, reps, restSec: rest, ...extra });
 const S = (n, reps, rest, extra = {}) => Array.from({ length: n }, () => ({ warmup: false, reps, restSec: rest, ...extra }));
-
-export const PRESETS = [
-  {
-    id: 'upper',
-    name: '上半身',
-    note: 'プル強化が中心。加重懸垂 → 自重懸垂(PAP ペア)、プルダウンとプッシュダウンのスーパーセット、フェイスプル、ショルダープレス',
-    items: [
-      { ex: 'back-pullup-weighted', sets: [W(5, 60, { added: 0 }), ...S(3, 3, 180)], pap: true, linkNext: 'pap' },
-      { ex: 'back-pullup-bw', sets: S(1, 5, 120) },
-      { ex: 'back-straight-arm-pulldown', sets: S(3, 10, 60), linkNext: 'superset' },
-      { ex: 'arm-tri-pushdown', sets: S(3, 12, 60) },
-      { ex: 'sh-face-pull', sets: S(2, 15, 60) },
-      { ex: 'sh-db-press', sets: S(3, 8, 90) },
-    ],
-  },
-  {
-    id: 'lower',
-    name: '下半身',
-    note: 'スタートとキック。垂直跳びで調子を確かめ、疲れる前にジャンプ(アンクルホップ、ボックスジャンプ)、スミス・スクワット → スミスRDL(続けて)、ダンベルの片脚、キックの補強',
-    items: [
-      { ex: 'test-vertical-jump', sets: [] },
-      { ex: 'plyo-ankle-hop', sets: Array.from({ length: 3 }, () => ({ warmup: false, contacts: 20, restSec: 60 })) },
-      { ex: 'plyo-box-jump', sets: S(3, 3, 90) },
-      { ex: 'leg-smith-squat', sets: [W(8, 60), W(5, 90), ...S(3, 3, 180)] },
-      { ex: 'leg-smith-rdl', sets: S(3, 5, 120) },
-      { ex: 'leg-db-bulgarian', sets: S(3, 6, 90) },
-      { ex: 'leg-extension', sets: S(2, 12, 60) },
-      { ex: 'glute-hip-adduction', sets: S(2, 15, 60) },
-    ],
-  },
-  {
-    id: 'full1',
-    name: '全身1',
-    note: 'パワー(スタート・プル)。立ち幅跳び、ジャンプスクワット、加重懸垂 → 自重懸垂(PAP ペア)、ヒップスラスト、ストレートアームプルダウン(速く)、体幹',
-    items: [
-      { ex: 'test-standing-long-jump', sets: [] },
-      { ex: 'leg-bb-jump-squat', sets: [W(5, 60), ...S(4, 3, 120)] },
-      { ex: 'back-pullup-weighted', sets: S(3, 3, 180), pap: true, linkNext: 'pap' },
-      { ex: 'back-pullup-bw', sets: S(1, 5, 120) },
-      { ex: 'glute-smith-hip-thrust', sets: S(3, 5, 120) },
-      { ex: 'back-straight-arm-pulldown', sets: S(3, 6, 90) },
-      { ex: 'core-hanging-leg-raise', sets: S(3, 10, 60) },
-    ],
-  },
-  {
-    id: 'full2',
-    name: '全身2',
-    note: '筋力と補強(キック・プル・ターン)。スクワット、ラットプルダウン、チェストプレス、レッグプレス、レッグカール、カーフレイズ、体幹',
-    items: [
-      { ex: 'test-vertical-jump', sets: [] },
-      { ex: 'leg-smith-squat', sets: [W(8, 60), ...S(3, 5, 150)] },
-      { ex: 'back-machine-pulldown', sets: S(3, 8, 90) },
-      { ex: 'chest-machine-press', sets: S(3, 8, 90) },
-      { ex: 'leg-press', sets: S(3, 10, 90) },
-      { ex: 'leg-curl', sets: S(2, 12, 60) },
-      { ex: 'leg-calf-raise', sets: S(2, 15, 60) },
-      { ex: 'core-plank', sets: Array.from({ length: 2 }, () => ({ warmup: false, seconds: 45, restSec: 60 })) },
-    ],
-  },
-];
+/** 回数をセットごとに変える(5-4-3-2-1 など) */
+const R = (repsList, rest) => repsList.map((reps) => ({ warmup: false, reps, restSec: rest }));
 
 /* ======================= 時期と目的で選ぶプリセット(段階3) =======================
  * 筋トレの経験がない人(まずはマスターズの仲間)が、①導入 → ②筋力 → ③パワー変換 → ④試合前 と順に進める。
@@ -261,13 +203,60 @@ export const PRESET_GROUPS = [
     ],
   },
   {
+    // 0.32.0:段階1の経験者向け(上半身・下半身・全身1・全身2)を、依頼者のマケボイ・プリセットに置き換えた
     id: 'expert',
-    title: '経験者向け(スプリント)',
+    title: 'マケボイ(経験者向け)',
     period: '筋トレに慣れている人',
-    aim: '筋力とパワーを組み合わせた、スプリントの選手向けのメニューです(段階1で作ったもの)。',
-    rules: ['重さ・回数は自分の経験に合わせて直してください'],
+    aim: 'マケボイの設計をもとに、一般のジムで行えるようにしたメニューです。A は加重懸垂を中心にした上半身、B はスタートの飛び込みを高める下半身の最大筋力と、背中を厚く支える水平に引く動きが中心です。',
+    rules: [
+      'A(土台構築)と B を交互に約3か月。そのあと A(最大筋力)と B を交互に行います',
+      '加重懸垂はニュートラルグリップ(手のひらを向かい合わせ)で。肘が外へ開くのを防ぎ、水中のプルに近い角度で引けます',
+      'A(最大筋力)の加重懸垂は 5-4-3-2-1回で、1セットごとに2.5kg ずつ上乗せします。そのあとバックオフとして 5回 × 3セット',
+      'トラップバー・デッドリフト ⇄ カウンタームーブメントジャンプは PAP 交互で行います',
+      '器具がないときは、トレーニング中の「種目を変更する」で入れ替えます:トラップバー・デッドリフト → スミス・ルーマニアンデッドリフト、シールロー → マシン・ローイング、アブローラー → TRX・フォールアウト',
+      'それぞれの種目のねらいは「考え方を読む」にあります',
+    ],
     next: '',
-    presets: PRESETS,
+    presets: [
+      {
+        id: 'mcevoy-a-base', name: 'マケボイA(土台構築)',
+        note: 'スキャプラ・プルアップ、加重懸垂 4回 × 8セット、ダンベル・ベンチプレス、ストレートアームプルダウン、アブローラー、オーバーヘッドシュラッグ',
+        items: [
+          { ex: 'care-scap-pullup', sets: S(2, 8, 60) },
+          { ex: 'back-pullup-weighted', sets: S(8, 4, 120) },
+          { ex: 'chest-db-bench', sets: S(3, 8, 120) },
+          { ex: 'back-straight-arm-pulldown', sets: S(3, 10, 90) },
+          { ex: 'core-ab-roller', sets: S(3, 8, 90) },
+          { ex: 'sh-db-oh-shrug', sets: S(2, 10, 60) },
+        ],
+      },
+      {
+        id: 'mcevoy-a-max', name: 'マケボイA(最大筋力)',
+        note: 'スキャプラ・プルアップ、加重懸垂 5-4-3-2-1回、加重懸垂(バックオフ)5回 × 3セット、ダンベル・ベンチプレス、ストレートアームプルダウン、アブローラー、オーバーヘッドシュラッグ',
+        items: [
+          { ex: 'care-scap-pullup', sets: S(2, 8, 60) },
+          { ex: 'back-pullup-weighted', sets: R([5, 4, 3, 2, 1], 180) },
+          { ex: 'back-pullup-weighted', sets: S(3, 5, 120) },
+          { ex: 'chest-db-bench', sets: S(3, 5, 150) },
+          { ex: 'back-straight-arm-pulldown', sets: S(3, 8, 90) },
+          { ex: 'core-ab-roller', sets: S(3, 8, 90) },
+          { ex: 'sh-db-oh-shrug', sets: S(2, 10, 60) },
+        ],
+      },
+      {
+        id: 'mcevoy-b', name: 'マケボイB',
+        note: 'トラップバー・デッドリフト ⇄ カウンタームーブメントジャンプ(PAP 交互)、ケトルベル・スイング、シールロー、加重懸垂 5回 × 3セット、ブルガリアンスクワット、ケーブル・ツイスト',
+        items: [
+          { ex: 'leg-trapbar-deadlift', sets: [W(5, 90), ...S(3, 5, 180)], pap: true, linkNext: 'contrast' },
+          { ex: 'plyo-cmj', sets: S(3, 3, 120) },
+          { ex: 'glute-kb-swing', sets: S(3, 10, 90) },
+          { ex: 'back-bb-seal-row', sets: S(3, 6, 120) },
+          { ex: 'back-pullup-weighted', sets: S(3, 5, 150) },
+          { ex: 'leg-db-bulgarian', sets: S(3, 6, 120) },
+          { ex: 'core-cable-twist', sets: S(2, 6, 60) },
+        ],
+      },
+    ],
   },
 ];
 

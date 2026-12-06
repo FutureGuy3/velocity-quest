@@ -26,7 +26,7 @@ const GUIDE_FOR_GROUP = {
   p2: ['strength-speed', '最大筋力 = スピードではない'],
   p3: ['pap', 'PAP の使い方'],
   care: ['baar', 'Baar プロトコル'],
-  expert: ['pap', 'PAP の使い方'],
+  expert: ['mcevoy-presets', 'マケボイ・プリセットの使い方'],
 };
 
 export function choosePreset() {

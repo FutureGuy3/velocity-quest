@@ -297,7 +297,7 @@ function pickValues(src) {
  * plans が無いときは count 個、前回の値だけで作る。
  */
 async function plannedSets(workout, item, plans, startOrder, count = 1) {
-  const lastAll = await getLastSets(item.exerciseId, { excludeWorkoutId: workout.id });
+  const lastAll = await getLastItemSets(workout, item);
   const lastWork = lastAll.filter((x) => !x.warmup);
   const lastWarm = lastAll.filter((x) => x.warmup);
   const lastMode = lastAll[0]?.sideMode;
@@ -371,7 +371,7 @@ export async function startWorkout({ routineId = null, date = null, swimPart = n
       it.baar = { part: it.baar?.part || last.part || BAAR.part, purpose: it.baar?.purpose || last.purpose || BAAR.purpose, supplement: false };
     }
     if (!ex || ex.recordType === 'trials') continue;
-    const last = await getLastSets(it.exerciseId, { excludeWorkoutId: w.id });
+    const last = await getLastItemSets(w, it);
     const sideMode = last[0]?.sideMode || 'both';
     it.sideMode = sideMode;
     const sets = await plannedSets(w, { ...it, sideMode }, it.setPlans || [], order, 1);
@@ -457,12 +457,43 @@ export async function getRecentExerciseSessions(exerciseId, { excludeWorkoutId =
   const out = [];
   for (const w of await listWorkouts()) {
     if (w.id === excludeWorkoutId || !(w.items || []).some((it) => it.exerciseId === exerciseId)) continue;
-    const sets = (await listSets(w.id)).filter((s) => s.exerciseId === exerciseId && s.done);
+    const sets = (await listSets(w.id)).filter((s) => s.exerciseId === exerciseId && s.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     if (!sets.length) continue;
     out.push({ date: w.date, workoutId: w.id, sets });
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/**
+ * 前回までの記録を、ルーティンの中の同じ種目ごとに探す(0.32.0)。
+ * 同じルーティンから始めた練習のうち、ルーティンの同じ種目(fromRoutineKey)で、同じ種目 id のセットを新しい順に返す。
+ * 並べ替え・種目の変更をしても、ルーティンのどの種目から始めたかの印でつながる。
+ * 見つからなければ(ルーティンなしで始めた・初めてのルーティン・途中で足した種目)、今までどおり種目全体から探す。
+ * 同じ種目を別のメニュー(例:加重懸垂を A と B で回数を変えて)で行っても、前回の値が混ざらないようにするため。
+ */
+export async function getRecentItemSessions(workout, item, { limit = 3 } = {}) {
+  const routineId = workout?.routineId;
+  const rkey = item?.fromRoutineKey;
+  if (routineId && rkey) {
+    const out = [];
+    for (const w of await listWorkouts()) {
+      if (w.id === workout.id || w.routineId !== routineId) continue;
+      const src = (w.items || []).find((it) => it.fromRoutineKey === rkey && it.exerciseId === item.exerciseId);
+      if (!src) continue;
+      const sets = (await listSets(w.id)).filter((s) => s.itemKey === src.key && s.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      if (!sets.length) continue;
+      out.push({ date: w.date, workoutId: w.id, sets });
+      if (out.length >= limit) break;
+    }
+    if (out.length) return out;
+  }
+  return getRecentExerciseSessions(item.exerciseId, { excludeWorkoutId: workout?.id ?? null, limit });
+}
+
+/** 前回のセット(ルーティンの同じ種目を優先。getRecentItemSessions を参照) */
+export async function getLastItemSets(workout, item) {
+  return (await getRecentItemSessions(workout, item, { limit: 1 }))[0]?.sets || [];
 }
 
 /** その種目の過去のメモ(日付つき、新しい順に limit 件)。今の練習は除く */

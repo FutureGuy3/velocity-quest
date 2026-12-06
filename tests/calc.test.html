@@ -189,7 +189,8 @@ for (const g of SWIM_PRESET_GROUPS) for (const pr of g.presets) {
 // ジムのプリセット:種目は初期データにある。ケアのグループ以外にケアの種目を入れない(依頼者の決定 0.28.0)。導入・筋力はマシンとストレッチエリアだけ
 for (const g of PRESET_GROUPS) for (const pr of g.presets) {
   eq(`ジムのプリセット ${pr.name}:種目はすべて初期データにある`, pr.items.filter((it) => !EX[it.ex]).map((it) => it.ex), []);
-  if (g.id !== 'care') eq(`ジムのプリセット ${pr.name}:ケアの種目を入れない`, pr.items.filter((it) => EX[it.ex]?.bodyPart === 'ケア').map((it) => it.ex), []);
+  // マケボイ(expert)は依頼者の指定で、加重懸垂のウォームアップにスキャプラ・プルアップ(ケア)を入れている
+  if (g.id !== 'care' && g.id !== 'expert') eq(`ジムのプリセット ${pr.name}:ケアの種目を入れない`, pr.items.filter((it) => EX[it.ex]?.bodyPart === 'ケア').map((it) => it.ex), []);
   // スミスは連続20分の制限があるので、① 〜 ④ ではスミスの種目(と PAP 交互の相手)を1か所にまとめる(0.29.0)
   if (['p1', 'p2', 'p3', 'p4'].includes(g.id)) {
     const idx = pr.items.map((it, k) => (EX[it.ex]?.equipment === 'スミス' || (k > 0 && pr.items[k - 1].linkNext === 'contrast' && EX[pr.items[k - 1].ex]?.equipment === 'スミス')) ? k : -1).filter((k) => k >= 0);
