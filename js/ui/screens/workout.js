@@ -1,5 +1,5 @@
 // トレーニング記録(記録中/過去の練習の編集)
-import { h, icon, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateShort, formatDateAuto, FACE_COLORS } from '../dom.js';
+import { h, icon, foldToggle, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateShort, formatDateAuto, FACE_COLORS } from '../dom.js';
 import { openReorder } from '../components/reorder.js';
 import { openPicker } from '../components/picker.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
@@ -51,6 +51,9 @@ function baarSinceShort(at) {
   return `前回の Baar から${Math.floor(mins / 60)}時間${mins >= 360 ? '' : '(6時間未満)'}`;
 }
 
+/** ジムタブの「ルーティンなしで開始」「日付を選んで記録」を出すか(既定は隠す。アプリを開いている間は覚えておく) */
+let gymExtrasOpen = false;
+
 export async function renderWorkoutStart() {
   const [active, routines, lastDates, baarIds, lastBaarAt] = await Promise.all([getActiveWorkout(), listRoutines(), getRoutineLastDates(), listBaarExerciseIds(), getLastBaarDoneAt()]);
   const baarSet = new Set(baarIds);
@@ -93,7 +96,8 @@ export async function renderWorkoutStart() {
     await deleteWorkout(active.id); toast('破棄しました'); renderWorkoutStart();
   };
   mount(h('div', {},
-    h('header', { class: 'topbar' }, h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, 'ジム')),
+    h('header', { class: 'topbar' }, h('div', { class: 'topbar-title' }, h('div', { class: 'topbar-title-row' }, h('h1', { class: 'topbar-h' }, 'ジム'),
+      foldToggle({ open: gymExtrasOpen, label: '「ルーティンなしで開始」と「日付を選んで記録」', onToggle: () => { gymExtrasOpen = !gymExtrasOpen; renderWorkoutStart(); } }))),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': '種目の管理', onclick: () => openPicker({ mode: 'manage', context: '登録・編集・非表示' }) }, icon('listEdit'))),
     active ? h('section', { class: 'active-card', 'aria-label': '記録中のトレーニング' },
       h('div', {},
@@ -103,10 +107,10 @@ export async function renderWorkoutStart() {
       h('div', { class: 'row' },
         h('button', { class: 'btn btn-primary', onclick: () => navigate(`/workout/${active.id}`) }, '再開'),
         h('button', { class: 'btn btn-ghost', onclick: discard }, '破棄'))) : null,
-    // ルーティンを使わない始め方を先に
-    h('div', { class: 'stack', style: { paddingTop: '8px' } },
+    // ルーティンを使わない始め方(普段は使わないので、見出しの右のボタンで出す)
+    gymExtrasOpen ? h('div', { class: 'stack', style: { paddingTop: '8px' } },
       h('button', { class: 'btn btn-dashed btn-block', onclick: () => start(null) }, 'ルーティンなしで開始'),
-      h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)')),
+      h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)')) : null,
     h('div', { class: 'section-head' }, h('h2', {}, 'ルーティン'),
       h('div', { style: { display: 'flex', gap: '16px' } },
         routines.length ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンの並べ替え・削除', onclick: reorderList }, icon('grip', 20)) : null,

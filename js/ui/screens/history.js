@@ -23,9 +23,13 @@ function hhmm(iso) {
 
 /** 選んで書き出す:選択中かどうかと、選んだ記録(画面を描き直しても残す) */
 const pick = { on: false, ids: new Set(), extras: true };
+/** 一覧の絞り込み(すべて / ジム / スイム)。アプリを開いている間は覚えておく */
+let kindFilter = 'all';
+const KIND_FILTERS = [['all', 'すべて'], ['gym', 'ジム'], ['pool', 'スイム']];
 
 export async function renderHistory() {
-  const rows = await listHistory();
+  const allRows = await listHistory();
+  const rows = kindFilter === 'all' ? allRows : allRows.filter((r) => r.kind === kindFilter);
   const exMap = await getExerciseMap();
   const recordTypeOf = (id) => exMap.get(id)?.recordType;
   const metas = await Promise.all(rows.map(async (r) => {
@@ -57,7 +61,7 @@ export async function renderHistory() {
 
   // 消えた記録は選択から外す
   const keyOf = (r) => `${r.kind}:${r.item.id}`;
-  const exists = new Set(rows.map(keyOf));
+  const exists = new Set(allRows.map(keyOf));
   for (const k of [...pick.ids]) if (!exists.has(k)) pick.ids.delete(k);
 
   async function doExport() {
@@ -96,16 +100,22 @@ export async function renderHistory() {
   mount(h('div', { class: pick.on ? 'picking' : '' },
     h('header', { class: 'topbar' },
       h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, pick.on ? '書き出す記録を選ぶ' : '履歴')),
-      rows.length ? h('button', {
+      allRows.length ? h('button', {
         class: 'btn btn-ghost', type: 'button',
         onclick: () => { pick.on = !pick.on; if (!pick.on) pick.ids.clear(); renderHistory(); },
       }, pick.on ? 'やめる' : '選んで書き出す') : null),
     pick.on ? h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } },
       '別のスマホで記録した日の分を、いつものスマホに足すための書き出しです。読み込む側では、設定の「読み込む」でこのファイルを選ぶと、その端末の記録は消さずに足されます。') : null,
+    allRows.length ? h('div', { class: 'segmented hist-filter', role: 'radiogroup', 'aria-label': '表示する記録' },
+      KIND_FILTERS.map(([k, label]) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(kindFilter === k),
+        onclick: () => { kindFilter = k; renderHistory(); },
+      }, label))) : null,
     rows.length ? groups.map((g) => [
       h('h2', { class: 'month-head' }, g.key),
       h('div', { class: 'stack' }, g.rows.map(row)),
-    ]) : h('p', { class: 'empty' }, 'まだ記録がありません。ジムやスイムの記録を終えると、ここに日付ごとに並びます。'),
+    ]) : h('p', { class: 'empty' }, allRows.length ? `${kindFilter === 'gym' ? 'ジム' : 'スイム'}の記録はまだありません。`
+      : 'まだ記録がありません。ジムやスイムの記録を終えると、ここに日付ごとに並びます。'),
     pick.on ? h('div', { class: 'pick-bar' },
       h('label', { class: 'pick-extra' },
         h('input', { type: 'checkbox', checked: pick.extras, onchange: (e) => { pick.extras = e.target.checked; } }),

@@ -58,6 +58,14 @@ const PATHS = {
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/>',
 };
 
+/** 見出しの文字の右に置く、普段使わない部分の表示・非表示を切り替えるボタン(∨ / ∧) */
+export function foldToggle({ open, label, onToggle }) {
+  return h('button', {
+    type: 'button', class: 'icon-btn fold-toggle', 'aria-expanded': String(open),
+    'aria-label': `${label}を${open ? '隠す' : '表示する'}`, onclick: onToggle,
+  }, icon(open ? 'up' : 'down', 20));
+}
+
 export function icon(name, size = 20, strokeWidth = 2) {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('width', size);
