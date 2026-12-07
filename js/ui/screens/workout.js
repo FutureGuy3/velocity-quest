@@ -876,21 +876,27 @@ export async function renderWorkout({ params }) {
       undone ? `未完了のセット ${undone} は記録に残りません` : '',
       differs ? '種目の並び・PAP・休憩がルーティンと違います' : '',
     ].filter(Boolean).join('。');
+    const left = undone ? `(未完了のセット ${undone} は記録に残りません)` : '';
     const finish = async (apply) => {
       await flush();
       if (apply) await applyWorkoutToRoutine(w);
       await finishWorkout(w.id);
-      if (poolHome) { toast(apply ? `${partLabel}を終えました。ルーティンにも反映しました` : `${partLabel}を終えました`); navigate(poolHome, { replace: true }); return; }
-      toast(apply ? 'お疲れさまでした。ルーティンにも反映しました' : 'お疲れさまでした');
+      if (poolHome) { toast(apply ? `${partLabel}を終えました。ルーティンにも反映しました` : `${partLabel}を終えました${left}`); navigate(poolHome, { replace: true }); return; }
+      toast(apply ? 'お疲れさまでした。ルーティンにも反映しました' : `お疲れさまでした${left}`);
       navigate(`/history/${w.id}`, { replace: true });
     };
+    // ルーティンと違うときだけ、反映するかを選ぶ。それ以外は「終了」一発で終える
+    if (!differs) {
+      // 1セットも終えていないとき(押し間違い)だけは確かめる
+      if (!doneCount && !confirm('完了したセットがありません。終了しますか?')) return;
+      await finish(false);
+      return;
+    }
     actionSheet({
       title: `${poolHome ? partLabel : 'トレーニング'}を終了します。${note}`,
-      actions: differs ? [
+      actions: [
         { label: '終了してルーティンにも反映', onSelect: () => finish(true) },
         { label: '終了(ルーティンは変えない)', onSelect: () => finish(false) },
-      ] : [
-        { label: '終了する', onSelect: () => finish(false) },
       ],
     });
   }
