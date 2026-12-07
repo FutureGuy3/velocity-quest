@@ -43,8 +43,12 @@ export function choosePreset() {
       return h('div', { class: 'preset-list' },
         h('p', { class: 'hint' }, '筋トレが初めての人は「① 導入」から始め、目安に合わせて ② → ③ → ④ と進めます。週2回なら A と B を交互に行います。作ったあと、種目・回数・休憩は自由に直せます。'),
         h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('goals') }, '考え方を読む:筋トレは目的でやり方が変わる'),
-        PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
-          h('div', { class: 'trial-head' }, h('h2', {}, g.title), h('span', { class: 'label' }, g.period)),
+        // 時期ごとに折りたたむ(見出しを押すと、説明とプリセットが開く・閉じる)。ガイドの折りたたみと同じ形
+        PRESET_GROUPS.map((g) => h('details', { class: 'card preset-group', 'aria-label': g.title },
+          h('summary', {},
+            h('div', { class: 'trial-head' }, h('h2', {}, g.title), h('span', { class: 'label' }, g.period)),
+            h('span', { class: 'guide-chev', 'aria-hidden': 'true' })),
+          h('div', { class: 'preset-group-body' },
           h('p', { class: 'preset-aim' }, g.aim),
           h('ul', { class: 'preset-rules' }, g.rules.map((r) => h('li', {}, r))),
           g.next ? h('p', { class: 'hint' }, `次に進む目安:${g.next}`) : null,
@@ -53,7 +57,7 @@ export function choosePreset() {
             type: 'button', class: 'preset-row', onclick: () => make(p),
           },
           h('span', { class: 'info' }, h('span', { class: 'name' }, p.name), h('span', { class: 'meta' }, `${p.items.length}種目 · ${p.note}`)),
-          h('span', { class: 'preset-make' }, '作る')))))));
+          h('span', { class: 'preset-make' }, '作る'))))))));
     },
   });
 }

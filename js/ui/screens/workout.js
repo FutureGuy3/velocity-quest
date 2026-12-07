@@ -228,6 +228,11 @@ export async function renderWorkout({ params }) {
     setTimeout(() => cardEls.get(item.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   }
 
+  // 休憩が「なし」(0秒)のときはタイマーを動かさず、次の種目だけ知らせる
+  const startRest = (sec, opts) => {
+    if (sec > 0) timer.start(sec, opts);
+    else if (opts.next) timer.cue(`次:${opts.next}`);
+  };
   async function toggleDone(it, set, { noRest = false } = {}) {
     set.done = !set.done;
     await saveSet(set);
@@ -257,7 +262,7 @@ export async function renderWorkout({ params }) {
       // 次に行う種目:相手に本番のセットが残っていれば相手、なければ自分、どちらも終わりなら次の種目
       const other = it === heavy ? fast : heavy;
       const target = workLeft(other) ? other : workLeft(it) ? it : after;
-      timer.start(it === heavy ? PAP_REST_SEC : rest, { label: it === heavy ? '休憩 · PAP' : '休憩', pap: it === heavy, next: nameOf(target) });
+      startRest(it === heavy ? PAP_REST_SEC : rest, { label: it === heavy ? '休憩 · PAP' : '休憩', pap: it === heavy, next: nameOf(target) });
       redrawCard(it);
       if (target && target !== it) focusNext(target);
       return;
@@ -276,7 +281,7 @@ export async function renderWorkout({ params }) {
         return;
       }
       const again = chain.find(hasUndone);
-      timer.start(rest, { label: '休憩 · スーパーセット', next: nameOf(again || after) });
+      startRest(rest, { label: '休憩 · スーパーセット', next: nameOf(again || after) });
       redrawCard(it);
       if (again) focusNext(again); else if (after) focusNext(after);
       return;
@@ -289,7 +294,7 @@ export async function renderWorkout({ params }) {
     if (it.pap && !set.warmup) {
       timer.start(PAP_REST_SEC, { label: '休憩 · PAP', pap: true, next: allDone ? nameOf(nextItem) : null, auto, from: it.key });
     } else {
-      timer.start(rest, { label: '休憩', next: allDone ? nameOf(nextItem) : null, auto, from: it.key });
+      startRest(rest, { label: '休憩', next: allDone ? nameOf(nextItem) : null, auto, from: it.key });
     }
     if (allDone && nextItem) { redrawCard(it); focusNext(nextItem); return; }
     redrawCard(it);
@@ -317,7 +322,7 @@ export async function renderWorkout({ params }) {
     });
   }
   function restMenu(it) {
-    openRestPicker({
+    openRestPicker({ allowZero: true,
       title: `${nameOf(it)} の休憩(まだ完了していないセット)`, value: restOf(it),
       onDone: async (s) => {
         it.restSec = s;

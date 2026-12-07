@@ -133,7 +133,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
       title: ex?.name,
       actions: [
         { label: '種目を変更する', onSelect: () => changeExercise(it) },
-        ex?.recordType !== 'trials' && !it.pap && { label: '休憩をまとめて変える', onSelect: () => openRestPicker({
+        ex?.recordType !== 'trials' && !it.pap && { label: '休憩をまとめて変える', onSelect: () => openRestPicker({ allowZero: true,
           title: `${ex?.name} のすべてのセットの休憩`, value: it.restSec,
           onDone: (s) => { it.restSec = s; it.setPlans.forEach((p) => { p.restSec = s; }); touch(); draw(true); },
         }) },
@@ -200,7 +200,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
         disabled: papFixed,
         onclick: (e) => {
           const btn = e.currentTarget;
-          openRestPicker({
+          openRestPicker({ allowZero: true,
             title: `${ex.name} · セット ${label} のあとの休憩`, value: p.restSec ?? it.restSec,
             onDone: (s) => { p.restSec = s; btn.textContent = restShort(s); touch(); },
           });

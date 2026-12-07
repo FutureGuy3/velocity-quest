@@ -18,6 +18,51 @@ const SHOULDER_CARE = ['care-band-er', 'care-band-ir', 'care-band-scaption', 'ca
 const T = (n, sec, rest) => Array.from({ length: n }, () => ({ warmup: false, seconds: sec, restSec: rest }));
 
 export const PRESET_GROUPS = [
+  // 0.34.0:ケアはどの時期でも使うので一番上に(依頼者の希望)
+  {
+    id: 'care',
+    title: 'ケア(肩・腱)',
+    period: 'いつでも(ほかのメニューに足して)',
+    aim: '水泳で負担のかかる肩まわりを整えるメニューです。短い時間で、ほかのメニューの最後や家でも行えます。',
+    rules: [
+      '肩の7種目は、どれも15回。トレーニングや泳ぐ前のウォームアップなら各1セット(種目の間は30秒)。ケアが目的なら、7種目を休まず続けて2周(1周ごとに1分休む)',
+      '「肩のケア・ウォームアップ(徹底版)」は16種目を休まず続けて1周。時間のある日や、大事な練習・試合の前に',
+      '痛みのない範囲で行います',
+      '腱(肘・肩・膝など)を強くする・痛みをやわらげる Baar プロトコルは、トレーニングに足す(最初に入ります)か、「Baar(日常)」でトレーニングから6時間以上あけて行います',
+    ],
+    next: '',
+    presets: [
+      {
+        id: 'care-warmup', name: '肩のウォームアップ',
+        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。各1セット',
+        items: SHOULDER_CARE.map((ex) => ({ ex, sets: S(1, 15, 30) })),
+      },
+      {
+        id: 'care1', name: '肩のケア',
+        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。7種目を続けて2周(サーキット)',
+        // 7種目をスーパーセットでつなぐ(続けて行い、最後の種目のあとに1分休んで2周目)
+        items: SHOULDER_CARE.map((ex, i, a) => ({ ex, sets: S(2, 15, 60), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
+      },
+      {
+        // 0.33.0:依頼者のメニュー。16種目をスーパーセットでつなぎ、休まず続けて1周(0.34.0 で休憩を「なし」に)
+        id: 'care-thorough', name: '肩のケア・ウォームアップ(徹底版)',
+        note: '3-Wayアームスイング(全体の血流を上げる)、クロスボディ・ストレッチ(肩の後ろ)、ウォール・インターナルストレッチ(内旋。詰まり感がない範囲で)、前腕ピン＆ストレッチ(手首の回旋)、肘ピン＆ストレッチ(肘の曲げ伸ばし)、脇締めエクスターナル(負荷なしで関節の位置を整える)、オーバーヘッド・ラットストレッチ(前後)、オーバーヘッド・サイドラットストレッチ(左右)、TRX・スーパーマン、TRX・ストリームラインリーチ、ストレッチポール・エクステンション(5〜8か所をじっくり)、バンド・インターナル、バンド・エクスターナル、バンド・スキャプション、Yレイズ、スキャプラ・プッシュアップ(前鋸筋を働かせる)。16種目を休まず続けて1周',
+        items: [
+          ['care-arm-swing-3way', 30], ['sh-cross-body-stretch', 30], ['sh-wall-ir-stretch', 30], ['care-forearm-pin-stretch', 50],
+          ['care-elbow-pin-stretch', 10], ['care-tucked-er', 30], ['sh-oh-lat-stretch', 30], ['sh-oh-side-lat-stretch', 30],
+          ['sh-trx-superman', 30], ['sh-trx-streamline-reach', 30], ['care-foam-roller-ext', 8], ['care-band-ir', 15],
+          ['care-band-er', 15], ['care-band-scaption', 15], ['care-y-raise', 15], ['care-scap-pushup', 15],
+        ].map(([ex, reps], i, a) => ({ ex, sets: S(1, reps, 0), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
+      },
+      {
+        id: 'baar-daily', name: 'Baar(日常)',
+        note: 'Baar プロトコルだけの短いメニュー(10分ほど)。トレーニングから6時間以上あけて、家や職場で。道具がなくてもできる種目はガイドに',
+        items: [
+          { ex: 'care-baar-protocol', sets: baarPlans() },
+        ],
+      },
+    ],
+  },
   {
     id: 'p1',
     title: '① 導入',
@@ -156,50 +201,6 @@ export const PRESET_GROUPS = [
           { ex: 'plyo-squat-jump', sets: S(2, 3, 120) },
           { ex: 'back-pullup-assist', sets: S(2, 3, 180), pap: true, linkNext: 'pap' },
           { ex: 'back-machine-pulldown', sets: S(2, 4, 120) },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'care',
-    title: 'ケア(肩・腱)',
-    period: 'いつでも(ほかのメニューに足して)',
-    aim: '水泳で負担のかかる肩まわりを整えるメニューです。短い時間で、ほかのメニューの最後や家でも行えます。',
-    rules: [
-      '肩の7種目は、どれも15回。トレーニングや泳ぐ前のウォームアップなら各1セット(種目の間は30秒)。ケアが目的なら、7種目を休まず続けて2周(1周ごとに1分休む)',
-      '「肩のケア・ウォームアップ(徹底版)」は16種目を休まず続けて1周。時間のある日や、大事な練習・試合の前に',
-      '痛みのない範囲で行います',
-      '腱(肘・肩・膝など)を強くする・痛みをやわらげる Baar プロトコルは、トレーニングに足す(最初に入ります)か、「Baar(日常)」でトレーニングから6時間以上あけて行います',
-    ],
-    next: '',
-    presets: [
-      {
-        id: 'care-warmup', name: '肩のウォームアップ',
-        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。各1セット',
-        items: SHOULDER_CARE.map((ex) => ({ ex, sets: S(1, 15, 30) })),
-      },
-      {
-        id: 'care1', name: '肩のケア',
-        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。7種目を続けて2周(サーキット)',
-        // 7種目をスーパーセットでつなぐ(続けて行い、最後の種目のあとに1分休んで2周目)
-        items: SHOULDER_CARE.map((ex, i, a) => ({ ex, sets: S(2, 15, 60), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
-      },
-      {
-        // 0.33.0:依頼者のメニュー。16種目をスーパーセットでつなぎ、休まず続けて1周
-        id: 'care-thorough', name: '肩のケア・ウォームアップ(徹底版)',
-        note: '3-Wayアームスイング(全体の血流を上げる)、クロスボディ・ストレッチ(肩の後ろ)、ウォール・インターナルストレッチ(内旋。詰まり感がない範囲で)、前腕ピン＆ストレッチ(手首の回旋)、肘ピン＆ストレッチ(肘の曲げ伸ばし)、脇締めエクスターナル(負荷なしで関節の位置を整える)、オーバーヘッド・ラットストレッチ(前後)、オーバーヘッド・サイドラットストレッチ(左右)、TRX・スーパーマン、TRX・ストリームラインリーチ、ストレッチポール・エクステンション(5〜8か所をじっくり)、バンド・インターナル、バンド・エクスターナル、バンド・スキャプション、Yレイズ、スキャプラ・プッシュアップ(前鋸筋を働かせる)。16種目を休まず続けて1周',
-        items: [
-          ['care-arm-swing-3way', 30], ['sh-cross-body-stretch', 30], ['sh-wall-ir-stretch', 30], ['care-forearm-pin-stretch', 50],
-          ['care-elbow-pin-stretch', 10], ['care-tucked-er', 30], ['sh-oh-lat-stretch', 30], ['sh-oh-side-lat-stretch', 30],
-          ['sh-trx-superman', 30], ['sh-trx-streamline-reach', 30], ['care-foam-roller-ext', 8], ['care-band-ir', 15],
-          ['care-band-er', 15], ['care-band-scaption', 15], ['care-y-raise', 15], ['care-scap-pushup', 15],
-        ].map(([ex, reps], i, a) => ({ ex, sets: S(1, reps, 30), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
-      },
-      {
-        id: 'baar-daily', name: 'Baar(日常)',
-        note: 'Baar プロトコルだけの短いメニュー(10分ほど)。トレーニングから6時間以上あけて、家や職場で。道具がなくてもできる種目はガイドに',
-        items: [
-          { ex: 'care-baar-protocol', sets: baarPlans() },
         ],
       },
     ],
