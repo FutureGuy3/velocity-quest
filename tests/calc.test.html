@@ -209,6 +209,8 @@ for (const g of PRESET_GROUPS) for (const pr of g.presets) {
     const idx = pr.items.map((it, k) => (EX[it.ex]?.equipment === 'スミス' || (k > 0 && pr.items[k - 1].linkNext === 'contrast' && EX[pr.items[k - 1].ex]?.equipment === 'スミス')) ? k : -1).filter((k) => k >= 0);
     eq(`ジムのプリセット ${pr.name}:スミスの種目は続けて1か所`, idx.every((k, j) => j === 0 || k === idx[j - 1] + 1), true);
   }
+  // 時間で行う項目(0.39.0)は、回数・自重+加重の種目だけ。セットに回数や重さを入れない
+  eq(`ジムのプリセット ${pr.name}:時間で行う項目は回数の種目`, pr.items.filter((it) => it.workSec && !(['reps', 'bw_plus'].includes(EX[it.ex]?.recordType) && it.sets.every((x) => x.reps == null))).map((it) => it.ex), []);
   if (g.id === 'p1' || g.id === 'p2') eq(`ジムのプリセット ${pr.name}:フリーウェイトの器具を使わない`, pr.items.filter((it) => ['ダンベル', 'スミス', 'バーベル', 'ケトルベル'].includes(EX[it.ex]?.equipment)).map((it) => it.ex), []);
 }
 // ストレッチは筋トレではないので、器具を使わないものは「その他」(0.33.0 依頼者の決定)

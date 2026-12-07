@@ -7,6 +7,8 @@
 /* 見出しの文字と、その右の開閉ボタン(∨ / ∧) */
 .topbar-title-row { display: flex; align-items: center; gap: 6px; }
 .hist-filter { margin: 0 var(--gutter) 4px; }
+/* 時間で行う項目のセットの「時間」(決めた秒数。入力はしない) */
+.timed-cell { display: flex; align-items: center; justify-content: center; min-height: var(--tap); font-weight: 700; font-size: 20px; color: var(--text-2); }
 .fold-toggle { border-color: transparent; background: none; color: var(--text-2); }
 
 .icon-btn {

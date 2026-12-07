@@ -24,6 +24,7 @@ const GUIDE_FOR_GROUP = {
   p3: ['pap', 'PAP の使い方'],
   care: ['baar', 'Baar プロトコル'],
   expert: ['mcevoy-presets', 'マケボイ・プリセットの使い方'],
+  lactate: ['sprint', 'マケボイ流スプリントの方法論'],
 };
 
 export function choosePreset() {

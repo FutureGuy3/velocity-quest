@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "note": "最初から入れる種目。bodyPart と equipment は画面表示用の日本語。recordType は docs/design.md の記録の型のキー。unilateral=片側で行えるか。increment=重さの刻み(kg)。restSec=休憩の初期値(秒)。 swim=水泳の目的(start=スタート強化, turn=ターン強化, pull=プル強化, kick=キック強化)。",
   "exercises": [
     {"id":"chest-bb-bench","name":"バーベル・ベンチプレス","bodyPart":"胸","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
@@ -129,6 +129,10 @@
     {"id":"core-dragon-flag","name":"ドラゴンフラッグ","bodyPart":"体幹","equipment":"自重","recordType":"reps","unilateral":false,"restSec":90,"swim":["turn"]},
     {"id":"core-mb-slam","name":"メディシンボール・スラム","bodyPart":"体幹","equipment":"その他","recordType":"weight_reps","unilateral":false,"increment":1,"restSec":60,"swim":["start","pull"]},
     {"id":"core-mb-rotational-throw","name":"メディシンボール・ローテーショナルスロー","bodyPart":"体幹","equipment":"その他","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":60,"swim":["turn"]},
+    {"id":"core-hollow-flutter","name":"ホローボディー・フラッターキック","bodyPart":"体幹","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60},
+    {"id":"core-prone-dolphin","name":"プローン・ドルフィンキック","bodyPart":"体幹","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60},
+    {"id":"core-mountain-climber","name":"マウンテンクライマー","bodyPart":"体幹","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60},
+    {"id":"core-burpee","name":"バーピー","bodyPart":"体幹","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60},
 
     {"id":"plyo-ankle-hop","name":"プライオ・アンクルホップ","bodyPart":"プライオ","equipment":"自重","recordType":"contacts","unilateral":true,"restSec":60,"swim":["turn","kick"]},
     {"id":"plyo-box-jump","name":"プライオ・ボックスジャンプ","bodyPart":"プライオ","equipment":"自重","recordType":"height_reps","unilateral":false,"restSec":60,"swim":["start","turn"]},
@@ -140,6 +144,7 @@
     {"id":"plyo-cmj","name":"プライオ・カウンタームーブメントジャンプ","bodyPart":"プライオ","equipment":"自重","recordType":"bw_plus","unilateral":false,"restSec":60,"swim":["start"]},
     {"id":"plyo-single-leg-hop","name":"プライオ・シングルレッグホップ","bodyPart":"プライオ","equipment":"自重","recordType":"contacts","unilateral":true,"restSec":60,"swim":["turn"]},
     {"id":"plyo-bounding","name":"プライオ・バウンディング","bodyPart":"プライオ","equipment":"自重","recordType":"reps","unilateral":false,"restSec":90,"swim":["start"]},
+    {"id":"plyo-pogo","name":"プライオ・ポゴジャンプ","bodyPart":"プライオ","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60,"swim":["start","turn"]},
     {"id":"test-dive-horizontal-velocity","name":"飛び込み水平速度","bodyPart":"プライオ","equipment":"自重","recordType":"trials","unit":"m/s","unilateral":false,"restSec":60,"swim":["start"],"order":-1},
     {"id":"test-standing-long-jump","name":"立ち幅跳び","bodyPart":"プライオ","equipment":"自重","recordType":"trials","unit":"m","unilateral":false,"restSec":60,"swim":["start"]},
     {"id":"test-vertical-jump","name":"垂直跳び","bodyPart":"プライオ","equipment":"自重","recordType":"trials","unit":"cm","unilateral":false,"restSec":60,"swim":["start"]},
@@ -163,6 +168,15 @@
     {"id":"care-arm-swing-3way","name":"3-Wayアームスイング","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30},
     {"id":"care-forearm-pin-stretch","name":"前腕ピン＆ストレッチ","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30},
     {"id":"care-elbow-pin-stretch","name":"肘ピン＆ストレッチ","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30},
-    {"id":"care-tucked-er","name":"脇締めエクスターナル","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30}
+    {"id":"care-tucked-er","name":"脇締めエクスターナル","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30},
+    {"id":"care-hamstring-scoop","name":"ハムストリングス・スクープ","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
+    {"id":"care-standing-quad-stretch","name":"スタンディング・クワッド・ストレッチ","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
+    {"id":"care-worlds-greatest-stretch","name":"ワールド・グレイテスト・ストレッチ","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
+    {"id":"care-wide-side-lunge","name":"ワイドスタンス・サイドランジ","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
+    {"id":"care-ankle-mobility","name":"足首モビリティ(底屈・背屈ストレッチ)","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30},
+    {"id":"care-seated-twist","name":"シーテッド・ツイスト","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30},
+    {"id":"care-open-book","name":"オープン・ブック","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
+    {"id":"care-sidelying-windmill","name":"サイドライイング・ウィンドミル","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
+    {"id":"care-quadruped-rotation","name":"クアドラペッド・ローテーション","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30}
   ]
 }

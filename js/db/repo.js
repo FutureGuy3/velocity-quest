@@ -236,6 +236,7 @@ export async function createRoutineFromPreset(preset) {
   const exMap = await getExerciseMap();
   const items = preset.items.filter((p) => exMap.has(p.ex)).map((p) => ({
     key: newId(), exerciseId: p.ex, restSec: DEFAULT_REST_SEC, pap: !!p.pap, link: null, linkNext: p.linkNext || null,
+    ...(p.workSec ? { workSec: p.workSec } : {}),
     setPlans: p.sets.map((x) => ({ ...x })),
   }));
   items.forEach((it, i) => {
@@ -302,14 +303,16 @@ async function plannedSets(workout, item, plans, startOrder, count = 1) {
   const lastWarm = lastAll.filter((x) => x.warmup);
   const lastMode = lastAll[0]?.sideMode;
   const list = plans && plans.length ? plans : Array.from({ length: count }, () => ({ warmup: false }));
+  // 時間で行う項目(0.39.0。サーキットなど):回数や重さは入れず、決めた秒数だけを持たせる(記録は完了だけ)
+  const workSec = Number(item.workSec) > 0 ? Number(item.workSec) : null;
   let wi = 0, ui = 0;
   return list.map((plan, i) => {
     const pool = plan.warmup ? lastWarm : lastWork;
     const idx = plan.warmup ? ui++ : wi++;
     const prev = pool[idx] || pool[pool.length - 1] || null;
-    const vals = pickValues(prev);
+    const vals = workSec ? { workSec } : pickValues(prev);
     for (const f of SET_VALUE_FIELDS) {
-      if (plan[f] == null || plan[f] === '') continue;
+      if (workSec || plan[f] == null || plan[f] === '') continue;
       vals[f] = plan[f];
       if (vals.left) vals.left[f] = plan[f];
       if (vals.right) vals.right[f] = plan[f];
@@ -593,7 +596,7 @@ export async function addSet(workout, item, { warmup = false } = {}) {
   return put('sets', {
     workoutId: workout.id, itemKey: item.key, exerciseId: item.exerciseId, date: workout.date,
     order, warmup, sideMode: item.sideMode || 'both', restSec: prev?.restSec ?? item.restSec ?? null,
-    ...pickValues(prev), face: null, memo: '', done: false,
+    ...(Number(item.workSec) > 0 ? { workSec: Number(item.workSec) } : pickValues(prev)), face: null, memo: '', done: false,
   });
 }
 
@@ -630,6 +633,9 @@ export async function changeWorkoutItemExercise(workout, itemKey, newExerciseId)
     items[idx] = { ...old, link: null };
     items.splice(idx + 1, 0, item);
   }
+  // 時間で行う項目(0.39.0):変えた先も回数・自重+加重の種目なら時間のまま、ほかの型なら外す
+  if (old.workSec && ['reps', 'bw_plus'].includes(exNew.recordType) && !exNew.baar) item.workSec = old.workSec;
+  else delete item.workSec;
   if (exNew.recordType !== 'trials') {
     const sets = await plannedSets(w, item, plans.length ? plans : null, startOrder, 1);
     for (let i = 0; i < sets.length; i++) await put('sets', { ...sets[i], order: startOrder + i * 0.0001 });
@@ -678,7 +684,7 @@ export async function applyWorkoutToRoutine(workout) {
     if (orig) return { ...orig, pap: !!it.pap, link };
     const mine = sets.filter((x) => x.itemKey === it.key && x.done);
     return {
-      key, exerciseId: it.exerciseId, restSec: it.restSec, pap: !!it.pap, link,
+      key, exerciseId: it.exerciseId, restSec: it.restSec, pap: !!it.pap, link, ...(it.workSec ? { workSec: it.workSec } : {}),
       setPlans: mine.map((x) => {
         const p = { warmup: !!x.warmup, restSec: x.restSec ?? it.restSec ?? null };
         for (const f of SET_VALUE_FIELDS) if (x[f] != null && x[f] !== '') p[f] = x[f];

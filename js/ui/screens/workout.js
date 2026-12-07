@@ -235,6 +235,16 @@ export async function renderWorkout({ params }) {
     return chain;
   }
   const nameOf = (item) => (item ? exMap.get(item.exerciseId)?.name : null);
+  /** 時間で行う項目(0.39.0。回数の種目をサーキットなどで秒数で行う。記録は完了だけ) */
+  const isTimed = (item) => Number(item?.workSec) > 0 && exMap.get(item.exerciseId)?.recordType !== 'trials';
+  /** 秒数のタイマーで行える項目(時間の種目か、時間で行う項目) */
+  const holdable = (item) => HOLD_TYPES.includes(exMap.get(item?.exerciseId)?.recordType) || isTimed(item);
+  /** 次に行うセットを、休憩のあとに自動で始める予約(できるときだけ) */
+  const autoFor = (item) => {
+    if (!item || !canAutoHold(item)) return null;
+    const nx = itemSets(item.key).find((x) => !x.done);
+    return nx ? { itemKey: item.key, setId: nx.id } : null;
+  };
   const hasUndone = (item) => itemSets(item.key).some((x) => !x.done);
   function focusNext(item) {
     const s = itemSets(item.key).find((x) => !x.done);
@@ -250,6 +260,7 @@ export async function renderWorkout({ params }) {
   };
   async function toggleDone(it, set, { noRest = false } = {}) {
     set.done = !set.done;
+    if (set.done && isTimed(it) && set.workSec == null) set.workSec = Number(it.workSec);
     await saveSet(set);
     if (!set.done || !timer) { redrawCard(it); return; }
     // すぐ完了にする(あとから入れる)ときは休憩タイマーを動かさず、次のセットへ
@@ -290,13 +301,15 @@ export async function renderWorkout({ params }) {
       const after = w.items[w.items.indexOf(chain[chain.length - 1]) + 1];
       if (pos < chain.length - 1) {
         const nxt = chain.slice(pos + 1).find(hasUndone) || chain[pos + 1];
-        timer.cue(`スーパーセット → 次:${nameOf(nxt)}`);
+        // 時間で行うサーキット:種目の間にもセットの休憩をとり、終わったら次の種目のタイマーを自動で始める
+        if (isTimed(it) && rest > 0) startRest(rest, { label: '休憩 · サーキット', next: nameOf(nxt), auto: autoFor(nxt), from: it.key });
+        else timer.cue(`スーパーセット → 次:${nameOf(nxt)}`);
         redrawCard(it);
         focusNext(nxt);
         return;
       }
       const again = chain.find(hasUndone);
-      startRest(rest, { label: '休憩 · スーパーセット', next: nameOf(again || after) });
+      startRest(rest, { label: isTimed(it) ? '休憩 · サーキット' : '休憩 · スーパーセット', next: nameOf(again || after), auto: isTimed(it) ? autoFor(again) : null, from: it.key });
       redrawCard(it);
       if (again) focusNext(again); else if (after) focusNext(after);
       return;
@@ -305,7 +318,8 @@ export async function renderWorkout({ params }) {
     const allDone = mine.filter((x) => !x.warmup).every((x) => x.done);
     const nextItem = w.items[w.items.indexOf(it) + 1];
     // 秒数の種目で「自動で始める」なら、休憩のあとに同じ種目の次のセットを始める
-    const auto = nextSet && canAutoHold(it) ? { itemKey: it.key, setId: nextSet.id } : null;
+    const auto = nextSet && canAutoHold(it) ? { itemKey: it.key, setId: nextSet.id }
+      : (allDone && isTimed(it) && isTimed(nextItem) ? autoFor(nextItem) : null);
     if (it.pap && !set.warmup) {
       timer.start(PAP_REST_SEC, { label: '休憩 · PAP', pap: true, next: allDone ? nameOf(nextItem) : null, auto, from: it.key });
     } else {
@@ -398,7 +412,7 @@ export async function renderWorkout({ params }) {
     actionSheet({
       title: `セット ${label}`,
       actions: [
-        HOLD_TYPES.includes(exMap.get(it.exerciseId)?.recordType) && timed && !set.done
+        holdable(it) && timed && !set.done
           ? { label: 'タイマーなしで完了にする', onSelect: () => toggleDone(it, set, { noRest: true }) } : null,
         { label: set.warmup ? '本番のセットにする' : 'ウォームアップにする', onSelect: async () => { set.warmup = !set.warmup; await saveSet(set); redrawCard(it); } },
         { label: 'このセットを削除', danger: true, onSelect: async () => { await deleteSet(set.id); sets = sets.filter((x) => x.id !== set.id); redrawCard(it); } },
@@ -540,8 +554,10 @@ export async function renderWorkout({ params }) {
   function setCard(it, i, ex) {
     if (!ex) return h('article', { class: 'ex-card' }, cardHead(it, i, ex));
     const rt = ex.recordType;
-    const fields = TYPE_FIELDS[rt] || ['reps'];
-    const mode = it.sideMode || 'both';
+    const timedItem = isTimed(it);
+    // 時間で行う項目は、回数や重さの欄を出さず「時間」の1列だけ
+    const fields = timedItem ? ['workSec'] : (TYPE_FIELDS[rt] || ['reps']);
+    const mode = timedItem ? 'both' : (it.sideMode || 'both');
     const mine = itemSets(it.key);
     const active = pickActive(it);
     const gear = ex.gearId ? gearCache.get(ex.gearId) : null;
@@ -552,7 +568,7 @@ export async function renderWorkout({ params }) {
     const updateDerived = () => {
       const s = pickActive(it);
       derived.replaceChildren();
-      if (!s) return;
+      if (!s || timedItem) return;
       const src = mode === 'split' ? (s.left || {}) : s;
       if (rt === 'weight_reps' && gear) {
         const bar = gear.barWeight;
@@ -571,7 +587,7 @@ export async function renderWorkout({ params }) {
       h('span', {}, 'セット'),
       mode === 'split'
         ? h('span', {}, `左右 ${fields.map((f) => FIELD_META[f].short || FIELD_META[f].label).join(' × ')}`)
-        : fields.map((f) => h('span', {}, FIELD_META[f].label)),
+        : fields.map((f) => h('span', {}, f === 'workSec' ? '時間' : FIELD_META[f].label)),
       h('span', { class: 'c' }, '感触'), h('span', { class: 'c' }, '完了'));
 
     const rows = mine.map((s) => {
@@ -581,7 +597,8 @@ export async function renderWorkout({ params }) {
           ['left', 'right'].map((side) => h('div', { class: 'split-line' },
             h('span', { class: 'side' }, side === 'left' ? '左' : '右'),
             fields.map((f) => valueInput(it, s, f, side)))))
-        : fields.map((f) => valueInput(it, s, f));
+        : timedItem ? h('span', { class: 'timed-cell num' }, `${fmt(s.workSec ?? it.workSec)}秒`)
+          : fields.map((f) => valueInput(it, s, f));
       return h('div', {
         class: `set-row cols-${mode === 'split' ? 1 : fields.length}${s.id === active?.id ? ' active' : ''}${s.warmup ? ' warm' : ''}${s.done ? ' done' : ''}`,
         'data-id': s.id,
@@ -594,22 +611,22 @@ export async function renderWorkout({ params }) {
         onclick: () => { activeSet.set(it.key, s.id); markActive(it); cardEls.get(it.key)?.querySelector('.face-panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
       }, faceIcon(s.face, 26)),
       // 秒数で行う種目(プランク・Baar プロトコルなど)は、まだのセットに「スタート」(押すと秒数のタイマー。終わると完了にして休憩へ)
-      HOLD_TYPES.includes(rt) && timed && !s.done && holdMode(it) === 'timer'
+      holdable(it) && timed && !s.done && holdMode(it) === 'timer'
         ? h('button', { class: 'done-btn hold-start', type: 'button', 'aria-label': `セット ${label} をスタート`, onclick: () => startHold(it, s, label) }, icon('play', 20, 2.6))
         : h('button', {
           class: 'done-btn', type: 'button', 'aria-pressed': String(!!s.done), 'aria-label': s.done ? '完了を取り消す' : '完了',
-          onclick: () => toggleDone(it, s, { noRest: HOLD_TYPES.includes(rt) && holdMode(it) === 'quick' }),
+          onclick: () => toggleDone(it, s, { noRest: holdable(it) && holdMode(it) === 'quick' }),
         }, icon('check', 20, 3)));
     });
 
     return h('article', { class: `ex-card${it.pap ? ' pap' : ''}`, 'data-key': it.key },
       cardHead(it, i, ex),
-      ex.recordType !== 'trials' ? h('div', { class: 'segmented side-modes', role: 'radiogroup', 'aria-label': '左右の記録方法' },
+      ex.recordType !== 'trials' && !timedItem ? h('div', { class: 'segmented side-modes', role: 'radiogroup', 'aria-label': '左右の記録方法' },
         Object.entries(SIDE_MODES).map(([k, label]) => h('button', {
           type: 'button', role: 'radio', 'aria-checked': String(mode === k), onclick: () => setSideMode(it, k),
         }, label))) : null,
       ex.baar ? baarBox(it) : null,
-      HOLD_TYPES.includes(rt) && timed ? holdModeBox(it) : null,
+      holdable(it) && timed ? holdModeBox(it) : null,
       derived,
       // 前回までの記録(3回分、日付つき)と自己ベスト。前にどのくらいの強さでやったかの参考に
       (inf.recent || []).length ? h('div', { class: 'past-memos past-sets' },
@@ -685,12 +702,11 @@ export async function renderWorkout({ params }) {
   }
 
 
-  /** 秒数の種目の入れ方(タイマーで数える/すぐ完了にする) */
-  function holdMode(it) { return it.holdMode || savedHoldMode(it.exerciseId); }
-  function holdAuto(it) { return it.holdAuto ?? savedHoldAuto(it.exerciseId); }
+  /** 秒数の種目の入れ方(タイマーで数える/すぐ完了にする)。時間で行う項目は、既定でタイマー・自動で始める */
+  function holdMode(it) { return it.holdMode || (isTimed(it) ? 'timer' : savedHoldMode(it.exerciseId)); }
+  function holdAuto(it) { return it.holdAuto ?? (isTimed(it) ? true : savedHoldAuto(it.exerciseId)); }
   function canAutoHold(it) {
-    const rt = exMap.get(it.exerciseId)?.recordType;
-    return HOLD_TYPES.includes(rt) && holdMode(it) === 'timer' && holdAuto(it);
+    return holdable(it) && holdMode(it) === 'timer' && holdAuto(it);
   }
   function holdModeBox(it) {
     const mode = holdMode(it);
@@ -727,9 +743,9 @@ export async function renderWorkout({ params }) {
   /** 秒数のタイマーを始める(片側のときは左の秒数。秒数が空なら 30秒) */
   function startHold(it, s, label) {
     const ex = exMap.get(it.exerciseId);
-    const src = (it.sideMode || 'both') === 'split' ? (s.left || {}) : s;
-    const sec = Number(src.seconds) > 0 ? Number(src.seconds) : HOLD_DEFAULT_SEC;
-    if (src.seconds == null) { src.seconds = sec; scheduleSave(s); }
+    const src = !isTimed(it) && (it.sideMode || 'both') === 'split' ? (s.left || {}) : s;
+    const sec = isTimed(it) ? Number(s.workSec ?? it.workSec) : (Number(src.seconds) > 0 ? Number(src.seconds) : HOLD_DEFAULT_SEC);
+    if (!isTimed(it) && src.seconds == null) { src.seconds = sec; scheduleSave(s); }
     activeSet.set(it.key, s.id);
     startHoldTimer({
       seconds: sec,

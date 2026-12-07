@@ -15,33 +15,31 @@ const R = (repsList, rest) => repsList.map((reps) => ({ warmup: false, reps, res
 // 肩のウォームアップと肩のケアの7種目(依頼者が決めた。0.31.0)
 const SHOULDER_CARE = ['care-band-er', 'care-band-ir', 'care-band-scaption', 'care-band-pull-apart', 'care-band-y-raise', 'care-scap-pushup', 'care-scap-pullup'];
 
+// 時間で行う項目のセット(回数・重さなし。秒数は項目の workSec。0.39.0)
+const TW = (n, rest) => Array.from({ length: n }, () => ({ warmup: false, restSec: rest }));
 const T = (n, sec, rest) => Array.from({ length: n }, () => ({ warmup: false, seconds: sec, restSec: rest }));
 
 export const PRESET_GROUPS = [
   // 0.34.0:ケアはどの時期でも使うので一番上に(依頼者の希望)
   {
     id: 'care',
-    title: 'ケア(肩・腱)',
+    title: 'ケア',
     period: 'いつでも(ほかのメニューに足して)',
-    aim: '水泳で負担のかかる肩まわりを整えるメニューです。短い時間で、ほかのメニューの最後や家でも行えます。',
+    aim: '水泳で負担のかかる肩・下半身・体幹を整えるウォームアップと、腱のケアのメニューです。短い時間で、トレーニングや泳ぐ前、家でも行えます。',
     rules: [
-      '肩の7種目は、どれも15回。トレーニングや泳ぐ前のウォームアップなら各1セット(種目の間は30秒)。ケアが目的なら、7種目を休まず続けて2周(1周ごとに1分休む)',
-      '「肩のケア・ウォームアップ(徹底版)」は16種目を休まず続けて1周。時間のある日や、大事な練習・試合の前に',
+      'ウォームアップは、どれも休まずに続けて1周します(休憩は「なし」)',
+      '「肩のケア・ウォームアップ」は7種目を15回ずつ。時間のある日や、大事な練習・試合の前は「(徹底版)」の16種目を',
+      '「左右各5回」の種目は、左右それぞれ5回。秒数の種目(足首モビリティ・シーテッド・ツイスト)は ▶ で秒数を数えます',
       '痛みのない範囲で行います',
-      '腱(肘・肩・膝など)を強くする・痛みをやわらげる Baar プロトコルは、トレーニングに足す(最初に入ります)か、「Baar(日常)」でトレーニングから6時間以上あけて行います',
+      '腱(肘・肩・膝など)を強くする・痛みをやわらげる Baar プロトコルは、トレーニングに足す(最初に入ります)か、「Baar(腱のケア、日常)」でトレーニングから6時間以上あけて行います',
     ],
     next: '',
     presets: [
       {
-        id: 'care-warmup', name: '肩のウォームアップ',
-        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。各1セット',
-        items: SHOULDER_CARE.map((ex) => ({ ex, sets: S(1, 15, 30) })),
-      },
-      {
-        id: 'care1', name: '肩のケア',
-        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。7種目を続けて2周(サーキット)',
-        // 7種目をスーパーセットでつなぐ(続けて行い、最後の種目のあとに1分休んで2周目)
-        items: SHOULDER_CARE.map((ex, i, a) => ({ ex, sets: S(2, 15, 60), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
+        // 0.39.0:「肩のウォームアップ」から名前を変え、休憩を「なし」に。「肩のケア」(2周のサーキット)は依頼者の判断で外した
+        id: 'care-warmup', name: '肩のケア・ウォームアップ',
+        note: '[ストレッチ] バンド・エクスターナル、バンド・インターナル、バンド・スキャプション、バンド・プルアパート、バンド・Yレイズ、スキャプラ・プッシュアップ [マシン] スキャプラ・プルアップ(懸垂のバーで)。各15回 × 1セット',
+        items: SHOULDER_CARE.map((ex) => ({ ex, sets: S(1, 15, 0) })),
       },
       {
         // 0.33.0:依頼者のメニュー。16種目をスーパーセットでつなぎ、休まず続けて1周(0.34.0 で休憩を「なし」に)
@@ -55,7 +53,31 @@ export const PRESET_GROUPS = [
         ].map(([ex, reps], i, a) => ({ ex, sets: S(1, reps, 0), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
       },
       {
-        id: 'baar-daily', name: 'Baar(日常)',
+        // 0.39.0:依頼者のメニュー
+        id: 'care-lower-warmup', name: '下半身ウォームアップ',
+        note: 'ハムストリングス・スクープ(左右各5回。もも裏〜ふくらはぎを動的に)、スタンディング・クワッド・ストレッチ(左右各5回。歩いて1歩ごとに足首をつかんで離す)、ワールド・グレイテスト・ストレッチ(左右各5回)、ワイドスタンス・サイドランジ(左右各5回。コサック・スクワットを浅く。内転筋と股関節の横の可動域)、足首モビリティ(底屈・背屈を各10秒。キックとスタート台の準備)、プライオ・ポゴジャンプ(10回。足首の弾みで神経のスイッチを入れる)',
+        items: [
+          { ex: 'care-hamstring-scoop', sets: S(1, 5, 0) },
+          { ex: 'care-standing-quad-stretch', sets: S(1, 5, 0) },
+          { ex: 'care-worlds-greatest-stretch', sets: S(1, 5, 0) },
+          { ex: 'care-wide-side-lunge', sets: S(1, 5, 0) },
+          { ex: 'care-ankle-mobility', workSec: 10, sets: TW(2, 0) },
+          { ex: 'plyo-pogo', sets: S(1, 10, 0) },
+        ],
+      },
+      {
+        id: 'care-core-warmup', name: '体幹ウォームアップ',
+        note: 'クランチ(15回)、プローン・コブラ(15回)、スフィンクス・ポーズ(5回)、シーテッド・ツイスト(左右各5秒)、ホローボディー・フラッターキック(60回)',
+        items: [
+          { ex: 'core-crunch', sets: S(1, 15, 0) },
+          { ex: 'care-prone-cobra', sets: S(1, 15, 0) },
+          { ex: 'care-sphinx', sets: S(1, 5, 0) },
+          { ex: 'care-seated-twist', workSec: 5, sets: TW(2, 0) },
+          { ex: 'core-hollow-flutter', sets: S(1, 60, 0) },
+        ],
+      },
+      {
+        id: 'baar-daily', name: 'Baar(腱のケア、日常)',
         note: 'Baar プロトコルだけの短いメニュー(10分ほど)。トレーニングから6時間以上あけて、家や職場で。道具がなくてもできる種目はガイドに',
         items: [
           { ex: 'care-baar-protocol', sets: baarPlans() },
@@ -269,6 +291,40 @@ export const PRESET_GROUPS = [
           { ex: 'plyo-cmj', sets: S(2, 3, 120) },
           { ex: 'back-pullup-weighted', sets: S(2, 2, 180), pap: true, linkNext: 'contrast' },
           { ex: 'back-pullup-bw', sets: S(2, 5, 120) },
+        ],
+      },
+    ],
+  },
+  {
+    // 0.39.0:依頼者のメニュー。各種目は時間で行う(項目の workSec。記録は完了だけ)
+    id: 'lactate',
+    title: '耐乳酸',
+    period: 'ジムの最後に',
+    aim: '水中で乳酸トレーニングをしない代わりに、陸上で行います。全力で出せる力の持続力を高めるのが目的です。',
+    rules: [
+      '高重量のトレーニングの質を落とさないよう、ジムのセッションの最後に行います',
+      'ペース配分をせず、最初から全力で。最後は乳酸がたまった状態で耐える時間になります',
+      '各種目は時間で行います。▶ で秒数を数え、終わると休憩、休憩のあとは次の種目が自動で始まります',
+      '高速プッシュアップは「腕立て伏せ」をできるだけ速く。バーピーは腕立て伏せなし・ステップインでもかまいません',
+    ],
+    next: '',
+    presets: [
+      {
+        id: 'lactate-a', name: '耐乳酸A(キックシミュレーター)',
+        note: '4種目を20秒ずつ2周、種目の間は10秒休む。ホローボディー・フラッターキック(仰向けで肩甲骨を浮かせ、腕を頭上に伸ばしたストリームラインで高速バタ足)、プローン・ドルフィンキック(うつぶせでストリームラインを組み、胸と太ももを少し浮かせて高速ドルフィン)、マウンテンクライマー(プランクの姿勢から膝を胸へ超高速で引きつける)、バーピー(腕立て伏せなし・ステップイン可。全身の心肺と解糖系を一気に追い込む)',
+        // スーパーセットでつないだサーキット。時間で行う項目は種目の間にも休憩をとる
+        items: ['core-hollow-flutter', 'core-prone-dolphin', 'core-mountain-climber', 'core-burpee']
+          .map((ex, i, a) => ({ ex, workSec: 20, sets: TW(2, 10), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
+      },
+      {
+        id: 'lactate-b', name: '耐乳酸B(ラストスパート)',
+        note: '種目ごとに時間が延びるピラミッド。休憩は一律15秒。プライオ・ポゴジャンプ 15秒、高速プッシュアップ(腕立て伏せ)30秒、ホローボディー・フラッターキック 45秒、バーピー 60秒、プライオ・スクワットジャンプ 30秒',
+        items: [
+          { ex: 'plyo-pogo', workSec: 15, sets: TW(1, 15) },
+          { ex: 'chest-pushup', workSec: 30, sets: TW(1, 15) },
+          { ex: 'core-hollow-flutter', workSec: 45, sets: TW(1, 15) },
+          { ex: 'core-burpee', workSec: 60, sets: TW(1, 15) },
+          { ex: 'plyo-squat-jump', workSec: 30, sets: TW(1, 0) },
         ],
       },
     ],
