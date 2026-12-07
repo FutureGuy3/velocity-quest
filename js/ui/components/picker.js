@@ -2,7 +2,7 @@
 import { h, icon } from '../dom.js';
 import { openOverlay } from './overlay.js';
 import { openExerciseForm } from './exerciseForm.js';
-import { listExercises, setExerciseFavorite } from '../../db/repo.js';
+import { listExercises, setExerciseFavorite, listImportableRoutines } from '../../db/repo.js';
 import { recordTypeLabel, BODY_PARTS, EQUIPMENT, SWIM_TAGS } from '../../domain/recordTypes.js';
 
 const PART_KEY = 'vq.picker.part';
@@ -10,8 +10,9 @@ const PART_KEY = 'vq.picker.part';
 /**
  * mode = 'select':選んで onDone(ids) を呼ぶ / 'manage':種目の管理(タップで編集、非表示も出す)
  * single = true:1つだけ選ぶ(押したらすぐ onDone([id]))。種目を変えるときに使う
+ * onRoutine(routineId):渡すと一番上に「ほかのルーティンから入れる」を出す(全種目をそのまま入れる。excludeRoutineId は一覧から外す)
  */
-export function openPicker({ mode = 'select', single = false, title = null, context = '', onDone }) {
+export function openPicker({ mode = 'select', single = false, title = null, context = '', onDone, onRoutine = null, excludeRoutineId = null }) {
   const manage = mode === 'manage';
   const st = {
     q: '',
@@ -122,8 +123,29 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         },
       });
 
+      // ほかのルーティンの全種目を入れる:同じパネルの中身をルーティンの一覧に差し替える
+      let pickerBody = null;
+      async function showRoutines() {
+        const groups = (await listImportableRoutines())
+          .map((g) => ({ ...g, routines: g.routines.filter((r) => r.id !== excludeRoutineId) })).filter((g) => g.routines.length);
+        api.setTitle('ルーティンから入れる', context);
+        api.setBody(h('div', { class: 'form' },
+          h('p', { class: 'hint' }, '選んだルーティンの全種目を、セットの予定・PAP・つなぎごと、そのまま入れます。入れたあとで直しても、元のルーティンは変わりません。'),
+          groups.length ? groups.map((g) => [
+            h('h2', { class: 'month-head', style: { padding: '4px 0 0' } }, g.label),
+            h('div', { class: 'stack', style: { padding: 0 } }, g.routines.map((r) => h('button', {
+              type: 'button', class: 'preset-row', onclick: () => { api.close(); onRoutine(r.id); },
+            },
+            h('span', { class: 'info' }, h('span', { class: 'name' }, r.name), h('span', { class: 'meta' }, `${r.items.length}種目`)),
+            h('span', { class: 'preset-make' }, '入れる')))),
+          ]) : h('p', { class: 'empty' }, '入れられるルーティンがありません。'),
+          h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => { api.setTitle(title || '種目を選ぶ', context); api.setBody(pickerBody); } }, '種目を選ぶ画面に戻る')));
+      }
+
       refresh();
-      return h('div', {},
+      pickerBody = h('div', {},
+        onRoutine ? h('div', { style: { padding: '0 var(--gutter) 8px' } },
+          h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: showRoutines }, 'ほかのルーティンから入れる(全種目)')) : null,
         h('div', { class: 'search-box' }, icon('search', 18), search),
         tabs,
         chips,
@@ -134,6 +156,7 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         h('div', { class: 'picker-bar' },
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: register }, '+ 自分で種目を登録'),
           manage || single ? null : addBtn));
+      return pickerBody;
     },
   });
 }

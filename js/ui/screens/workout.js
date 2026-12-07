@@ -27,7 +27,7 @@ import { keepScreenOn, allowScreenOff } from '../components/wakeLock.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restText } from '../components/pads.js';
 import {
   getWorkout, saveWorkout, listSets, saveSet, deleteSet, addSet, getExerciseMap, getGear,
-  getBestSet, getRecentItemSessions, addWorkoutItems, removeWorkoutItem, finishWorkout, deleteWorkout,
+  getBestSet, getRecentItemSessions, addWorkoutItems, addWorkoutItemsFromRoutine, removeWorkoutItem, finishWorkout, deleteWorkout,
   workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
   changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt,
@@ -891,10 +891,33 @@ export async function renderWorkout({ params }) {
       }, it.memo || ''));
   }
 
+  /**
+   * ほかのルーティンの全種目を、セットの予定・PAP・つなぎごと入れる(0.37.0)。after の種目のあとに(省略で一番下)
+   * 前回の値は、その種目全体の直近の記録から入る
+   */
+  async function addFromRoutine(routineId, after = null) {
+    const before = new Set(w.items.map((x) => x.key));
+    const updated = await addWorkoutItemsFromRoutine(w.id, routineId);
+    if (!updated) return;
+    w = updated;
+    const added = w.items.filter((x) => !before.has(x.key));
+    if (after && added.length) {
+      const rest = w.items.filter((x) => before.has(x.key));
+      const at = rest.findIndex((x) => x.key === after.key) + 1;
+      if (at < rest.length && rest[at - 1].link) { rest[at - 1] = { ...rest[at - 1], link: null }; toast('つないでいた種目の間に入れたので、つなぎを外しました'); }
+      w.items = normalizeLinks([...rest.slice(0, at), ...added, ...rest.slice(at)]);
+      await saveW();
+    }
+    exMap = await getExerciseMap(); sets = await listSets(w.id); await loadInfo();
+    draw(true);
+    if (added[0]) setTimeout(() => cardEls.get(added[0].key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  }
+
   /** 種目と種目の間:次の種目とつなぐ/この位置に種目を追加 */
   function betweenRow(it, next) {
     const add = () => openPicker({
       context: `${nameOf(it)} のあとに追加`,
+      onRoutine: (rid) => addFromRoutine(rid, it), excludeRoutineId: w.routineId,
       onDone: async (ids) => {
         const before = new Set(w.items.map((x) => x.key));
         w = await addWorkoutItems(w.id, ids);
@@ -956,6 +979,7 @@ export async function renderWorkout({ params }) {
           class: 'btn btn-dashed btn-block',
           onclick: () => openPicker({
             context: w.title || 'トレーニング',
+            onRoutine: (rid) => addFromRoutine(rid), excludeRoutineId: w.routineId,
             onDone: async (ids) => {
               const before = new Set(w.items.map((x) => x.key));
               w = await addWorkoutItems(w.id, ids);

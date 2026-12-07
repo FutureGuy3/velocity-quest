@@ -381,6 +381,58 @@ export async function startWorkout({ routineId = null, date = null, swimPart = n
   return put('workouts', { ...w, items });
 }
 
+/**
+ * ルーティンの種目を写す(0.37.0。別のルーティン・トレーニングに、ほかのルーティンの全種目をそのまま入れる)
+ * セットごとの予定・PAP・写した種目どうしのつなぎはそのまま。key は新しくし、つなぎの相手も付け替える。
+ * 写した範囲の外を指すつなぎは外す
+ */
+export function cloneRoutineItems(items) {
+  const keyMap = new Map(items.map((it) => [it.key, newId()]));
+  return items.map((it) => {
+    const { fromRoutineKey, sideMode, ...rest } = it;
+    return {
+      ...structuredClone(rest), key: keyMap.get(it.key),
+      link: it.link && keyMap.has(it.link.toKey) ? { ...it.link, toKey: keyMap.get(it.link.toKey) } : null,
+    };
+  });
+}
+
+/** 中身を入れる元にできるルーティン(ジム・スイム前・スイム後。種目のあるもの) */
+export async function listImportableRoutines() {
+  const groups = [
+    ['ジム', await listRoutines()],
+    ['スイム前', await listSwimPartRoutines('pre')],
+    ['スイム後', await listSwimPartRoutines('post')],
+  ];
+  return groups.map(([label, routines]) => ({ label, routines: routines.filter((r) => (r.items || []).length) })).filter((g) => g.routines.length);
+}
+
+/** 記録中(または過去)の練習に、ほかのルーティンの全種目を最後に足す。セットは予定どおりに用意する */
+export async function addWorkoutItemsFromRoutine(workoutId, routineId) {
+  const w = await getWorkout(workoutId);
+  const routine = await getRoutine(routineId);
+  if (!w || !routine) return null;
+  const exMap = await getExerciseMap();
+  const sets = await listSets(workoutId);
+  let order = sets.reduce((m, x) => Math.max(m, x.order ?? 0), 0) + 1;
+  const added = cloneRoutineItems(routine.items).filter((it) => exMap.has(it.exerciseId));
+  // 足す直前の最後の種目からのつなぎは無いので、そのまま後ろに足す
+  for (const it of added) {
+    const ex = exMap.get(it.exerciseId);
+    if (ex.baar) {
+      const last = await getLastBaar(ex.id);
+      it.baar = { part: it.baar?.part || last.part || BAAR.part, purpose: it.baar?.purpose || last.purpose || BAAR.purpose, supplement: false };
+    }
+    const last = await getLastSets(it.exerciseId, { excludeWorkoutId: w.id });
+    it.sideMode = last[0]?.sideMode || 'both';
+    if (ex.recordType === 'trials') continue;
+    const made = await plannedSets(w, it, it.setPlans || [], order, 1);
+    order += made.length;
+    for (const st of made) await put('sets', st);
+  }
+  return put('workouts', { ...w, items: [...w.items, ...added] });
+}
+
 /** 記録中(または過去)の練習に種目を足す。各種目に1セット用意する */
 export async function addWorkoutItems(workoutId, exerciseIds) {
   const w = await getWorkout(workoutId);

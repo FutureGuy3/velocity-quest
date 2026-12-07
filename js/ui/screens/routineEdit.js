@@ -7,7 +7,7 @@ import { actionSheet } from '../components/overlay.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restShort } from '../components/pads.js';
 import {
   getRoutine, saveRoutine, deleteRoutine, listRoutines, getExerciseMap, newRoutineItem,
-  normalizeLinks, LINK_TYPES, getLastBaarDoneAt, SWIM_PART_KINDS, listSwimPartRoutines, setSwimPartRoutine,
+  normalizeLinks, LINK_TYPES, getLastBaarDoneAt, SWIM_PART_KINDS, listSwimPartRoutines, setSwimPartRoutine, cloneRoutineItems,
 } from '../../db/repo.js';
 import { recordTypeLabel, PAP_REST_SEC, BAAR, baarPlans } from '../../domain/recordTypes.js';
 import { baarPanel } from '../components/baarPanel.js';
@@ -28,7 +28,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
     ? Object.keys(SWIM_PART_KINDS).find((k) => SWIM_PART_KINDS[k] === existing.kind) || null
     : (SWIM_PART_KINDS[query.part] ? query.part : null);
   const partLabel = part === 'pre' ? 'スイム前' : part === 'post' ? 'スイム後' : '';
-  const fallback = part ? '/swim' : '/home';
+  const fallback = part ? '/swim' : '/workout';
   let exMap = await getExerciseMap();
   // 前回の Baar(ジムでも日常でも)を完了した時刻
   const lastBaarAt = await getLastBaarDoneAt();
@@ -39,6 +39,28 @@ export async function renderRoutineEdit({ params, query = {} }) {
   };
   let dirty = false;
   const touch = () => { dirty = true; };
+
+  /** ほかのルーティンの全種目を、セットの予定・PAP・つなぎごと入れる。at を渡すとその位置に(省略で一番下) */
+  async function addFromRoutine(routineId, at = null) {
+    const src = await getRoutine(routineId);
+    if (!src) return;
+    exMap = await getExerciseMap();
+    const added = cloneRoutineItems(src.items).filter((it) => exMap.has(it.exerciseId));
+    if (!added.length) return;
+    const pos = at == null ? st.items.length : at;
+    const prev = st.items[pos - 1];
+    let note = '';
+    if (pos < st.items.length && prev?.link) { prev.link = null; note = '(つないでいた種目の間に入れたので、つなぎを外しました)'; }
+    st.items.splice(pos, 0, ...added);
+    touch();
+    draw(true);
+    toast(`「${src.name}」の${added.length}種目を入れました${note}`);
+  }
+  /** 種目を選ぶ画面を開く(at の位置に入れる。省略で一番下) */
+  const openAdd = (context, at = null) => openPicker({
+    context, onDone: (ids) => addExercises(ids, at),
+    onRoutine: (rid) => addFromRoutine(rid, at), excludeRoutineId: existing?.id ?? null,
+  });
 
   /** 種目を足す。at を渡すとその位置に入れる(省略で一番下) */
   async function addExercises(ids, at = null) {
@@ -177,10 +199,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
   function addHere(it) {
     return h('button', {
       class: 'link-add', type: 'button',
-      onclick: () => openPicker({
-        context: `${exMap.get(it.exerciseId)?.name ?? ''} のあとに追加`,
-        onDone: (ids) => addExercises(ids, st.items.indexOf(it) + 1),
-      }),
+      onclick: () => openAdd(`${exMap.get(it.exerciseId)?.name ?? ''} のあとに追加`, st.items.indexOf(it) + 1),
     }, '+ 種目を追加');
   }
 
@@ -306,11 +325,14 @@ export async function renderRoutineEdit({ params, query = {} }) {
         h('h2', {}, `種目(${st.items.length})`),
         st.items.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: reorder }, icon('sort', 16), ' 並べ替え') : null),
       h('ol', { class: 'stack routine-list', style: { listStyle: 'none', margin: 0 } },
-        st.items.length ? list : h('li', { class: 'empty' }, 'まだ種目がありません。')),
+        // 最初の種目の上にも「+ 種目を追加」(先頭に入れる)
+        st.items.length ? [h('li', { class: 'link-row top' }, h('button', {
+          class: 'link-add', type: 'button', onclick: () => openAdd('一番上に追加', 0),
+        }, '+ 種目を追加')), ...list] : h('li', { class: 'empty' }, 'まだ種目がありません。')),
       h('div', { class: 'form-actions' },
         h('button', {
           class: 'btn btn-dashed btn-block',
-          onclick: () => openPicker({ context: `ルーティン「${st.name.trim() || '新しいルーティン'}」`, onDone: addExercises }),
+          onclick: () => openAdd(`ルーティン「${st.name.trim() || '新しいルーティン'}」`),
         }, '+ 種目を追加'),
         h('p', { class: 'hint' }, 'PAP:重い種目に付けると、本番のセットの休憩が3分になります。種目の間の「+ 次の種目とつなぐ」で、スーパーセットや PAP ペアにできます。'),
         !isNew ? h('button', { class: 'btn btn-danger btn-block', onclick: onDelete }, 'このルーティンを削除') : null),
