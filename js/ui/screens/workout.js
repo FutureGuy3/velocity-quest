@@ -31,7 +31,7 @@ import {
   workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
   changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt,
-  applyRoutineListEdit,
+  applyRoutineListEdit, listBaarExerciseIds,
 } from '../../db/repo.js';
 import {
   totalWeight, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
@@ -43,8 +43,19 @@ import { choosePreset } from './home.js';
 
 /* ======================= #/workout(開始画面) ======================= */
 
+/** 前回の Baar からの時間(ルーティンの一覧に出す短い文) */
+function baarSinceShort(at) {
+  if (!at) return 'Baar はまだ記録なし';
+  const mins = Math.floor((Date.now() - new Date(at).getTime()) / 60000);
+  if (mins >= 60 * 48) return `前回の Baar から${Math.floor(mins / 1440)}日`;
+  return `前回の Baar から${Math.floor(mins / 60)}時間${mins >= 360 ? '' : '(6時間未満)'}`;
+}
+
 export async function renderWorkoutStart() {
-  const [active, routines, lastDates] = await Promise.all([getActiveWorkout(), listRoutines(), getRoutineLastDates()]);
+  const [active, routines, lastDates, baarIds, lastBaarAt] = await Promise.all([getActiveWorkout(), listRoutines(), getRoutineLastDates(), listBaarExerciseIds(), getLastBaarDoneAt()]);
+  const baarSet = new Set(baarIds);
+  // Baar を含むルーティンには、前回の Baar からの時間を出す(6時間あけると効果的。0.35.0 でホームから移した)
+  const baarNote = (r) => (r.items.some((i) => baarSet.has(i.exerciseId)) ? ` · ${baarSinceShort(lastBaarAt)}` : '');
   const start = async (routineId, date = null) => {
     if (active && !date) {
       if (confirm('記録中のトレーニングがあります。そちらを開きますか?')) navigate(`/workout/${active.id}`);
@@ -66,14 +77,14 @@ export async function renderWorkoutStart() {
         h('button', { class: 'btn btn-dashed btn-block', type: 'button', onclick: () => go(null) }, 'ルーティンなしで記録'));
     },
   });
-  // ルーティンの並べ替えと削除(ホームのルーティンの一覧も同じ順になる)
+  // ルーティンの並べ替えと削除
   const reorderList = () => openReorder({
     title: 'ルーティンの並べ替え・削除',
     rows: routines.map((r) => ({ key: r.id, label: r.name, sub: `${r.items.length}種目` })),
     deletable: true, deleteWhat: 'ルーティン',
     onDone: async (ids, removed) => {
       await applyRoutineListEdit(ids, removed);
-      toast(removed.length ? `${removed.length}件を削除し、並び順を保存しました` : '並び順を保存しました(ホームの一覧も同じ順です)');
+      toast(removed.length ? `${removed.length}件を削除し、並び順を保存しました` : '並び順を保存しました');
       renderWorkoutStart();
     },
   });
@@ -105,7 +116,7 @@ export async function renderWorkoutStart() {
       routines.length ? routines.map((r) => h('div', { class: 'routine-row' },
         h('a', { class: 'info', href: `#/routine/${r.id}`, 'aria-label': `${r.name}を編集` },
           h('span', { class: 'name' }, r.name),
-          h('span', { class: 'meta' }, `${r.items.length}種目 · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
+          h('span', { class: 'meta' }, `${r.items.length}種目 · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'}${baarNote(r)} · 押して編集`)),
         h('button', { class: 'play-btn', 'aria-label': `${r.name}を開始`, onclick: () => start(r.id) }, icon('play'))))
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。「+ 新規作成」か「プリセット」から作れます。')),
   ), { showNav: true, navKey: 'workout' });

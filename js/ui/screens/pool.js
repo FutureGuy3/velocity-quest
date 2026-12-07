@@ -146,7 +146,7 @@ const m = (v) => `${Math.round(v).toLocaleString('ja-JP')}m`;
 
 /* ======================= #/swim(スイムタブ) ======================= */
 
-/** スイムのルーティンの並べ替えと削除(ホームのルーティンの一覧も同じ順になる) */
+/** スイムのルーティンの並べ替えと削除 */
 function reorderRoutineList(routines) {
   openReorder({
     title: 'スイムのルーティンの並べ替え・削除',
