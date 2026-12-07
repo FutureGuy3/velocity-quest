@@ -368,12 +368,15 @@ export async function renderWorkout({ params }) {
 
   function reorderItems() {
     openReorder({
-      title: '種目の並べ替え',
+      title: '種目の並べ替え・削除',
       rows: w.items.map((it) => ({ key: it.key, label: nameOf(it) ?? '(削除された種目)', sub: `${itemSets(it.key).filter((x) => x.done).length}/${itemSets(it.key).length} セット完了` })),
-      onDone: async (keys) => {
+      deletable: true, deleteWhat: '種目', deleteNote: 'その種目のセット(完了したものも)と試技の記録も消えます。',
+      onDone: async (keys, removed) => {
+        for (const k of removed) w = await removeWorkoutItem(w, k);
         const byKey = new Map(w.items.map((it) => [it.key, it]));
-        w.items = normalizeLinks(keys.map((k) => byKey.get(k)));
+        w.items = normalizeLinks(keys.map((k) => byKey.get(k)).filter(Boolean));
         await saveW();
+        if (removed.length) { sets = await listSets(w.id); await loadInfo(); toast(`${removed.length}種目を削除しました`); }
         draw(true);
       },
     });
@@ -903,14 +906,35 @@ export async function renderWorkout({ params }) {
     const added = w.items.filter((x) => !before.has(x.key));
     if (after && added.length) {
       const rest = w.items.filter((x) => before.has(x.key));
-      const at = rest.findIndex((x) => x.key === after.key) + 1;
-      if (at < rest.length && rest[at - 1].link) { rest[at - 1] = { ...rest[at - 1], link: null }; toast('つないでいた種目の間に入れたので、つなぎを外しました'); }
+      const at = after === 'top' ? 0 : rest.findIndex((x) => x.key === after.key) + 1;
+      if (at > 0 && at < rest.length && rest[at - 1].link) { rest[at - 1] = { ...rest[at - 1], link: null }; toast('つないでいた種目の間に入れたので、つなぎを外しました'); }
       w.items = normalizeLinks([...rest.slice(0, at), ...added, ...rest.slice(at)]);
       await saveW();
     }
     exMap = await getExerciseMap(); sets = await listSets(w.id); await loadInfo();
     draw(true);
     if (added[0]) setTimeout(() => cardEls.get(added[0].key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  }
+
+  /** 一番上(最初の種目の上)に種目を足す。Baar はこれまでどおりトレーニングの最初に入る */
+  function topAddRow() {
+    const add = () => openPicker({
+      context: '一番上に追加',
+      onRoutine: (rid) => addFromRoutine(rid, 'top'), excludeRoutineId: w.routineId,
+      onDone: async (ids) => {
+        const before = new Set(w.items.map((x) => x.key));
+        w = await addWorkoutItems(w.id, ids);
+        exMap = await getExerciseMap();
+        const isBaar = (x) => !!exMap.get(x.exerciseId)?.baar;
+        const added = w.items.filter((x) => !before.has(x.key) && !isBaar(x));
+        const rest = w.items.filter((x) => before.has(x.key) || isBaar(x));
+        w.items = normalizeLinks([...added, ...rest]);
+        await saveW();
+        sets = await listSets(w.id); await loadInfo();
+        draw(true);
+      },
+    });
+    return h('div', { class: 'link-row top' }, h('button', { class: 'link-add', type: 'button', onclick: add }, '+ 種目を追加'));
   }
 
   /** 種目と種目の間:次の種目とつなぐ/この位置に種目を追加 */
@@ -972,7 +996,11 @@ export async function renderWorkout({ params }) {
           ? h('button', { class: 'btn btn-light', onclick: onFinish }, '終了')
           : h('button', { class: 'btn btn-light', onclick: async () => { await flush(); navigate(poolHome || `/history/${w.id}`, { replace: true }); } }, '完了')),
       timer ? timer.el : null,
-      h('div', { class: 'ex-cards' }, w.items.flatMap((it, i) => (i < w.items.length - 1 ? [buildCard(it), betweenRow(it, w.items[i + 1])] : [buildCard(it)]))),
+      // 種目の見出し:並べ替え・削除はルーティンの編集と同じ位置に(0.38.0)
+      w.items.length ? h('div', { class: 'section-head' },
+        h('h2', {}, `種目(${w.items.length})`),
+        h('button', { class: 'link-btn', type: 'button', onclick: reorderItems }, icon('sort', 16), ' 並べ替え・削除')) : null,
+      h('div', { class: 'ex-cards' }, w.items.length ? topAddRow() : null, w.items.flatMap((it, i) => (i < w.items.length - 1 ? [buildCard(it), betweenRow(it, w.items[i + 1])] : [buildCard(it)]))),
       !w.items.length ? h('p', { class: 'empty' }, '下の「種目を追加」から種目を足してください。') : null,
       h('div', { class: 'form-actions' },
         h('button', {
@@ -993,7 +1021,6 @@ export async function renderWorkout({ params }) {
             },
           }),
         }, '+ 種目を追加'),
-        w.items.length > 1 ? h('button', { class: 'btn btn-ghost btn-block', onclick: reorderItems }, icon('sort', 18), '種目を並べ替える') : null,
         // スイム前・スイム後の日付はスイム練習に合わせる(スイム練習の画面で変える)
         poolHome ? null : h('div', { class: 'field' },
           h('label', { for: 'w-date' }, '練習した日'),

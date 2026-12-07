@@ -1,28 +1,25 @@
 // 並べ替え:一覧を出し、右の「≡」をつかんで上下にドラッグして並べ替える。
-// 削除もできる(deletable)。削除は「完了」を押したときに確定する(閉じれば何も変わらない)。
+// 削除もできる(deletable)。行の左のチェックで選び、「選んだ○件を削除」でまとめて削除する(0.38.0。並べ替えも一緒に保存)。
+// 閉じれば何も変わらない。
 import { h, icon } from '../dom.js';
 import { openOverlay } from './overlay.js';
 
 /** 並べ替える一覧を1つ作る。order は rows の配列(この中で並べ替え・取り除きをする) */
-function makeList(rowsIn, { deletable, deleteWhat, removed }) {
+function makeList(rowsIn, { deletable, checked, onCheck }) {
   const order = rowsIn.slice();
   const list = h('ul', { class: 'reorder-list' });
   const scroller = () => list.closest('.overlay');
 
   function draw() {
     if (!order.length) { list.replaceChildren(h('li', { class: 'empty', style: { padding: '8px 4px' } }, 'ありません')); return; }
-    list.replaceChildren(...order.map((r, i) => h('li', { class: 'reorder-row', 'data-key': r.key },
+    list.replaceChildren(...order.map((r, i) => h('li', { class: `reorder-row${checked.has(r.key) ? ' checked' : ''}`, 'data-key': r.key },
+      // 削除できる一覧は、左のチェックで選ぶ(押せる範囲は番号と名前まで。右の ≡ は並べ替え)
+      deletable ? h('button', {
+        type: 'button', class: 'reorder-check', role: 'checkbox', 'aria-checked': String(checked.has(r.key)), 'aria-label': `${r.label}を削除に選ぶ`,
+        onclick: () => { if (checked.has(r.key)) checked.delete(r.key); else checked.add(r.key); draw(); onCheck(); },
+      }, h('span', { class: 'pick-box', 'aria-hidden': 'true' }, checked.has(r.key) ? icon('check', 16) : null)) : null,
       h('span', { class: 'reorder-no' }, String(i + 1)),
       h('div', { class: 'info' }, h('span', { class: 'name' }, r.label), r.sub ? h('span', { class: 'meta' }, r.sub) : null),
-      deletable ? h('button', {
-        type: 'button', class: 'reorder-del', 'aria-label': `${r.label}を削除`,
-        onclick: () => {
-          if (!confirm(`${deleteWhat}「${r.label}」を削除しますか?(「完了」を押すと確定します)`)) return;
-          removed.push(r.key);
-          order.splice(order.indexOf(r), 1);
-          draw();
-        },
-      }, icon('trash', 18)) : null,
       h('span', { class: 'reorder-handle', 'aria-label': `${r.label}をドラッグして移動`, onpointerdown: (e) => startDrag(e, i) }, icon('grip', 22)))));
   }
 
@@ -94,29 +91,42 @@ function makeList(rowsIn, { deletable, deleteWhat, removed }) {
 /**
  * rows: [{ key, label, sub }] … 一覧が1つのとき。onDone(keys, removedKeys)
  * groups: [{ title, rows }] … 見出しつきで一覧を分けるとき(グループをまたいでは動かせない)。onDone(keysPerGroup, removedKeys)
- * deletable: 行ごとにごみ箱のボタンを出す。deleteWhat は確認の文の言葉(例「ルーティン」)
- * onDone は「完了」を押したときだけ呼ぶ
+ * deletable: 行の左にチェックを出し、選んだものをまとめて削除できる。deleteWhat は確認の文の言葉(例「ルーティン」)
+ * deleteNote: 削除の確認に足す一文(例「完了したセットの記録も消えます」)
+ * onDone は「完了」か「削除」を押したときだけ呼ぶ(削除したものは keys から除き、removedKeys に入れる)
  */
-export function openReorder({ title = '並べ替え', rows, groups, deletable = false, deleteWhat = '', onDone }) {
-  const removed = [];
+export function openReorder({ title = '並べ替え', rows, groups, deletable = false, deleteWhat = '', deleteNote = '', onDone }) {
+  const checked = new Set();
   openOverlay({
     title,
     render(api) {
-      const lists = (groups || [{ title: '', rows }]).map((g) => ({ title: g.title, ...makeList(g.rows, { deletable, deleteWhat, removed }) }));
-      const done = () => {
+      const delBtn = h('button', { class: 'btn btn-danger', type: 'button', disabled: true, onclick: () => del() }, '削除');
+      const onCheck = () => {
+        delBtn.disabled = !checked.size;
+        delBtn.textContent = checked.size ? `選んだ${checked.size}件を削除` : '削除';
+      };
+      const lists = (groups || [{ title: '', rows }]).map((g) => ({ title: g.title, ...makeList(g.rows, { deletable, checked, onCheck }) }));
+      const finish = (removed) => {
         api.close();
-        const keys = lists.map((l) => l.keys());
-        onDone(groups ? keys : keys[0], removed.slice());
+        const keys = lists.map((l) => l.keys().filter((k) => !removed.includes(k)));
+        onDone(groups ? keys : keys[0], removed);
+      };
+      const del = () => {
+        if (!checked.size) return;
+        const names = (groups || [{ rows }]).flatMap((g) => g.rows).filter((r) => checked.has(r.key)).map((r) => `・${r.label}`);
+        if (!confirm(`${deleteWhat}を${checked.size}件削除しますか?${deleteNote ? `\n${deleteNote}` : ''}\n\n${names.join('\n')}`)) return;
+        finish([...checked]);
       };
       return h('div', {},
         h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } },
-          deletable ? '右の ≡ をつかんで上下に動かします。ごみ箱で削除します(どちらも「完了」で確定)。' : '右の ≡ をつかんで上下に動かします。'),
+          deletable ? '右の ≡ をつかんで上下に動かします。削除するものは左のチェックで選び、下の「削除」を押します(並べ替えも一緒に保存します)。' : '右の ≡ をつかんで上下に動かします。'),
         lists.map((l) => [
           l.title ? h('div', { class: 'section-head' }, h('h2', {}, l.title)) : null,
           l.el,
         ]),
         h('div', { class: 'picker-bar' },
-          h('button', { class: 'btn btn-primary', type: 'button', onclick: done }, '完了')));
+          deletable ? delBtn : null,
+          h('button', { class: 'btn btn-primary', type: 'button', onclick: () => finish([]) }, '完了')));
     },
   });
 }

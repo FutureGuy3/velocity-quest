@@ -414,7 +414,9 @@ body.overlay-open { overflow: hidden; }
 .reorder-row .meta { font-size: 12px; color: var(--muted); }
 .reorder-no { font-family: var(--font-num); font-weight: 700; font-size: 18px; color: var(--muted); width: 20px; text-align: center; }
 .reorder-handle { width: 52px; height: 48px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); touch-action: none; cursor: grab; flex-shrink: 0; }
-.reorder-del { width: var(--tap); height: var(--tap); flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--muted); border-radius: var(--r-md); }
+.reorder-check { width: var(--tap); height: var(--tap); margin: -6px -8px -6px -10px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; }
+.reorder-row.checked { border-color: #F87171; }
+.reorder-row.checked .pick-box { background: #F87171; border-color: #F87171; }
 
 /* ---- 感触(色つきの顔) ---- */
 .faces button { color: var(--fc, var(--muted)); border-color: var(--line); }

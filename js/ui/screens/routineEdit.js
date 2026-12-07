@@ -132,17 +132,19 @@ export async function renderRoutineEdit({ params, query = {} }) {
 
   function reorder() {
     openReorder({
-      title: '種目の並べ替え',
+      title: '種目の並べ替え・削除',
       rows: st.items.map((it) => {
         const ex = exMap.get(it.exerciseId);
         return { key: it.key, label: ex?.name ?? '(削除された種目)', sub: `${it.setPlans.length}セット${it.pap ? ' · PAP' : ''}` };
       }),
-      onDone: (keys) => {
+      deletable: true, deleteWhat: '種目', deleteNote: '「保存」を押すとルーティンに反映します。',
+      onDone: (keys, removed) => {
         const byKey = new Map(st.items.map((it) => [it.key, it]));
-        const before = st.items.filter((it) => it.link).length;
+        const before = st.items.filter((it) => it.link && !removed.includes(it.key)).length;
         st.items = normalizeLinks(keys.map((k) => byKey.get(k)));
         const after = st.items.filter((it) => it.link).length;
-        if (after < before) toast('並びが変わったので、離れた種目のつなぎを外しました');
+        if (removed.length) toast(`${removed.length}種目を削除しました${after < before ? '(離れた種目のつなぎは外しました)' : ''}。「保存」で確定します`);
+        else if (after < before) toast('並びが変わったので、離れた種目のつなぎを外しました');
         touch(); draw(true);
       },
     });
@@ -323,7 +325,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
           h('input', { id: 'rt-name', class: 'input', value: st.name, placeholder: part === 'pre' ? '例:アップ・活性化' : part === 'post' ? '例:ストレッチ' : '例:下半身・パワー', autocomplete: 'off', oninput: (e) => { st.name = e.target.value; touch(); } }))),
       h('div', { class: 'section-head' },
         h('h2', {}, `種目(${st.items.length})`),
-        st.items.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: reorder }, icon('sort', 16), ' 並べ替え') : null),
+        st.items.length ? h('button', { class: 'link-btn', type: 'button', onclick: reorder }, icon('sort', 16), ' 並べ替え・削除') : null),
       h('ol', { class: 'stack routine-list', style: { listStyle: 'none', margin: 0 } },
         // 最初の種目の上にも「+ 種目を追加」(先頭に入れる)
         st.items.length ? [h('li', { class: 'link-row top' }, h('button', {
