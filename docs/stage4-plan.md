@@ -61,3 +61,16 @@
 3. Authentication で Google ログインを有効にし、許可するドメインに `futureguy3.github.io` を足す。
 4. Firestore のデータベースを作る(場所は東京 asia-northeast1)。
 5. Claude が書いたセキュリティルールを貼り付けて公開する。
+
+## 作ったもの
+
+- (0.41.0、テスト版だけ。2026-12-07)同期とログインと許可の一覧の一式。
+  - `vendor/firebase.mjs`:Firebase JS SDK 13.4.0 の app・auth・firestore/lite を esbuild で1つにまとめたもの(約230KB)。作り直すときは、作業用の場所で `npm i firebase esbuild` し、使う関数を書き出す入口のファイル(initializeApp、initializeAuth、indexedDBLocalPersistence、browserLocalPersistence、browserPopupRedirectResolver、GoogleAuthProvider、signInWithCredential、signInWithPopup、signInWithRedirect、getRedirectResult、onAuthStateChanged、signOut、connectAuthEmulator と、firestore/lite の initializeFirestore、connectFirestoreEmulator、doc、collection、getDoc、getDocs、setDoc、deleteDoc、writeBatch、query、where、orderBy、limit、startAfter、serverTimestamp、Timestamp)を `esbuild --bundle --format=esm --minify` する。Firestore は lite(通信だけ。端末の保存は今まで通り IndexedDB)。
+  - `js/sync/cloud.js`:Firebase の設定、ログイン(ポップアップ。使えなければ画面を移る方式)、許可の一覧、記録の送受信。クラウドの置き場は `envs/{prod|preview}/users/{uid}/{表}/{id}`、中身は `{ j: 記録の JSON, u: updatedAt, d: deleted, s: サーバーの時刻 }`。
+  - `js/sync/sync.js`:同期。表ごとに「受け取る(s が前回より後。1分さかのぼる)」→「送る(_dirty の記録)」。同じ記録は updatedAt の新しい方。初めてつなぐ端末は、端末の記録をすべて送る対象にし、受け取りはクラウドを優先する(最初から入っている種目のお気に入りなどを、ほかの端末で直した形にそろえる)。同期のきっかけ:起動、記録の変更から15秒、アプリを離れるとき・戻ったとき、電波が戻ったとき、5分ごと。ほかの端末の記録を受け取ったら、見ているだけの画面(ホーム・タブ・指標・履歴・体重)を描き直す。
+  - `js/db/repo.js`:同期の対象の表は、書き換えるたびに Dexie の hook で `_dirty: 1` が付く(クラウドから受け取った書き込みでは付けない)。書き出しでは外す。管理者が書き出した、ほかの人の記録のファイル(scope: 'admin-export')は読み込めない。ログイン中は「置き換え」の読み込みを出さない(クラウドの記録が戻ってくるため)。データ版(Dexie)は 7 のまま(表は足していない)。
+  - `js/ui/screens/account.js`:起動の入口(ログイン、まだ使えません、別のアカウントの記録があります、電波が要ります)。設定の「アカウントと同期」(アカウント、最後の同期、送っていない件数、今すぐ同期、ログアウト)と「管理者」(許可の一覧、利用者の記録を書き出す)。
+  - 管理者は、許可の一覧の文書に `admin: true` があるアカウント(ルールとアプリにメールアドレスを書かない)。最初の1人は Firebase の画面で作る(docs/firebase-setup.md の 6.)。
+  - 許可は端末で覚える(電波がなくても入れる)。電波があるときに確かめ直し、外されていたら入口に戻す(トレーニング中は知らせるだけ)。
+  - `firestore.rules`:Firebase の画面に貼り付けるルール。
+- 確かめ方(Claude の作業環境):firebase-tools のエミュレーター(auth・firestore、ルール付き)と Playwright。手元で `?emu` を付けて開くとエミュレーターにつなぎ、ログイン画面に「エミュレーターでログイン」が出る。確かめたこと:2台の同期(追加・直し)、許可されていない人の画面と、許可の一覧に足したあとに入れること、ほかの人が許可の一覧を読めないこと、管理者の利用者の一覧、ログイン前からある記録の送信、2台目でお気に入りがそろうこと、電波なしでの起動と、電波が戻ってからの送信、別のアカウントの画面。本物の Google ログインは、Firebase の準備のあとにテスト版で確かめる。

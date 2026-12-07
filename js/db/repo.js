@@ -1,5 +1,6 @@
 // データ層。画面のコードはこのファイルの関数だけを使って読み書きする。
-// 段階3ではここ(特に put / remove)に同期の処理を足す。
+// 段階4:同期の対象の表は、書き換えるたびに _dirty: 1 が付く(Dexie の hook。クラウドから受け取った記録の書き込みでは付けない)。
+// 同期(js/sync/sync.js)は _dirty の記録を送り、送り終えたら _dirty: 0 にする。
 import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal, migrateBackupTables } from './schema.js';
 import { setEstimate1RM, trialStats, betterBest, bestSet, goalProgress } from '../domain/calc.js';
 import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
@@ -37,6 +38,7 @@ export async function initRepo() {
     setTimeout(() => location.reload(), 300);
     return false;
   });
+  installDirtyHooks();
   try { await db.open(); } finally { clearTimeout(slow); }
   deviceId = await getMeta('deviceId');
   if (!deviceId) {
@@ -91,6 +93,7 @@ function stamp(obj, { touch = true } = {}) {
 async function put(table, obj) {
   const rec = stamp(obj);
   await db[table].put(rec);
+  notifyChange();
   return rec;
 }
 
@@ -1358,9 +1361,12 @@ export async function saveSettings(patch) {
 
 export const BACKUP_FORMAT = 'velocity-quest-backup';
 
+/** 端末の保存場所の版(書き出しファイルに入れる) */
+export function schemaVersion() { return db.verno; }
+
 export async function exportAll() {
   const tables = {};
-  for (const t of SYNC_TABLES) tables[t] = await db[t].toArray(); // 論理削除済みも含める(同期と同じ)
+  for (const t of SYNC_TABLES) tables[t] = (await db[t].toArray()).map(clean); // 論理削除済みも含める(同期と同じ)
   return {
     format: BACKUP_FORMAT,
     schemaVersion: db.verno,
@@ -1404,7 +1410,8 @@ export async function exportSelected({ workoutIds = [], poolSessionIds = [], wit
     exportedAt: nowIso(),
     deviceId,
     summary: { workouts: workouts.length, poolSessions: poolSessions.length, dates: dates.sort() },
-    tables: { workouts, sets, trials, poolSessions, swimTimes, series, bodyweights, exercises },
+    tables: Object.fromEntries(Object.entries({ workouts, sets, trials, poolSessions, swimTimes, series, bodyweights, exercises })
+      .map(([k, v]) => [k, v.map(clean)])),
   };
 }
 
@@ -1431,6 +1438,7 @@ export async function importAll(data, { mode = 'merge' } = {}) {
       ...r, items: (r.items || []).map((it) => (Array.isArray(it.setPlans) ? it : migrateItem(it, exs.get(it.exerciseId)))),
     })) } };
   }
+  if (data.scope === 'admin-export') throw new Error('管理者が書き出した、ほかの人の記録のファイルです。読み込めません');
   if (data.scope === 'selected' && mode !== 'merge') throw new Error('選んだ記録のファイルは「統合」でだけ読み込めます');
   // 版6・版7より前のファイルは、片側の方式・種目のメモ・スイム練習の形を直してから読み込む
   if ((data.schemaVersion || 1) < 7) data = { ...data, tables: migrateBackupTables(data.tables, data.schemaVersion || 1) };
@@ -1440,8 +1448,9 @@ export async function importAll(data, { mode = 'merge' } = {}) {
       const rows = Array.isArray(data.tables[t]) ? data.tables[t] : [];
       const r = { added: 0, updated: 0, skipped: 0 };
       if (mode === 'replace') await db[t].clear();
-      for (const row of rows) {
-        if (!row || !row.id) { r.skipped++; continue; }
+      for (const raw of rows) {
+        if (!raw || !raw.id) { r.skipped++; continue; }
+        const row = clean(raw);
         const cur = mode === 'replace' ? null : await db[t].get(row.id);
         if (!cur) { await db[t].put(stamp(row, { touch: false })); r.added++; }
         else if ((row.updatedAt || '') > (cur.updatedAt || '')) { await db[t].put(stamp(row, { touch: false })); r.updated++; }
@@ -1450,7 +1459,98 @@ export async function importAll(data, { mode = 'merge' } = {}) {
       report[t] = r;
     }
   });
+  notifyChange();
   return report;
+}
+
+/* ===================== 同期(js/sync/sync.js から使う) ===================== */
+
+const REMOTE = '__vqRemote'; // クラウドから受け取った書き込みの印(この書き込みでは _dirty を付けない)
+
+/** 記録から同期の印を外す(書き出し・送信用) */
+function clean(r) {
+  if (!r || !('_dirty' in r)) return r;
+  const { _dirty, ...rest } = r;
+  return rest;
+}
+
+function installDirtyHooks() {
+  for (const t of SYNC_TABLES) {
+    db[t].hook('creating', function (pk, obj, trans) { if (!trans[REMOTE]) obj._dirty = 1; });
+    db[t].hook('updating', function (mods, pk, obj, trans) {
+      if (trans[REMOTE]) return undefined;
+      const keys = Object.keys(mods);
+      if (keys.length === 1 && keys[0] === '_dirty') return undefined;
+      return { _dirty: 1 };
+    });
+  }
+}
+
+let changeListener = null;
+let changeTimer = null;
+/** 端末の記録が変わったら呼ぶ関数(同期の予約に使う) */
+export function setChangeListener(fn) { changeListener = fn; }
+function notifyChange() {
+  if (!changeListener) return;
+  clearTimeout(changeTimer);
+  changeTimer = setTimeout(() => { try { changeListener(); } catch (e) { console.error(e); } }, 0);
+}
+
+/** 送っていない記録(同期の印を外して返す) */
+export async function listDirtyRows(table) {
+  return (await db[table].filter((r) => r._dirty === 1).toArray()).map(clean);
+}
+
+export async function countDirty() {
+  let n = 0;
+  for (const t of SYNC_TABLES) n += await db[t].filter((r) => r._dirty === 1).count();
+  return n;
+}
+
+/** 送り終えた記録の印を外す(送ったあとに書き換えられた記録は、印を残して次に送る) */
+export async function markClean(table, rows) {
+  await db.transaction('rw', db[table], async (tx) => {
+    tx[REMOTE] = true;
+    for (const r of rows) {
+      const cur = await db[table].get(r.id);
+      if (cur && cur._dirty === 1 && (cur.updatedAt || '') === (r.updatedAt || '')) await db[table].update(r.id, { _dirty: 0 });
+    }
+  });
+}
+
+/** 端末のすべての記録に「送っていない」の印を付ける(初めてクラウドとつなぐとき) */
+export async function markAllDirty() {
+  for (const t of SYNC_TABLES) await db[t].toCollection().modify({ _dirty: 1 });
+}
+
+/**
+ * クラウドから受け取った記録を入れる。同じ id は updatedAt が新しい方を残す。
+ * remoteWins = true(初めてつなぐ端末)は、クラウドの記録を優先する(最初から入っている種目などを、ほかの端末で直した形にそろえる)。
+ * 戻り値は書き換えた件数
+ */
+export async function applyRemoteRows(table, rows, { remoteWins = false } = {}) {
+  let n = 0;
+  await db.transaction('rw', db[table], async (tx) => {
+    tx[REMOTE] = true;
+    for (const raw of rows) {
+      if (!raw || !raw.id) continue;
+      const r = clean(raw);
+      const cur = await db[table].get(r.id);
+      if (!cur || (remoteWins ? cur._dirty === 1 || (r.updatedAt || '') !== (cur.updatedAt || '') : (r.updatedAt || '') > (cur.updatedAt || ''))) {
+        await db[table].put(r);
+        n++;
+      }
+    }
+  });
+  return n;
+}
+
+/** 別のアカウントに切り替えるとき:この端末の記録をすべて消す(端末の ID は残す) */
+export async function clearLocalRecords() {
+  await db.transaction('rw', [...SYNC_TABLES.map((t) => db[t]), db.meta], async () => {
+    for (const t of SYNC_TABLES) await db[t].clear();
+    for (const row of await db.meta.toArray()) if (row.key !== 'deviceId') await db.meta.delete(row.key);
+  });
 }
 
 /* ===================== 初期データ用(seed.js から使う) ===================== */

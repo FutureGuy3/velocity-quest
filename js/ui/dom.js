@@ -162,6 +162,13 @@ export function faceIcon(level, size = 26) {
   return svg;
 }
 
+/** ISO の日時 → 「12/7 14:05」(端末の時刻) */
+export function localDateTimeText(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 /** テーマの色(アクセント)を変える */
 export function applyAccent(color) {
   document.documentElement.style.setProperty('--accent', color);

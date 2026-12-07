@@ -763,3 +763,14 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .routine-row.swim-part.has-record { border-style: solid; border-color: var(--accent); }
 .routine-row.swim-part .info { background: none; border: 0; padding: 0; text-align: left; align-items: flex-start; }
 .routine-row.swim-part .tag-mini { margin-bottom: 2px; }
+
+/* ---------- ログイン・許可(段階4) ---------- */
+.auth-screen { display: flex; flex-direction: column; gap: 16px; padding: 32px 16px 24px; max-width: 480px; margin: 0 auto; }
+.auth-brand { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 0 8px; }
+.auth-logo { font-family: var(--font-num); font-weight: 700; font-size: 30px; letter-spacing: 0.08em; color: var(--accent); }
+.auth-title { font-size: 20px; font-weight: 700; margin: 0; }
+.auth-email { font-family: var(--font-num); font-weight: 700; font-size: 18px; word-break: break-all; }
+.auth-google { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.allow-row { display: flex; align-items: center; gap: 8px; }
+.allow-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.allow-email { font-weight: 700; word-break: break-all; }
