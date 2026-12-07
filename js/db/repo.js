@@ -1463,6 +1463,8 @@ export async function _seedInternals() {
     getGearRaw: (id) => db.gear.get(id),
     putExercise: (ex) => put('exercises', ex),
     putGear: (g) => put('gear', g),
+    listRoutinesRaw: async () => (await db.routines.toArray()).filter(alive),
+    putRoutine: (r) => put('routines', r),
   };
 }
 

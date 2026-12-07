@@ -271,6 +271,13 @@ export async function renderWorkout({ params }) {
       return;
     }
 
+    // ルーティンの最後のセットが終わったら(本番のセットが1つも残っていなければ)休憩のタイマーは出さない
+    if (!w.items.some((x) => itemSets(x.key).some((s) => !s.done && !s.warmup))) {
+      redrawCard(it);
+      timer.cue('すべてのセットが終わりました');
+      return;
+    }
+
     const mine = itemSets(it.key);
     const nextSet = mine.find((x) => !x.done);
     if (nextSet) activeSet.set(it.key, nextSet.id);

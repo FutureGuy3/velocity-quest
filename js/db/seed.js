@@ -62,6 +62,8 @@ export async function seedIfNeeded() {
       if (done < 14 && cur.builtin && RENAMES_V14[cur.id] && cur.name === RENAMES_V14[cur.id][0]) upd = { ...(upd || cur), name: RENAMES_V14[cur.id][1] };
       if (done < 15 && cur.builtin && STRETCH_REPS_V15.has(cur.id) && cur.recordType === 'time') upd = { ...(upd || cur), recordType: 'reps' };
       if (done < 16 && cur.builtin && BAR_STRETCH_OTHER_V16.has(cur.id) && cur.equipment === '自重') upd = { ...(upd || cur), equipment: 'その他' };
+      // 版18:シーテッド・ツイストを左右で行う種目に(左右各5回)
+      if (done < 18 && cur.builtin && cur.id === 'care-seated-twist' && !cur.unilateral) upd = { ...(upd || cur), unilateral: true };
       if (upd) await s.putExercise(upd);
       continue;
     }
@@ -85,6 +87,22 @@ export async function seedIfNeeded() {
       order: e.order ?? i,
     });
     added++;
+  }
+  // 版18:足首モビリティとシーテッド・ツイストを、時間ではなく回数で行う(0.39.0 のプリセットから作ったルーティンを直す)
+  if (done > 0 && done < 18) {
+    const REPS_V18 = { 'care-ankle-mobility': [2, 10], 'care-seated-twist': [1, 5] };
+    for (const r of await s.listRoutinesRaw()) {
+      let changed = false;
+      const items = (r.items || []).map((it) => {
+        const fix = REPS_V18[it.exerciseId];
+        if (!fix || !(Number(it.workSec) > 0)) return it;
+        changed = true;
+        const { workSec, ...rest } = it;
+        const restSec = it.setPlans?.[0]?.restSec ?? 0;
+        return { ...rest, setPlans: Array.from({ length: fix[0] }, () => ({ warmup: false, reps: fix[1], restSec })) };
+      });
+      if (changed) await s.putRoutine({ ...r, items });
+    }
   }
   await setMeta('seedVersion', data.version);
   return { added };

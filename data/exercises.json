@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "note": "最初から入れる種目。bodyPart と equipment は画面表示用の日本語。recordType は docs/design.md の記録の型のキー。unilateral=片側で行えるか。increment=重さの刻み(kg)。restSec=休憩の初期値(秒)。 swim=水泳の目的(start=スタート強化, turn=ターン強化, pull=プル強化, kick=キック強化)。",
   "exercises": [
     {"id":"chest-bb-bench","name":"バーベル・ベンチプレス","bodyPart":"胸","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
@@ -174,7 +174,7 @@
     {"id":"care-worlds-greatest-stretch","name":"ワールド・グレイテスト・ストレッチ","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
     {"id":"care-wide-side-lunge","name":"ワイドスタンス・サイドランジ","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
     {"id":"care-ankle-mobility","name":"足首モビリティ(底屈・背屈ストレッチ)","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30},
-    {"id":"care-seated-twist","name":"シーテッド・ツイスト","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":false,"restSec":30},
+    {"id":"care-seated-twist","name":"シーテッド・ツイスト","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
     {"id":"care-open-book","name":"オープン・ブック","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
     {"id":"care-sidelying-windmill","name":"サイドライイング・ウィンドミル","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30},
     {"id":"care-quadruped-rotation","name":"クアドラペッド・ローテーション","bodyPart":"ケア","equipment":"その他","recordType":"reps","unilateral":true,"restSec":30}
