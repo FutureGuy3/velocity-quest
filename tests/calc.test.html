@@ -21,6 +21,8 @@ import * as c from '../js/domain/calc.js';
 import * as sw from '../js/domain/swim.js';
 import * as sp from '../js/domain/swimPractice.js';
 import { SWIM_PRESET_GROUPS } from '../js/domain/swimPresets.js';
+import { PRESET_GROUPS } from '../js/domain/presets.js';
+const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
 const results = [];
 function eq(name, actual, expected) {
@@ -143,7 +145,20 @@ const tw = c.workoutTotals([
   { exerciseId: 'pl', seconds: 60, done: true },
   { exerciseId: 'sq', weight: 100, reps: 1, done: false },
 ], rtOf, 68);
-eq('合計:総挙上重量 60×8(W) + 80×5×2 + 40×8 + 40×7 + (68+10)×3 = 2114', tw.volume, 2114);
+eq('合計:総挙上重量 60×8(W) + 80×5×2 + 40×8 + 40×7 + (加重10だけ)×3 = 1910(体重の割合のない自重+加重は重りだけ)', tw.volume, 1910);
+{
+  const sh = (id) => ({ pw: 0.92, pb: 0.92, pa: 0.92 }[id] ?? 0);
+  const rt2 = (id) => ({ pw: 'bw_plus', pb: 'reps', pa: 'bw_minus', pu: 'reps', jp: 'bw_plus' }[id]);
+  const v = (set) => c.workoutTotals([{ ...set, done: true }], rt2, 70, sh).volume;
+  eq('挙上:加重懸垂は 体重70×0.92 + 10 = 74.4 × 3回', v({ exerciseId: 'pw', added: 10, reps: 3 }), 223.2);
+  eq('挙上:自重懸垂(回数だけ)は 体重70×0.92 × 5回', v({ exerciseId: 'pb', reps: 5 }), 322);
+  eq('挙上:アシスト懸垂は 70×0.92 − 20 = 44.4 × 5回', v({ exerciseId: 'pa', assist: 20, reps: 5 }), 222);
+  eq('挙上:腕立てなど割合のない回数だけの種目は数えない', v({ exerciseId: 'pu', reps: 20 }), 0);
+  eq('挙上:ジャンプは重り0なら数えない', v({ exerciseId: 'jp', added: 0, reps: 3 }), 0);
+  eq('挙上:ジャンプは重りだけ数える', v({ exerciseId: 'jp', added: 10, reps: 3 }), 30);
+  eq('挙上:体重が無ければ懸垂は加重だけ', c.workoutTotals([{ exerciseId: 'pw', added: 10, reps: 3, done: true }], rt2, null, sh).volume, 30);
+  eq('挙上:既定の割合は懸垂の仲間だけ', [c.BW_VOLUME_SHARE['back-pullup-bw'], c.BW_VOLUME_SHARE['chest-dips'] ?? 0], [0.92, 0]);
+}
 eq('合計:総セット数(ウォームアップを含め、未完了を除く)', tw.sets, 6);
 eq('合計:総種目数', tw.exercises, 3);
 eq('合計:総レップ数(ウォームアップを含め、片側は左右を足す)', tw.reps, 36);
@@ -159,8 +174,8 @@ const dash10s = { key: 'b', count: 8, unit: 'time', seconds: 10, distance: 15, i
 const build = { key: 'c', count: 4, unit: 'distance', distance: 100, seconds: null, intensity: 'build', intensityTo: 'H', stroke: 'free', start: 'push', gear: 'none', interval: { type: 'cycle', sec: 120 } };
 const wup = { key: 'd', count: 1, unit: 'distance', distance: 400, intensity: 'E', stroke: 'free', start: 'push', gear: 'none', interval: { type: 'none' } };
 const noEst = { key: 'e', count: 8, unit: 'time', seconds: 10, distance: null, intensity: 'AO', stroke: 'free', start: 'dive', gear: 'none', interval: { type: 'none' } };
-eq('練習:15mダッシュの表示', sp.blockMain(dash15) + ' / ' + sp.blockDetail(dash15), '6 × 15m / AO · 自由形 · 飛び込み · レスト 0:45 · 目安 10秒');
-eq('練習:10秒ダッシュの表示', sp.blockMain(dash10s) + ' / ' + sp.blockDetail(dash10s), '8 × 10秒 / AO · 自由形 · 飛び込み · レスト 0:50 · 目安 15m');
+eq('練習:15mダッシュの表示', sp.blockMain(dash15) + ' / ' + sp.blockDetail(dash15), '15m × 6 / AO · 自由形 · 飛び込み · レスト 0:45 · 目安 10秒');
+eq('練習:10秒ダッシュの表示', sp.blockMain(dash10s) + ' / ' + sp.blockDetail(dash10s), '10秒 × 8 / AO · 自由形 · 飛び込み · レスト 0:50 · 目安 15m');
 eq('練習:ビルドの表示', sp.blockDetail(build), 'ビルド→H · 自由形 · 壁を蹴って · サイクル 2:00');
 eq('練習:10秒ダッシュの距離は目安で数える', sp.blockDistance(dash10s), 120);
 eq('練習:目安の距離がなければ距離に数えない', sp.blockDistance(noEst), 0);
@@ -184,6 +199,22 @@ for (const g of SWIM_PRESET_GROUPS) for (const pr of g.presets) {
   eq(`スイムのプリセット ${pr.name}:AO の1本の目安は15秒以下`, pr.blocks.filter((b) => b.intensity === 'AO').every((b) => b.seconds > 0 && b.seconds <= 15), true);
   eq(`スイムのプリセット ${pr.name}:AO 以外に全力の目安秒数を入れない`, pr.blocks.filter((b) => b.intensity !== 'AO').every((b) => b.seconds == null), true);
 }
+// ジムのプリセット:種目は初期データにある。ケアのグループ以外にケアの種目を入れない(依頼者の決定 0.28.0)。導入・筋力はマシンとストレッチエリアだけ
+for (const g of PRESET_GROUPS) for (const pr of g.presets) {
+  eq(`ジムのプリセット ${pr.name}:種目はすべて初期データにある`, pr.items.filter((it) => !EX[it.ex]).map((it) => it.ex), []);
+  // マケボイ(expert)は依頼者の指定で、加重懸垂のウォームアップにスキャプラ・プルアップ(ケア)を入れている
+  if (g.id !== 'care' && g.id !== 'expert') eq(`ジムのプリセット ${pr.name}:ケアの種目を入れない`, pr.items.filter((it) => EX[it.ex]?.bodyPart === 'ケア').map((it) => it.ex), []);
+  // スミスは連続20分の制限があるので、① 〜 ④ ではスミスの種目(と PAP 交互の相手)を1か所にまとめる(0.29.0)
+  if (['p1', 'p2', 'p3', 'p4'].includes(g.id)) {
+    const idx = pr.items.map((it, k) => (EX[it.ex]?.equipment === 'スミス' || (k > 0 && pr.items[k - 1].linkNext === 'contrast' && EX[pr.items[k - 1].ex]?.equipment === 'スミス')) ? k : -1).filter((k) => k >= 0);
+    eq(`ジムのプリセット ${pr.name}:スミスの種目は続けて1か所`, idx.every((k, j) => j === 0 || k === idx[j - 1] + 1), true);
+  }
+  // 時間で行う項目(0.39.0)は、回数・自重+加重の種目だけ。セットに回数や重さを入れない
+  eq(`ジムのプリセット ${pr.name}:時間で行う項目は回数の種目`, pr.items.filter((it) => it.workSec && !(['reps', 'bw_plus'].includes(EX[it.ex]?.recordType) && it.sets.every((x) => x.reps == null))).map((it) => it.ex), []);
+  if (g.id === 'p1' || g.id === 'p2') eq(`ジムのプリセット ${pr.name}:フリーウェイトの器具を使わない`, pr.items.filter((it) => ['ダンベル', 'スミス', 'バーベル', 'ケトルベル'].includes(EX[it.ex]?.equipment)).map((it) => it.ex), []);
+}
+// ストレッチは筋トレではないので、器具を使わないものは「その他」(0.33.0 依頼者の決定)
+eq('種目:ストレッチを「自重」にしない', Object.values(EX).filter((e) => /ストレッチ/.test(e.name) && e.equipment === '自重').map((e) => e.id), []);
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');
 eq('水泳の目標:大会公式は数える', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), true);

@@ -32,7 +32,7 @@ export const SWIM_TAGS = { start: 'スタート強化', turn: 'ターン強化',
 
 /** 休憩の既定値(秒)。種目を足したときはこの値から始める */
 export const DEFAULT_REST_SEC = 60;
-export const EQUIPMENT = ['スミス', 'バーベル', 'ダンベル', 'ケーブル', 'マシン', 'ケトルベル', '自重', 'バンド', 'その他'];
+export const EQUIPMENT = ['スミス', 'バーベル', 'ダンベル', 'ケーブル', 'マシン', 'ケトルベル', '自重', 'バンド', 'TRX', 'その他'];
 
 /** 感触(顔5段階) */
 export const FACES = ['とてもきつい', 'きつい', 'ふつう', '良い', 'とても良い'];

@@ -2,7 +2,7 @@
 import { h, icon } from '../dom.js';
 import { openOverlay } from './overlay.js';
 import { openExerciseForm } from './exerciseForm.js';
-import { listExercises, setExerciseFavorite } from '../../db/repo.js';
+import { listExercises, setExerciseFavorite, listImportableRoutines } from '../../db/repo.js';
 import { recordTypeLabel, BODY_PARTS, EQUIPMENT, SWIM_TAGS } from '../../domain/recordTypes.js';
 
 const PART_KEY = 'vq.picker.part';
@@ -10,12 +10,13 @@ const PART_KEY = 'vq.picker.part';
 /**
  * mode = 'select':選んで onDone(ids) を呼ぶ / 'manage':種目の管理(タップで編集、非表示も出す)
  * single = true:1つだけ選ぶ(押したらすぐ onDone([id]))。種目を変えるときに使う
+ * onRoutine(routineId):渡すと一番上に「ほかのルーティンから入れる」を出す(全種目をそのまま入れる。excludeRoutineId は一覧から外す)
  */
-export function openPicker({ mode = 'select', single = false, title = null, context = '', onDone }) {
+export function openPicker({ mode = 'select', single = false, title = null, context = '', onDone, onRoutine = null, excludeRoutineId = null }) {
   const manage = mode === 'manage';
   const st = {
     q: '',
-    part: readPart(),
+    part: (() => { const p = readPart(); return p === 'mine' && !manage ? '' : p; })(),
     equip: '',
     selected: [],
     showHidden: false,
@@ -35,9 +36,9 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
 
       const tabs = h('div', { class: 'part-tabs', role: 'tablist', 'aria-label': '部位' });
       // 部位のあとに水泳の目的(swim:start など)を並べる
-      // すべて → お気に入り → 部位 → 水泳の目的
-      const tabKeys = ['', 'fav', ...BODY_PARTS, ...Object.keys(SWIM_TAGS).map((k) => `swim:${k}`)];
-      const tabLabel = (k) => (k === 'fav' ? 'お気に入り' : k.startsWith('swim:') ? SWIM_TAGS[k.slice(5)] : k || 'すべて');
+      // すべて → お気に入り →(管理のときだけ)自分で登録 → 部位 → 水泳の目的
+      const tabKeys = ['', 'fav', ...(manage ? ['mine'] : []), ...BODY_PARTS, ...Object.keys(SWIM_TAGS).map((k) => `swim:${k}`)];
+      const tabLabel = (k) => (k === 'fav' ? 'お気に入り' : k === 'mine' ? '自分で登録' : k.startsWith('swim:') ? SWIM_TAGS[k.slice(5)] : k || 'すべて');
       const drawTabs = () => tabs.replaceChildren(...tabKeys.map((p) => h('button', {
         role: 'tab', 'aria-selected': String(st.part === p), class: p.startsWith('swim:') ? 'swim-tab' : null,
         onclick: () => { st.part = p; savePart(p); drawTabs(); refresh(); },
@@ -56,7 +57,8 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         const my = ++seq; // 入力が速いときに古い結果で上書きしない
         const rows = await listExercises({
           // 検索語があるときは、タブに関係なくすべての種目から探す
-          bodyPart: !st.q.trim() && st.part && st.part !== 'fav' && !st.part.startsWith('swim:') ? st.part : null,
+          bodyPart: !st.q.trim() && st.part && st.part !== 'fav' && st.part !== 'mine' && !st.part.startsWith('swim:') ? st.part : null,
+          custom: !st.q.trim() && st.part === 'mine',
           favorite: !st.q.trim() && st.part === 'fav',
           swim: !st.q.trim() && st.part.startsWith('swim:') ? st.part.slice(5) : null,
           equipment: st.equip || null, q: st.q.trim() || null,
@@ -65,6 +67,7 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         if (my !== seq) return;
         const emptyText = st.part === 'fav' && !st.q.trim()
           ? 'お気に入りはまだありません。各種目の右の ☆ を押すと、ここに入ります。'
+          : st.part === 'mine' && !st.q.trim() ? '自分で登録した種目はまだありません。下の「自分で種目を登録」から足せます。'
           : '見つかりません。下の「自分で種目を登録」から足せます。';
         list.replaceChildren(...(rows.length ? rows.map(row) : [h('li', { class: 'empty' }, emptyText)]));
         const n = st.selected.length;
@@ -120,8 +123,29 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         },
       });
 
+      // ほかのルーティンの全種目を入れる:同じパネルの中身をルーティンの一覧に差し替える
+      let pickerBody = null;
+      async function showRoutines() {
+        const groups = (await listImportableRoutines())
+          .map((g) => ({ ...g, routines: g.routines.filter((r) => r.id !== excludeRoutineId) })).filter((g) => g.routines.length);
+        api.setTitle('ルーティンから入れる', context);
+        api.setBody(h('div', { class: 'form' },
+          h('p', { class: 'hint' }, '選んだルーティンの全種目を、セットの予定・PAP・つなぎごと、そのまま入れます。入れたあとで直しても、元のルーティンは変わりません。'),
+          groups.length ? groups.map((g) => [
+            h('h2', { class: 'month-head', style: { padding: '4px 0 0' } }, g.label),
+            h('div', { class: 'stack', style: { padding: 0 } }, g.routines.map((r) => h('button', {
+              type: 'button', class: 'preset-row', onclick: () => { api.close(); onRoutine(r.id); },
+            },
+            h('span', { class: 'info' }, h('span', { class: 'name' }, r.name), h('span', { class: 'meta' }, `${r.items.length}種目`)),
+            h('span', { class: 'preset-make' }, '入れる')))),
+          ]) : h('p', { class: 'empty' }, '入れられるルーティンがありません。'),
+          h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => { api.setTitle(title || '種目を選ぶ', context); api.setBody(pickerBody); } }, '種目を選ぶ画面に戻る')));
+      }
+
       refresh();
-      return h('div', {},
+      pickerBody = h('div', {},
+        onRoutine ? h('div', { style: { padding: '0 var(--gutter) 8px' } },
+          h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: showRoutines }, 'ほかのルーティンから入れる(全種目)')) : null,
         h('div', { class: 'search-box' }, icon('search', 18), search),
         tabs,
         chips,
@@ -132,6 +156,7 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         h('div', { class: 'picker-bar' },
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: register }, '+ 自分で種目を登録'),
           manage || single ? null : addBtn));
+      return pickerBody;
     },
   });
 }

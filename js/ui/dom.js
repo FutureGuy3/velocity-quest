@@ -53,8 +53,18 @@ const PATHS = {
   down: '<path d="m6 9 6 6 6-6"/>',
   trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
   video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/>',
+  // 種目の管理(リストに鉛筆)
+  listEdit: '<path d="M4 6h10"/><path d="M4 11h8"/><path d="M4 16h5"/><path d="M14 20h7"/><path d="M18 9.5a1.8 1.8 0 1 1 2.5 2.5L14 18.5l-3 .5.5-3z"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/>',
 };
+
+/** 見出しの文字の右に置く、普段使わない部分の表示・非表示を切り替えるボタン(∨ / ∧) */
+export function foldToggle({ open, label, onToggle }) {
+  return h('button', {
+    type: 'button', class: 'icon-btn fold-toggle', 'aria-expanded': String(open),
+    'aria-label': `${label}を${open ? '隠す' : '表示する'}`, onclick: onToggle,
+  }, icon(open ? 'up' : 'down', 20));
+}
 
 export function icon(name, size = 20, strokeWidth = 2) {
   const svg = document.createElementNS(SVG_NS, 'svg');

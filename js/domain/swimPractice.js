@@ -49,10 +49,10 @@ export function clockText(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** 「6 × 15m」「8 × 10秒」 */
+/** 「15m × 6」「10秒 × 8」(1本の量 × 本数。依頼者の希望で 0.28.0 から この順) */
 export function blockMain(b) {
   const n = num(b.count) ?? '—';
-  return b.unit === 'time' ? `${n} × ${num(b.seconds) ?? '—'}秒` : `${n} × ${num(b.distance) ?? '—'}m`;
+  return b.unit === 'time' ? `${num(b.seconds) ?? '—'}秒 × ${n}` : `${num(b.distance) ?? '—'}m × ${n}`;
 }
 
 /** カードの2行目:強度・泳法・スタート・器具・間隔・目安 */

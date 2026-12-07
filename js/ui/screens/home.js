@@ -1,17 +1,14 @@
-// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、ルーティン一覧と開始
+// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、ガイドの入口。ルーティンはジムタブ・スイムタブから(0.35.0)
 import { h, icon, mount, toast, formatDateJa, formatDateShort } from '../dom.js';
 import {
   localDate, IS_PREVIEW,
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLastEnteredBodyweight, bodyweightEntryDate, saveBodyweight,
-  listRoutines, getRoutineLastDates, listSwimRoutines, getSwimRoutineLastDates, listBaarExerciseIds, getLastBaarDoneAt,
-  getActiveWorkout, startWorkout, deleteWorkout, getActivePoolSession, applyRoutineListEdit,
+  getActiveWorkout, deleteWorkout, getActivePoolSession,
 } from '../../db/repo.js';
-import { openReorder } from '../components/reorder.js';
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
-import { startPool } from './pool.js';
-import { actionSheet, openOverlay } from '../components/overlay.js';
+import { openOverlay } from '../components/overlay.js';
 import { PRESET_GROUPS } from '../../domain/presets.js';
 import { openGuide } from './guide.js';
 import { createRoutineFromPreset } from '../../db/repo.js';
@@ -26,7 +23,8 @@ const GUIDE_FOR_GROUP = {
   p2: ['strength-speed', '最大筋力 = スピードではない'],
   p3: ['pap', 'PAP の使い方'],
   care: ['baar', 'Baar プロトコル'],
-  expert: ['pap', 'PAP の使い方'],
+  expert: ['mcevoy-presets', 'マケボイ・プリセットの使い方'],
+  lactate: ['sprint', 'マケボイ流スプリントの方法論'],
 };
 
 export function choosePreset() {
@@ -43,8 +41,12 @@ export function choosePreset() {
       return h('div', { class: 'preset-list' },
         h('p', { class: 'hint' }, '筋トレが初めての人は「① 導入」から始め、目安に合わせて ② → ③ → ④ と進めます。週2回なら A と B を交互に行います。作ったあと、種目・回数・休憩は自由に直せます。'),
         h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('goals') }, '考え方を読む:筋トレは目的でやり方が変わる'),
-        PRESET_GROUPS.map((g) => h('section', { class: 'card preset-group', 'aria-label': g.title },
-          h('div', { class: 'trial-head' }, h('h2', {}, g.title), h('span', { class: 'label' }, g.period)),
+        // 時期ごとに折りたたむ(見出しを押すと、説明とプリセットが開く・閉じる)。ガイドの折りたたみと同じ形
+        PRESET_GROUPS.map((g) => h('details', { class: 'card preset-group', 'aria-label': g.title },
+          h('summary', {},
+            h('div', { class: 'trial-head' }, h('h2', {}, g.title), h('span', { class: 'label' }, g.period)),
+            h('span', { class: 'guide-chev', 'aria-hidden': 'true' })),
+          h('div', { class: 'preset-group-body' },
           h('p', { class: 'preset-aim' }, g.aim),
           h('ul', { class: 'preset-rules' }, g.rules.map((r) => h('li', {}, r))),
           g.next ? h('p', { class: 'hint' }, `次に進む目安:${g.next}`) : null,
@@ -53,22 +55,19 @@ export function choosePreset() {
             type: 'button', class: 'preset-row', onclick: () => make(p),
           },
           h('span', { class: 'info' }, h('span', { class: 'name' }, p.name), h('span', { class: 'meta' }, `${p.items.length}種目 · ${p.note}`)),
-          h('span', { class: 'preset-make' }, '作る')))))));
+          h('span', { class: 'preset-make' }, '作る'))))))));
     },
   });
 }
 
 export async function renderHome() {
   const today = localDate();
-  const [goals, active, routines, lastDates, lastBw, activePool] = await Promise.all([
-    getPinnedGoals(), getActiveWorkout(), listRoutines(), getRoutineLastDates(),
-    getLastEnteredBodyweight(), getActivePoolSession(),
+  const [goals, active, lastBw, activePool] = await Promise.all([
+    getPinnedGoals(), getActiveWorkout(), getLastEnteredBodyweight(), getActivePoolSession(),
   ]);
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
   const bwDate = bodyweightEntryDate(lastBw, today);
   const bwFirst = { date: bwDate, existing: await getBodyweightOn(bwDate) };
-  const [swimRoutines, swimLast, baarIds, lastBaarAt] = await Promise.all([listSwimRoutines(), getSwimRoutineLastDates(), listBaarExerciseIds(), getLastBaarDoneAt()]);
-  const baarSet = new Set(baarIds);
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
@@ -83,25 +82,6 @@ export async function renderHome() {
     goals.length ? goalCarousel(goals, bests, today) : goalEmpty(),
     bodyweightCard(today, lastBw, bwFirst),
 
-    // ホームは 再開・目標・体重・ルーティン(▶で開始、≡ で並べ替え・削除)。作成・中身の編集はジムタブ・スイムタブ
-    h('div', { class: 'section-head' },
-      h('h2', {}, 'ルーティン'),
-      routines.length || swimRoutines.length
-        ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンの並べ替え・削除', onclick: () => editRoutineList(routines, swimRoutines) }, icon('grip', 20))
-        : null),
-    h('div', { class: 'stack' },
-      routines.length || swimRoutines.length
-        ? [
-          ...routines.map((r) => routineRow(r, lastDates.get(r.id), active, r.items.some((i) => baarSet.has(i.exerciseId)) ? lastBaarAt : undefined)),
-          // スイムのルーティン(編集はスイムタブ)
-          ...swimRoutines.map((r) => h('div', { class: 'routine-row' },
-            h('div', { class: 'info' },
-              h('span', { class: 'name' }, h('span', { class: 'tag-mini', style: { marginRight: '6px' } }, 'スイム'), r.name),
-              h('span', { class: 'meta' }, `${(r.blocks || []).length}ブロック · ${swimLast.get(r.id) ? `前回 ${formatDateShort(swimLast.get(r.id))}` : '未実施'}`)),
-            h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play')))),
-        ]
-        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'ルーティンはまだありません。ジムタブ・スイムタブで作れます。')),
-
     // 読み物の入口(筋トレが初めての人向け)
     h('div', { class: 'section-head' }, h('h2', {}, 'ガイド')),
     h('div', { class: 'stack' },
@@ -113,26 +93,6 @@ export async function renderHome() {
 
     h('p', { class: 'version-note' }, `版 ${self.VQ_VERSION}`),
   ), { showNav: true, navKey: 'home' });
-}
-
-/* ---------- ルーティン ---------- */
-
-/** ホームのルーティンの並べ替え・削除。ジムとスイムは見出しを分け、それぞれの中で並べ替える(タブの一覧と同じ順になる) */
-function editRoutineList(routines, swimRoutines) {
-  const groups = [
-    routines.length && { title: 'ジム', rows: routines.map((r) => ({ key: r.id, label: r.name, sub: `${r.items.length}種目` })) },
-    swimRoutines.length && { title: 'スイム', rows: swimRoutines.map((r) => ({ key: r.id, label: r.name, sub: `${(r.blocks || []).length}ブロック` })) },
-  ].filter(Boolean);
-  openReorder({
-    title: 'ルーティンの並べ替え・削除',
-    groups, deletable: true, deleteWhat: 'ルーティン',
-    onDone: async (keysPerGroup, removed) => {
-      await applyRoutineListEdit([], removed);
-      for (const ids of keysPerGroup) await applyRoutineListEdit(ids);
-      toast(removed.length ? `${removed.length}件を削除し、並び順を保存しました` : '並び順を保存しました');
-      renderHome();
-    },
-  });
 }
 
 /* ---------- 目標 ---------- */
@@ -320,30 +280,3 @@ async function discard(w) {
   renderHome();
 }
 
-/* ---------- ルーティン ---------- */
-
-/** 前回の Baar からの時間(Baar を含むルーティンに出す。6時間あけると効果的) */
-function baarSinceText(at) {
-  if (!at) return 'Baar はまだ記録なし';
-  const mins = Math.floor((Date.now() - new Date(at).getTime()) / 60000);
-  if (mins >= 60 * 48) return `前回の Baar から${Math.floor(mins / 1440)}日`;
-  return `前回の Baar から${Math.floor(mins / 60)}時間${mins >= 360 ? '' : '(6時間未満)'}`;
-}
-
-function routineRow(r, lastDate, active, lastBaarAt) {
-  const meta = `${r.items.length}種目 · ${lastDate ? `前回 ${formatDateShort(lastDate)}` : '未実施'}${lastBaarAt !== undefined ? ` · ${baarSinceText(lastBaarAt)}` : ''}`;
-  return h('div', { class: 'routine-row' },
-    h('div', { class: 'info' },
-      h('span', { class: 'name' }, r.name),
-      h('span', { class: 'meta' }, meta)),
-    h('button', { class: 'play-btn', 'aria-label': `${r.name}を開始`, onclick: () => start(r.id, active) }, icon('play')));
-}
-
-async function start(routineId, active) {
-  if (active) {
-    if (confirm('記録中のトレーニングがあります。そちらを開きますか?')) navigate(`/workout/${active.id}`);
-    return;
-  }
-  const w = await startWorkout({ routineId });
-  navigate(`/workout/${w.id}`);
-}

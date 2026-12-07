@@ -7,7 +7,7 @@ import { actionSheet } from '../components/overlay.js';
 import { openValuePad, openRestPicker, cellButton, stepsFor, restShort } from '../components/pads.js';
 import {
   getRoutine, saveRoutine, deleteRoutine, listRoutines, getExerciseMap, newRoutineItem,
-  normalizeLinks, LINK_TYPES, getLastBaarDoneAt, SWIM_PART_KINDS, listSwimPartRoutines, setSwimPartRoutine,
+  normalizeLinks, LINK_TYPES, getLastBaarDoneAt, SWIM_PART_KINDS, listSwimPartRoutines, setSwimPartRoutine, cloneRoutineItems,
 } from '../../db/repo.js';
 import { recordTypeLabel, PAP_REST_SEC, BAAR, baarPlans } from '../../domain/recordTypes.js';
 import { baarPanel } from '../components/baarPanel.js';
@@ -19,6 +19,9 @@ import { back } from '../../router.js';
  * #/routine/new?part=pre&attach=routine:<スイムのルーティンの id>(または session:<スイム練習の id>)
  * → kind 'swimPre' で作り、保存したら attach 先のスイム前に選ぶ
  */
+/** 時間で行う(サーキットなど)に切り替えられる記録の型 */
+const TIMED_TYPES = ['reps', 'bw_plus'];
+
 export async function renderRoutineEdit({ params, query = {} }) {
   const isNew = !params.id;
   const existing = isNew ? null : await getRoutine(params.id);
@@ -28,7 +31,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
     ? Object.keys(SWIM_PART_KINDS).find((k) => SWIM_PART_KINDS[k] === existing.kind) || null
     : (SWIM_PART_KINDS[query.part] ? query.part : null);
   const partLabel = part === 'pre' ? 'スイム前' : part === 'post' ? 'スイム後' : '';
-  const fallback = part ? '/swim' : '/home';
+  const fallback = part ? '/swim' : '/workout';
   let exMap = await getExerciseMap();
   // 前回の Baar(ジムでも日常でも)を完了した時刻
   const lastBaarAt = await getLastBaarDoneAt();
@@ -39,6 +42,28 @@ export async function renderRoutineEdit({ params, query = {} }) {
   };
   let dirty = false;
   const touch = () => { dirty = true; };
+
+  /** ほかのルーティンの全種目を、セットの予定・PAP・つなぎごと入れる。at を渡すとその位置に(省略で一番下) */
+  async function addFromRoutine(routineId, at = null) {
+    const src = await getRoutine(routineId);
+    if (!src) return;
+    exMap = await getExerciseMap();
+    const added = cloneRoutineItems(src.items).filter((it) => exMap.has(it.exerciseId));
+    if (!added.length) return;
+    const pos = at == null ? st.items.length : at;
+    const prev = st.items[pos - 1];
+    let note = '';
+    if (pos < st.items.length && prev?.link) { prev.link = null; note = '(つないでいた種目の間に入れたので、つなぎを外しました)'; }
+    st.items.splice(pos, 0, ...added);
+    touch();
+    draw(true);
+    toast(`「${src.name}」の${added.length}種目を入れました${note}`);
+  }
+  /** 種目を選ぶ画面を開く(at の位置に入れる。省略で一番下) */
+  const openAdd = (context, at = null) => openPicker({
+    context, onDone: (ids) => addExercises(ids, at),
+    onRoutine: (rid) => addFromRoutine(rid, at), excludeRoutineId: existing?.id ?? null,
+  });
 
   /** 種目を足す。at を渡すとその位置に入れる(省略で一番下) */
   async function addExercises(ids, at = null) {
@@ -77,6 +102,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
         else if (!it.setPlans.length) it.setPlans = newRoutineItem(ex).setPlans;
         else it.setPlans = it.setPlans.map((p) => ({ warmup: !!p.warmup, restSec: p.restSec, ...(p.reps != null && ex.recordType !== 'time' && ex.recordType !== 'distance_band' ? { reps: p.reps } : {}) }));
         it.exerciseId = id;
+        if (!TIMED_TYPES.includes(ex.recordType) || ex.baar) delete it.workSec;
         toast(`${ex.name}に変更しました`);
         touch(); draw(true);
       },
@@ -110,17 +136,19 @@ export async function renderRoutineEdit({ params, query = {} }) {
 
   function reorder() {
     openReorder({
-      title: '種目の並べ替え',
+      title: '種目の並べ替え・削除',
       rows: st.items.map((it) => {
         const ex = exMap.get(it.exerciseId);
         return { key: it.key, label: ex?.name ?? '(削除された種目)', sub: `${it.setPlans.length}セット${it.pap ? ' · PAP' : ''}` };
       }),
-      onDone: (keys) => {
+      deletable: true, deleteWhat: '種目', deleteNote: '「保存」を押すとルーティンに反映します。',
+      onDone: (keys, removed) => {
         const byKey = new Map(st.items.map((it) => [it.key, it]));
-        const before = st.items.filter((it) => it.link).length;
+        const before = st.items.filter((it) => it.link && !removed.includes(it.key)).length;
         st.items = normalizeLinks(keys.map((k) => byKey.get(k)));
         const after = st.items.filter((it) => it.link).length;
-        if (after < before) toast('並びが変わったので、離れた種目のつなぎを外しました');
+        if (removed.length) toast(`${removed.length}種目を削除しました${after < before ? '(離れた種目のつなぎは外しました)' : ''}。「保存」で確定します`);
+        else if (after < before) toast('並びが変わったので、離れた種目のつなぎを外しました');
         touch(); draw(true);
       },
     });
@@ -133,7 +161,10 @@ export async function renderRoutineEdit({ params, query = {} }) {
       title: ex?.name,
       actions: [
         { label: '種目を変更する', onSelect: () => changeExercise(it) },
-        ex?.recordType !== 'trials' && !it.pap && { label: '休憩をまとめて変える', onSelect: () => openRestPicker({
+        // 回数の種目を、サーキットなどで秒数で行う(0.39.0。記録は完了だけ)
+        TIMED_TYPES.includes(ex?.recordType) && !ex?.baar && { label: it.workSec ? '1セットの時間を変える' : '時間で行う(サーキットなど)', onSelect: () => setWorkSec(it, ex) },
+        it.workSec && { label: '回数で行うに戻す', onSelect: () => { delete it.workSec; touch(); draw(true); } },
+        ex?.recordType !== 'trials' && !it.pap && { label: '休憩をまとめて変える', onSelect: () => openRestPicker({ allowZero: true,
           title: `${ex?.name} のすべてのセットの休憩`, value: it.restSec,
           onDone: (s) => { it.restSec = s; it.setPlans.forEach((p) => { p.restSec = s; }); touch(); draw(true); },
         }) },
@@ -142,6 +173,18 @@ export async function renderRoutineEdit({ params, query = {} }) {
           st.items.splice(i, 1); touch(); draw(true);
         } },
       ],
+    });
+  }
+
+  /** 時間で行う:1セットの秒数を決める(回数や重さの予定は外す。記録は完了だけ) */
+  function setWorkSec(it, ex) {
+    openRestPicker({
+      title: `${ex.name} · 1セットの時間`, value: it.workSec || 20, doneLabel: '決定',
+      onDone: (sec) => {
+        it.workSec = sec;
+        it.setPlans = it.setPlans.map((p) => ({ warmup: !!p.warmup, restSec: p.restSec }));
+        touch(); draw(true);
+      },
     });
   }
 
@@ -177,20 +220,18 @@ export async function renderRoutineEdit({ params, query = {} }) {
   function addHere(it) {
     return h('button', {
       class: 'link-add', type: 'button',
-      onclick: () => openPicker({
-        context: `${exMap.get(it.exerciseId)?.name ?? ''} のあとに追加`,
-        onDone: (ids) => addExercises(ids, st.items.indexOf(it) + 1),
-      }),
+      onclick: () => openAdd(`${exMap.get(it.exerciseId)?.name ?? ''} のあとに追加`, st.items.indexOf(it) + 1),
     }, '+ 種目を追加');
   }
 
   /* ---------- セットごとの予定 ---------- */
   function planTable(it, ex) {
-    const fields = TYPE_FIELDS[ex.recordType] || ['reps'];
+    const timedItem = Number(it.workSec) > 0;
+    const fields = timedItem ? ['workSec'] : (TYPE_FIELDS[ex.recordType] || ['reps']);
     let n = 0;
     const header = h('div', { class: `plan-row head cols-${fields.length}` },
       h('span', {}, 'セット'),
-      fields.map((f) => h('span', {}, FIELD_META[f].label)),
+      fields.map((f) => h('span', {}, f === 'workSec' ? '時間' : FIELD_META[f].label)),
       h('span', {}, '休憩'));
     const rows = it.setPlans.map((p, k) => {
       const label = p.warmup ? 'W' : String(++n);
@@ -200,7 +241,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
         disabled: papFixed,
         onclick: (e) => {
           const btn = e.currentTarget;
-          openRestPicker({
+          openRestPicker({ allowZero: true,
             title: `${ex.name} · セット ${label} のあとの休憩`, value: p.restSec ?? it.restSec,
             onDone: (s) => { p.restSec = s; btn.textContent = restShort(s); touch(); },
           });
@@ -217,7 +258,8 @@ export async function renderRoutineEdit({ params, query = {} }) {
             ],
           }),
         }, label),
-        fields.map((f) => (FIELD_META[f].mode === 'text'
+        timedItem ? h('button', { type: 'button', class: 'cell-btn', 'aria-label': `1セットの時間 ${it.workSec}秒(変える)`, onclick: () => setWorkSec(it, ex) }, `${it.workSec}秒`)
+        : fields.map((f) => (FIELD_META[f].mode === 'text'
           ? h('input', {
             class: 'cell-input text', value: p[f] ?? '', placeholder: '—', 'aria-label': `セット ${label} の${FIELD_META[f].label}`,
             oninput: (e) => { p[f] = e.target.value; touch(); },
@@ -247,7 +289,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
     };
     return [
       h('div', { class: 'plan-table' }, header, rows),
-      h('p', { class: 'hint' }, '空の欄は、記録するときに前回の値が入ります。'),
+      h('p', { class: 'hint' }, timedItem ? '時間で行います。トレーニングでは ▶ で秒数を数え、終わると完了になります(回数は記録しません)。' : '空の欄は、記録するときに前回の値が入ります。'),
       h('div', { class: 'card-actions' },
         h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => copyLast(false) }, '+ セット'),
         h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => copyLast(true) }, '+ ウォームアップ')),
@@ -263,7 +305,7 @@ export async function renderRoutineEdit({ params, query = {} }) {
         h('span', { class: 'order' }, String(i + 1)),
         h('div', { class: 'info' },
           h('span', { class: 'name' }, name),
-          h('span', { class: 'meta' }, ex ? `${ex.bodyPart} · ${ex.equipment} · ${recordTypeLabel(ex.recordType)}` : '')),
+          h('span', { class: 'meta' }, ex ? `${ex.bodyPart} · ${ex.equipment} · ${it.workSec ? `時間で行う(${it.workSec}秒)` : recordTypeLabel(ex.recordType)}` : '')),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${name}のメニュー`, onclick: () => itemMenu(it, i) }, icon('more'))),
       ex?.baar ? baarPanel({
         baar: it.baar || (it.baar = { part: BAAR.part, purpose: BAAR.purpose }), idKey: it.key, lastAt: lastBaarAt,
@@ -304,13 +346,16 @@ export async function renderRoutineEdit({ params, query = {} }) {
           h('input', { id: 'rt-name', class: 'input', value: st.name, placeholder: part === 'pre' ? '例:アップ・活性化' : part === 'post' ? '例:ストレッチ' : '例:下半身・パワー', autocomplete: 'off', oninput: (e) => { st.name = e.target.value; touch(); } }))),
       h('div', { class: 'section-head' },
         h('h2', {}, `種目(${st.items.length})`),
-        st.items.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: reorder }, icon('sort', 16), ' 並べ替え') : null),
+        st.items.length ? h('button', { class: 'link-btn', type: 'button', onclick: reorder }, icon('sort', 16), ' 並べ替え・削除') : null),
       h('ol', { class: 'stack routine-list', style: { listStyle: 'none', margin: 0 } },
-        st.items.length ? list : h('li', { class: 'empty' }, 'まだ種目がありません。')),
+        // 最初の種目の上にも「+ 種目を追加」(先頭に入れる)
+        st.items.length ? [h('li', { class: 'link-row top' }, h('button', {
+          class: 'link-add', type: 'button', onclick: () => openAdd('一番上に追加', 0),
+        }, '+ 種目を追加')), ...list] : h('li', { class: 'empty' }, 'まだ種目がありません。')),
       h('div', { class: 'form-actions' },
         h('button', {
           class: 'btn btn-dashed btn-block',
-          onclick: () => openPicker({ context: `ルーティン「${st.name.trim() || '新しいルーティン'}」`, onDone: addExercises }),
+          onclick: () => openAdd(`ルーティン「${st.name.trim() || '新しいルーティン'}」`),
         }, '+ 種目を追加'),
         h('p', { class: 'hint' }, 'PAP:重い種目に付けると、本番のセットの休憩が3分になります。種目の間の「+ 次の種目とつなぐ」で、スーパーセットや PAP ペアにできます。'),
         !isNew ? h('button', { class: 'btn btn-danger btn-block', onclick: onDelete }, 'このルーティンを削除') : null),

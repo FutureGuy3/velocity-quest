@@ -1,5 +1,5 @@
 // スイム:スイムタブ、スイム練習(ブロック=練習メニュー・総距離・感触・メモ)、タイムを測る画面(試作 design/TimeEntry.dc.html)
-import { h, icon, mount, toast, formatDateJa, formatDateShort, faceIcon, FACE_COLORS } from '../dom.js';
+import { h, icon, foldToggle, mount, toast, formatDateJa, formatDateShort, faceIcon, FACE_COLORS } from '../dom.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { openReorder } from '../components/reorder.js';
 import { openValuePad, openRestPicker, cellButton } from '../components/pads.js';
@@ -45,10 +45,11 @@ async function chooseStart({ date = null } = {}) {
   const routines = await listSwimRoutines();
   actionSheet({
     title: date ? `${formatDateJa(date)} のスイム練習:メニューを選んでください` : 'スイム練習を始めます。メニューを選んでください',
+    // 今日の練習は「空」と「前回」だけ(ルーティンは一覧の ▶ から始める。0.36.0)。過去の分はほかに選び方がないのでルーティンも出す
     actions: [
       { label: '空の練習から(ブロックを1つずつ入れる)', onSelect: () => startPool({ date }) },
       last ? { label: `前回のメニューから(${formatDateShort(last.date)} · ${last.blocks.length}ブロック)`, onSelect: () => startPool({ date, fromSessionId: last.id }) } : null,
-      ...routines.map((r) => ({ label: `ルーティン:${r.name}(${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${(r.blocks || []).length}ブロック)`, onSelect: () => startPool({ date, routineId: r.id }) })),
+      ...(date ? routines : []).map((r) => ({ label: `ルーティン:${r.name}(${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${(r.blocks || []).length}ブロック)`, onSelect: () => startPool({ date, routineId: r.id }) })),
     ].filter(Boolean),
   });
 }
@@ -146,7 +147,7 @@ const m = (v) => `${Math.round(v).toLocaleString('ja-JP')}m`;
 
 /* ======================= #/swim(スイムタブ) ======================= */
 
-/** スイムのルーティンの並べ替えと削除(ホームのルーティンの一覧も同じ順になる) */
+/** スイムのルーティンの並べ替えと削除 */
 function reorderRoutineList(routines) {
   openReorder({
     title: 'スイムのルーティンの並べ替え・削除',
@@ -159,6 +160,9 @@ function reorderRoutineList(routines) {
     },
   });
 }
+
+/** スイムタブの「日付を選んで記録」「タイム記録」を出すか(既定は隠す。アプリを開いている間は覚えておく) */
+let swimExtrasOpen = false;
 
 export async function renderSwimTab() {
   const active = await getActivePoolSession();
@@ -175,7 +179,8 @@ export async function renderSwimTab() {
     },
   });
   mount(h('div', {},
-    h('header', { class: 'topbar' }, h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, 'スイム'))),
+    h('header', { class: 'topbar' }, h('div', { class: 'topbar-title' }, h('div', { class: 'topbar-title-row' }, h('h1', { class: 'topbar-h' }, 'スイム'),
+      foldToggle({ open: swimExtrasOpen, label: '「日付を選んで記録」と「タイム記録」', onToggle: () => { swimExtrasOpen = !swimExtrasOpen; renderSwimTab(); } })))),
     active ? h('section', { class: 'active-card', 'aria-label': '記録中のスイム練習' },
       h('div', {},
         h('p', { class: 'label', style: { color: 'var(--accent)', fontWeight: 700 } }, '記録中'),
@@ -184,11 +189,12 @@ export async function renderSwimTab() {
     h('div', { class: 'section-head', style: { paddingTop: '8px' } }, h('h2', {}, 'スイム練習')),
     h('div', { class: 'stack' },
       h('button', { class: 'btn btn-primary btn-block pool-start', onclick: () => chooseStart() }, active ? 'スイム練習を再開' : 'スイム練習を始める'),
-      h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)')),
-    h('div', { class: 'section-head' }, h('h2', {}, 'タイム記録')),
-    h('div', { class: 'stack' },
+      // 普段は使わないので、見出しの右のボタンで出す
+      swimExtrasOpen ? h('button', { class: 'btn btn-ghost btn-block', onclick: startPast }, '日付を選んで記録(過去の分)') : null),
+    swimExtrasOpen ? h('div', { class: 'section-head' }, h('h2', {}, 'タイム記録')) : null,
+    swimExtrasOpen ? h('div', { class: 'stack' },
       h('button', { class: 'btn btn-light btn-block time-record-start', onclick: startTimeRecord }, 'タイム記録(大会など)'),
-      h('p', { class: 'hint', style: { padding: '0 4px' } }, '練習メニューをブロック(例:メイン 6 × 15m AO)で入れ、ブロックの中でタイムを測れます。練習の外(大会など)のタイムは「タイム記録」から入れます。どちらも「履歴」タブに並びます。')),
+      h('p', { class: 'hint', style: { padding: '0 4px' } }, '練習メニューをブロック(例:メイン 15m × 6 AO)で入れ、ブロックの中でタイムを測れます。練習の外(大会など)のタイムは「タイム記録」から入れます。どちらも「履歴」タブに並びます。')) : null,
     h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン'),
       h('div', { class: 'row', style: { gap: '8px' } },
         routines.length ? h('button', { class: 'link-btn sort-btn', type: 'button', 'aria-label': 'ルーティンの並べ替え・削除', onclick: () => reorderRoutineList(routines) }, icon('grip', 20)) : null,
@@ -715,8 +721,8 @@ function openBlockEditor({ block, isNew, onSave, onDelete = null }) {
         wrap.replaceChildren(...[
           chips('区分', CATEGORIES, b.category, (v) => { b.category = v; }),
           memoField,
+          // 「1本の量 × 本数」の順(表示の「15m × 6」と同じ並び)
           h('div', { class: 'row2' },
-            numField('本数', 'count', { unit: '本', steps: [1, 2, 5], start: 1 }),
             isTime
               ? numField('1本の秒数', 'seconds', { unit: '秒', steps: [1, 5, 10], start: 10 })
               // 距離はキーボードで入れる(150・250・300 など)。下のボタンでもすぐ選べる
@@ -728,7 +734,8 @@ function openBlockEditor({ block, isNew, onSave, onDelete = null }) {
                     b.distance = n > 0 ? Math.round(n * 10) / 10 : null;
                     for (const c of wrap.querySelectorAll('[aria-label="距離をすぐ選ぶ"] .cond-opt')) c.setAttribute('aria-checked', String(Number(c.dataset.d) === b.distance));
                   },
-                }))),
+                })),
+            numField('本数', 'count', { unit: '本', steps: [1, 2, 5], start: 1 })),
           !isTime ? h('div', { class: 'cond-opts', 'aria-label': '距離をすぐ選ぶ' },
             [12.5, 15, 20, 25, 50].map((d) => h('button', {
               type: 'button', class: 'cond-opt', 'data-d': String(d), 'aria-checked': String(Number(b.distance) === d), onclick: () => { b.distance = d; draw(); },

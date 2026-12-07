@@ -4,6 +4,12 @@
 .brand { font-family: var(--font-num); font-weight: 700; font-size: 22px; letter-spacing: 0.08em; color: var(--accent); }
 .topbar-sub { font-size: 12px; color: var(--muted); }
 .topbar-h { font-size: 18px; font-weight: 700; }
+/* 見出しの文字と、その右の開閉ボタン(∨ / ∧) */
+.topbar-title-row { display: flex; align-items: center; gap: 6px; }
+.hist-filter { margin: 0 var(--gutter) 4px; }
+/* 時間で行う項目のセットの「時間」(決めた秒数。入力はしない) */
+.timed-cell { display: flex; align-items: center; justify-content: center; min-height: var(--tap); font-weight: 700; font-size: 20px; color: var(--text-2); }
+.fold-toggle { border-color: transparent; background: none; color: var(--text-2); }
 
 .icon-btn {
   width: var(--tap); height: var(--tap); flex-shrink: 0;
@@ -410,7 +416,9 @@ body.overlay-open { overflow: hidden; }
 .reorder-row .meta { font-size: 12px; color: var(--muted); }
 .reorder-no { font-family: var(--font-num); font-weight: 700; font-size: 18px; color: var(--muted); width: 20px; text-align: center; }
 .reorder-handle { width: 52px; height: 48px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); touch-action: none; cursor: grab; flex-shrink: 0; }
-.reorder-del { width: var(--tap); height: var(--tap); flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--muted); border-radius: var(--r-md); }
+.reorder-check { width: var(--tap); height: var(--tap); margin: -6px -8px -6px -10px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; }
+.reorder-row.checked { border-color: #F87171; }
+.reorder-row.checked .pick-box { background: #F87171; border-color: #F87171; }
 
 /* ---- 感触(色つきの顔) ---- */
 .faces button { color: var(--fc, var(--muted)); border-color: var(--line); }
@@ -437,6 +445,8 @@ body.overlay-open { overflow: hidden; }
 .link-chip.superset { background: #4DA3FF; color: var(--bg); }
 .link-chip.pap { background: var(--accent); color: var(--on-accent); }
 .link-row:has(.link-chip)::before { background: var(--text-2); width: 3px; }
+/* 最初の種目の上の「+ 種目を追加」は、上につなぐ種目がないので線を出さない */
+.link-row.top::before { display: none; }
 .link-banner { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; }
 .link-banner.superset { background: #4DA3FF; color: var(--bg); }
 .link-banner.pap { background: var(--accent); color: var(--on-accent); }
@@ -649,7 +659,12 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 /* プリセットを選ぶ画面 */
 .preset-list { display: flex; flex-direction: column; gap: 12px; padding: 0 var(--gutter) 24px; }
 .preset-group .stack { padding: 0; }
-.preset-group { display: flex; flex-direction: column; gap: 8px; }
+.preset-group { display: block; }
+.preset-group > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.preset-group > summary::-webkit-details-marker { display: none; }
+.preset-group > summary > .trial-head { flex: 1; min-width: 0; }
+.preset-group[open] > summary .guide-chev { transform: rotate(225deg); margin-top: 4px; }
+.preset-group-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .preset-aim { font-size: 14px; line-height: 1.6; }
 .preset-rules { margin: 0; padding-left: 1.2em; font-size: 13px; color: var(--text-2); line-height: 1.6; display: flex; flex-direction: column; gap: 2px; }
 .preset-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 12px; border-radius: var(--r-md); background: var(--card-deep); border: 1px solid var(--line); color: inherit; text-align: left; font: inherit; }
@@ -679,7 +694,8 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .guide-refs summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 .guide-more { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .guide-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 8px 12px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line); color: inherit; font: inherit; font-size: 14px; text-align: left; }
-.guide-table td:first-child { white-space: nowrap; font-weight: 700; }
+/* 1列目は折り返さない。文の中の改行(\n)だけで行を分ける */
+.guide-table td:first-child { white-space: pre; font-weight: 700; }
 .baar-since.warn { color: #F5C542; }
 .past-sets { margin: 8px 0; }
 .past-sets .warm { color: var(--muted); font-size: 12px; }

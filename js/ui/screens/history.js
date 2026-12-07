@@ -1,7 +1,7 @@
 // 履歴:日付ごとの一覧と、練習の詳細
 import { h, icon, mount, toast, faceIcon, formatDateJa, formatDateShort, FACE_COLORS, saveJsonFile } from '../dom.js';
 import {
-  listHistory, listSwimTimes, getWorkout, listSets, getExerciseMap, getWorkoutTrial, deleteWorkout, createRoutineFromWorkout,
+  listHistory, listSwimTimes, getWorkout, listSets, getExerciseMap, getWorkoutTrial, deleteWorkout, deletePoolSession, createRoutineFromWorkout,
   exportSelected, localDate,
 } from '../../db/repo.js';
 import { trialStats, fmt, workoutTotals, fmtTrial } from '../../domain/calc.js';
@@ -21,11 +21,15 @@ function hhmm(iso) {
   return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** 選んで書き出す:選択中かどうかと、選んだ記録(画面を描き直しても残す) */
-const pick = { on: false, ids: new Set(), extras: true };
+/** 選んで書き出す・選んで削除:選択中かどうか(mode: export / delete)と、選んだ記録(画面を描き直しても残す) */
+const pick = { on: false, mode: 'export', ids: new Set(), extras: true };
+/** 一覧の絞り込み(すべて / ジム / スイム)。アプリを開いている間は覚えておく */
+let kindFilter = 'all';
+const KIND_FILTERS = [['all', 'すべて'], ['gym', 'ジム'], ['pool', 'スイム']];
 
 export async function renderHistory() {
-  const rows = await listHistory();
+  const allRows = await listHistory();
+  const rows = kindFilter === 'all' ? allRows : allRows.filter((r) => r.kind === kindFilter);
   const exMap = await getExerciseMap();
   const recordTypeOf = (id) => exMap.get(id)?.recordType;
   const metas = await Promise.all(rows.map(async (r) => {
@@ -57,7 +61,7 @@ export async function renderHistory() {
 
   // 消えた記録は選択から外す
   const keyOf = (r) => `${r.kind}:${r.item.id}`;
-  const exists = new Set(rows.map(keyOf));
+  const exists = new Set(allRows.map(keyOf));
   for (const k of [...pick.ids]) if (!exists.has(k)) pick.ids.delete(k);
 
   async function doExport() {
@@ -70,6 +74,22 @@ export async function renderHistory() {
     const ok = await saveJsonFile(data, `velocity-quest-records-${span}.json`);
     if (ok) { pick.on = false; pick.ids.clear(); renderHistory(); }
   }
+
+  async function doDelete() {
+    const keys = [...pick.ids];
+    if (!keys.length) return;
+    const rowsSel = allRows.filter((r) => pick.ids.has(keyOf(r)));
+    const names = rowsSel.map((r) => `・${formatDateShort(r.date)} ${r.kind === 'gym' ? (r.item.title || 'ジム') : r.item.kind === 'times' ? 'タイム記録' : 'スイム練習'}`);
+    if (!confirm(`選んだ${keys.length}件の記録を削除しますか?\nセット・試技・タイムも一緒に消え、元に戻せません。\n\n${names.join('\n')}`)) return;
+    for (const r of rowsSel) {
+      if (r.kind === 'gym') await deleteWorkout(r.item.id); else await deletePoolSession(r.item.id);
+    }
+    pick.on = false; pick.ids.clear();
+    toast(`${keys.length}件を削除しました`);
+    renderHistory();
+  }
+  const startPick = (mode) => { pick.on = true; pick.mode = mode; pick.ids.clear(); renderHistory(); };
+  const del = pick.mode === 'delete';
 
   const row = ([r, meta]) => {
     const [y, m, d] = r.date.split('-').map(Number);
@@ -95,18 +115,29 @@ export async function renderHistory() {
 
   mount(h('div', { class: pick.on ? 'picking' : '' },
     h('header', { class: 'topbar' },
-      h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, pick.on ? '書き出す記録を選ぶ' : '履歴')),
-      rows.length ? h('button', {
-        class: 'btn btn-ghost', type: 'button',
-        onclick: () => { pick.on = !pick.on; if (!pick.on) pick.ids.clear(); renderHistory(); },
-      }, pick.on ? 'やめる' : '選んで書き出す') : null),
-    pick.on ? h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } },
+      h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, pick.on ? (del ? '削除する記録を選ぶ' : '書き出す記録を選ぶ') : '履歴')),
+      pick.on ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => { pick.on = false; pick.ids.clear(); renderHistory(); } }, 'やめる')
+        : allRows.length ? h('div', { style: { display: 'flex', gap: '4px' } },
+          h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => startPick('delete') }, '選んで削除'),
+          h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => startPick('export') }, '選んで書き出す')) : null),
+    pick.on && del ? h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } },
+      '削除する記録の右のチェックを入れ、下の「削除」を押します。') : null,
+    pick.on && !del ? h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } },
       '別のスマホで記録した日の分を、いつものスマホに足すための書き出しです。読み込む側では、設定の「読み込む」でこのファイルを選ぶと、その端末の記録は消さずに足されます。') : null,
+    allRows.length ? h('div', { class: 'segmented hist-filter', role: 'radiogroup', 'aria-label': '表示する記録' },
+      KIND_FILTERS.map(([k, label]) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(kindFilter === k),
+        onclick: () => { kindFilter = k; renderHistory(); },
+      }, label))) : null,
     rows.length ? groups.map((g) => [
       h('h2', { class: 'month-head' }, g.key),
       h('div', { class: 'stack' }, g.rows.map(row)),
-    ]) : h('p', { class: 'empty' }, 'まだ記録がありません。ジムやスイムの記録を終えると、ここに日付ごとに並びます。'),
-    pick.on ? h('div', { class: 'pick-bar' },
+    ]) : h('p', { class: 'empty' }, allRows.length ? `${kindFilter === 'gym' ? 'ジム' : 'スイム'}の記録はまだありません。`
+      : 'まだ記録がありません。ジムやスイムの記録を終えると、ここに日付ごとに並びます。'),
+    pick.on && del ? h('div', { class: 'pick-bar' },
+      h('button', { class: 'btn btn-danger btn-block', type: 'button', disabled: !pick.ids.size, onclick: doDelete },
+        pick.ids.size ? `選んだ${pick.ids.size}件を削除` : '記録を選んでください')) : null,
+    pick.on && !del ? h('div', { class: 'pick-bar' },
       h('label', { class: 'pick-extra' },
         h('input', { type: 'checkbox', checked: pick.extras, onchange: (e) => { pick.extras = e.target.checked; } }),
         h('span', {}, '同じ日の体重と試技も入れる')),
@@ -186,7 +217,7 @@ export async function renderHistoryDetail({ params }) {
         h('div', {}, h('span', { class: 'k' }, '時間'), h('span', { class: 'num' }, mins != null ? `${mins}分` : '—'),
           !w.backfill && w.endedAt ? h('span', { class: 'k' }, `${hhmm(w.startedAt)}–${hhmm(w.endedAt)}`) : null),
         h('div', {}, h('span', { class: 'k' }, '体重'), h('span', { class: 'num' }, w.bodyweight != null ? `${Number(w.bodyweight).toFixed(1)}kg` : '—'))),
-      h('p', { class: 'hint', style: { padding: '0 4px' } }, '総挙上重量は、完了したセット(ウォームアップを含む)の「重さ×回数」の合計(片側は左右を足す。自重+加重は体重+加重)。総セット数・総レップ数もウォームアップを含みます。'),
+      h('p', { class: 'hint', style: { padding: '0 4px' } }, '総挙上重量は、完了したセット(ウォームアップを含む)の「重さ×回数」の合計(片側は左右を足す。自重の種目は、懸垂の仲間だけ体重の92%を数え、ほかは持った重りだけ)。総セット数・総レップ数もウォームアップを含みます。'),
       w.memo ? h('div', { class: 'card' }, h('p', { class: 'label' }, 'メモ'), h('p', {}, w.memo)) : null,
       blocks.length ? blocks : h('p', { class: 'empty' }, '完了したセットはありません。'),
       h('button', { class: 'btn btn-ghost btn-block', onclick: saveAsRoutine }, 'このトレーニングをルーティンとして保存'),

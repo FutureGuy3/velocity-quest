@@ -112,7 +112,7 @@ async function getAlive(table, id) {
 
 /** filter: { bodyPart, equipment, q, includeHidden } */
 export async function listExercises(filter = {}) {
-  const { bodyPart, equipment, q, swim, favorite, includeHidden = false } = filter;
+  const { bodyPart, equipment, q, swim, favorite, custom = false, includeHidden = false } = filter;
   let rows = await db.exercises.toArray();
   rows = rows.filter(alive);
   if (!includeHidden) rows = rows.filter((r) => !r.hidden);
@@ -120,6 +120,7 @@ export async function listExercises(filter = {}) {
   if (equipment) rows = rows.filter((r) => r.equipment === equipment);
   if (swim) rows = rows.filter((r) => (r.swim || []).includes(swim));
   if (favorite) rows = rows.filter((r) => r.favorite);
+  if (custom) rows = rows.filter((r) => !r.builtin);
   if (q) {
     const needle = normalize(q);
     rows = rows.filter((r) => normalize(r.name).includes(needle));
@@ -235,6 +236,7 @@ export async function createRoutineFromPreset(preset) {
   const exMap = await getExerciseMap();
   const items = preset.items.filter((p) => exMap.has(p.ex)).map((p) => ({
     key: newId(), exerciseId: p.ex, restSec: DEFAULT_REST_SEC, pap: !!p.pap, link: null, linkNext: p.linkNext || null,
+    ...(p.workSec ? { workSec: p.workSec } : {}),
     setPlans: p.sets.map((x) => ({ ...x })),
   }));
   items.forEach((it, i) => {
@@ -296,19 +298,21 @@ function pickValues(src) {
  * plans が無いときは count 個、前回の値だけで作る。
  */
 async function plannedSets(workout, item, plans, startOrder, count = 1) {
-  const lastAll = await getLastSets(item.exerciseId, { excludeWorkoutId: workout.id });
+  const lastAll = await getLastItemSets(workout, item);
   const lastWork = lastAll.filter((x) => !x.warmup);
   const lastWarm = lastAll.filter((x) => x.warmup);
   const lastMode = lastAll[0]?.sideMode;
   const list = plans && plans.length ? plans : Array.from({ length: count }, () => ({ warmup: false }));
+  // 時間で行う項目(0.39.0。サーキットなど):回数や重さは入れず、決めた秒数だけを持たせる(記録は完了だけ)
+  const workSec = Number(item.workSec) > 0 ? Number(item.workSec) : null;
   let wi = 0, ui = 0;
   return list.map((plan, i) => {
     const pool = plan.warmup ? lastWarm : lastWork;
     const idx = plan.warmup ? ui++ : wi++;
     const prev = pool[idx] || pool[pool.length - 1] || null;
-    const vals = pickValues(prev);
+    const vals = workSec ? { workSec } : pickValues(prev);
     for (const f of SET_VALUE_FIELDS) {
-      if (plan[f] == null || plan[f] === '') continue;
+      if (workSec || plan[f] == null || plan[f] === '') continue;
       vals[f] = plan[f];
       if (vals.left) vals.left[f] = plan[f];
       if (vals.right) vals.right[f] = plan[f];
@@ -370,7 +374,7 @@ export async function startWorkout({ routineId = null, date = null, swimPart = n
       it.baar = { part: it.baar?.part || last.part || BAAR.part, purpose: it.baar?.purpose || last.purpose || BAAR.purpose, supplement: false };
     }
     if (!ex || ex.recordType === 'trials') continue;
-    const last = await getLastSets(it.exerciseId, { excludeWorkoutId: w.id });
+    const last = await getLastItemSets(w, it);
     const sideMode = last[0]?.sideMode || 'both';
     it.sideMode = sideMode;
     const sets = await plannedSets(w, { ...it, sideMode }, it.setPlans || [], order, 1);
@@ -378,6 +382,58 @@ export async function startWorkout({ routineId = null, date = null, swimPart = n
     for (const st of sets) await put('sets', st);
   }
   return put('workouts', { ...w, items });
+}
+
+/**
+ * ルーティンの種目を写す(0.37.0。別のルーティン・トレーニングに、ほかのルーティンの全種目をそのまま入れる)
+ * セットごとの予定・PAP・写した種目どうしのつなぎはそのまま。key は新しくし、つなぎの相手も付け替える。
+ * 写した範囲の外を指すつなぎは外す
+ */
+export function cloneRoutineItems(items) {
+  const keyMap = new Map(items.map((it) => [it.key, newId()]));
+  return items.map((it) => {
+    const { fromRoutineKey, sideMode, ...rest } = it;
+    return {
+      ...structuredClone(rest), key: keyMap.get(it.key),
+      link: it.link && keyMap.has(it.link.toKey) ? { ...it.link, toKey: keyMap.get(it.link.toKey) } : null,
+    };
+  });
+}
+
+/** 中身を入れる元にできるルーティン(ジム・スイム前・スイム後。種目のあるもの) */
+export async function listImportableRoutines() {
+  const groups = [
+    ['ジム', await listRoutines()],
+    ['スイム前', await listSwimPartRoutines('pre')],
+    ['スイム後', await listSwimPartRoutines('post')],
+  ];
+  return groups.map(([label, routines]) => ({ label, routines: routines.filter((r) => (r.items || []).length) })).filter((g) => g.routines.length);
+}
+
+/** 記録中(または過去)の練習に、ほかのルーティンの全種目を最後に足す。セットは予定どおりに用意する */
+export async function addWorkoutItemsFromRoutine(workoutId, routineId) {
+  const w = await getWorkout(workoutId);
+  const routine = await getRoutine(routineId);
+  if (!w || !routine) return null;
+  const exMap = await getExerciseMap();
+  const sets = await listSets(workoutId);
+  let order = sets.reduce((m, x) => Math.max(m, x.order ?? 0), 0) + 1;
+  const added = cloneRoutineItems(routine.items).filter((it) => exMap.has(it.exerciseId));
+  // 足す直前の最後の種目からのつなぎは無いので、そのまま後ろに足す
+  for (const it of added) {
+    const ex = exMap.get(it.exerciseId);
+    if (ex.baar) {
+      const last = await getLastBaar(ex.id);
+      it.baar = { part: it.baar?.part || last.part || BAAR.part, purpose: it.baar?.purpose || last.purpose || BAAR.purpose, supplement: false };
+    }
+    const last = await getLastSets(it.exerciseId, { excludeWorkoutId: w.id });
+    it.sideMode = last[0]?.sideMode || 'both';
+    if (ex.recordType === 'trials') continue;
+    const made = await plannedSets(w, it, it.setPlans || [], order, 1);
+    order += made.length;
+    for (const st of made) await put('sets', st);
+  }
+  return put('workouts', { ...w, items: [...w.items, ...added] });
 }
 
 /** 記録中(または過去)の練習に種目を足す。各種目に1セット用意する */
@@ -456,12 +512,43 @@ export async function getRecentExerciseSessions(exerciseId, { excludeWorkoutId =
   const out = [];
   for (const w of await listWorkouts()) {
     if (w.id === excludeWorkoutId || !(w.items || []).some((it) => it.exerciseId === exerciseId)) continue;
-    const sets = (await listSets(w.id)).filter((s) => s.exerciseId === exerciseId && s.done);
+    const sets = (await listSets(w.id)).filter((s) => s.exerciseId === exerciseId && s.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     if (!sets.length) continue;
     out.push({ date: w.date, workoutId: w.id, sets });
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/**
+ * 前回までの記録を、ルーティンの中の同じ種目ごとに探す(0.32.0)。
+ * 同じルーティンから始めた練習のうち、ルーティンの同じ種目(fromRoutineKey)で、同じ種目 id のセットを新しい順に返す。
+ * 並べ替え・種目の変更をしても、ルーティンのどの種目から始めたかの印でつながる。
+ * 見つからなければ(ルーティンなしで始めた・初めてのルーティン・途中で足した種目)、今までどおり種目全体から探す。
+ * 同じ種目を別のメニュー(例:加重懸垂を A と B で回数を変えて)で行っても、前回の値が混ざらないようにするため。
+ */
+export async function getRecentItemSessions(workout, item, { limit = 3 } = {}) {
+  const routineId = workout?.routineId;
+  const rkey = item?.fromRoutineKey;
+  if (routineId && rkey) {
+    const out = [];
+    for (const w of await listWorkouts()) {
+      if (w.id === workout.id || w.routineId !== routineId) continue;
+      const src = (w.items || []).find((it) => it.fromRoutineKey === rkey && it.exerciseId === item.exerciseId);
+      if (!src) continue;
+      const sets = (await listSets(w.id)).filter((s) => s.itemKey === src.key && s.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      if (!sets.length) continue;
+      out.push({ date: w.date, workoutId: w.id, sets });
+      if (out.length >= limit) break;
+    }
+    if (out.length) return out;
+  }
+  return getRecentExerciseSessions(item.exerciseId, { excludeWorkoutId: workout?.id ?? null, limit });
+}
+
+/** 前回のセット(ルーティンの同じ種目を優先。getRecentItemSessions を参照) */
+export async function getLastItemSets(workout, item) {
+  return (await getRecentItemSessions(workout, item, { limit: 1 }))[0]?.sets || [];
 }
 
 /** その種目の過去のメモ(日付つき、新しい順に limit 件)。今の練習は除く */
@@ -509,7 +596,7 @@ export async function addSet(workout, item, { warmup = false } = {}) {
   return put('sets', {
     workoutId: workout.id, itemKey: item.key, exerciseId: item.exerciseId, date: workout.date,
     order, warmup, sideMode: item.sideMode || 'both', restSec: prev?.restSec ?? item.restSec ?? null,
-    ...pickValues(prev), face: null, memo: '', done: false,
+    ...(Number(item.workSec) > 0 ? { workSec: Number(item.workSec) } : pickValues(prev)), face: null, memo: '', done: false,
   });
 }
 
@@ -546,6 +633,9 @@ export async function changeWorkoutItemExercise(workout, itemKey, newExerciseId)
     items[idx] = { ...old, link: null };
     items.splice(idx + 1, 0, item);
   }
+  // 時間で行う項目(0.39.0):変えた先も回数・自重+加重の種目なら時間のまま、ほかの型なら外す
+  if (old.workSec && ['reps', 'bw_plus'].includes(exNew.recordType) && !exNew.baar) item.workSec = old.workSec;
+  else delete item.workSec;
   if (exNew.recordType !== 'trials') {
     const sets = await plannedSets(w, item, plans.length ? plans : null, startOrder, 1);
     for (let i = 0; i < sets.length; i++) await put('sets', { ...sets[i], order: startOrder + i * 0.0001 });
@@ -594,7 +684,7 @@ export async function applyWorkoutToRoutine(workout) {
     if (orig) return { ...orig, pap: !!it.pap, link };
     const mine = sets.filter((x) => x.itemKey === it.key && x.done);
     return {
-      key, exerciseId: it.exerciseId, restSec: it.restSec, pap: !!it.pap, link,
+      key, exerciseId: it.exerciseId, restSec: it.restSec, pap: !!it.pap, link, ...(it.workSec ? { workSec: it.workSec } : {}),
       setPlans: mine.map((x) => {
         const p = { warmup: !!x.warmup, restSec: x.restSec ?? it.restSec ?? null };
         for (const f of SET_VALUE_FIELDS) if (x[f] != null && x[f] !== '') p[f] = x[f];
@@ -1370,8 +1460,11 @@ export async function _seedInternals() {
     hasExercise: async (id) => !!(await db.exercises.get(id)),
     getExerciseRaw: (id) => db.exercises.get(id),
     countGear: () => db.gear.count(),
+    getGearRaw: (id) => db.gear.get(id),
     putExercise: (ex) => put('exercises', ex),
     putGear: (g) => put('gear', g),
+    listRoutinesRaw: async () => (await db.routines.toArray()).filter(alive),
+    putRoutine: (r) => put('routines', r),
   };
 }
 
