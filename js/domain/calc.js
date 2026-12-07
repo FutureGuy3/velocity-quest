@@ -220,12 +220,43 @@ export function formatSeconds(sec, digits = 2) {
 }
 
 /**
+ * 総挙上重量に数える体重の割合(種目の id ごと)。0.33.0 で決めた(依頼者と)
+ * 自重の種目で実際に持ち上げるのは体重の一部で、割合は種目で違う。一律に体重を足すと多すぎるので、
+ * 懸垂の仲間だけを体重の92%で数える(手と前腕はバーにぶら下がったままで持ち上げないため)。
+ * ほかの自重の種目(腕立て・ディップス・ジャンプ・バックエクステンションなど)は体重を数えず、持った重りだけを数える。
+ */
+export const BW_VOLUME_SHARE = {
+  'back-pullup-weighted': 0.92,
+  'back-pullup-bw': 0.92,
+  'back-chinup': 0.92,
+  'back-pullup-assist': 0.92,
+};
+
+/**
+ * 総挙上重量で、1セット(片側なら片側)の1回あたりの重さ
+ * weight_reps:重さ / 自重+加重:体重×割合+加重 / 自重−アシスト:体重×割合−アシスト(0 未満は0)/ 回数だけ:体重×割合
+ * 割合が0の種目は、自重+加重の加重だけを数える。体重が要るのに無いときは体重の分を数えない
+ */
+export function volumeLoad(recordType, side = {}, bodyweight = null, share = 0) {
+  const bw = num(bodyweight);
+  const body = share > 0 && bw != null ? bw * share : 0;
+  switch (recordType) {
+    case 'weight_reps': return num(side.weight);
+    case 'bw_plus': return body + (num(side.added) ?? 0);
+    case 'bw_minus': return body > 0 ? Math.max(0, body - (num(side.assist) ?? 0)) : null;
+    case 'reps': return body > 0 ? body : null;
+    default: return null;
+  }
+}
+
+/**
  * 1回の練習の合計(完了したセット。ウォームアップも含める)
  * sets: 完了したセット。recordTypeOf(exerciseId) で記録の型を返す。bodyweight はその日の体重
- * 総挙上重量:重さ×回数の合計。片側は左右を足す。自重+加重は(体重+加重)、自重−アシストは(体重−アシスト)で数える
+ * 総挙上重量:重さ×回数の合計。片側は左右を足す。自重の種目は volumeLoad(体重は BW_VOLUME_SHARE の割合だけ)
+ * bwShareOf(exerciseId) で体重の割合を返す(既定は BW_VOLUME_SHARE)
  * → { volume, exercises, sets, reps }
  */
-export function workoutTotals(sets, recordTypeOf, bodyweight = null) {
+export function workoutTotals(sets, recordTypeOf, bodyweight = null, bwShareOf = (id) => BW_VOLUME_SHARE[id] ?? 0) {
   let volume = 0, reps = 0, count = 0;
   const exercises = new Set();
   for (const s of sets) {
@@ -234,11 +265,12 @@ export function workoutTotals(sets, recordTypeOf, bodyweight = null) {
     if (rt === 'trials') continue;
     count++;
     exercises.add(s.exerciseId);
+    const share = bwShareOf(s.exerciseId);
     const sides = s.sideMode === 'split' ? [s.left || {}, s.right || {}] : [s];
     for (const side of sides) {
       const r = num(side.reps) ?? 0;
       reps += r;
-      const load = rt === 'weight_reps' ? num(side.weight) : effectiveLoad(rt, side, bodyweight);
+      const load = volumeLoad(rt, side, bodyweight, share);
       if (load != null && r) volume += load * r;
     }
   }

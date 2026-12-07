@@ -158,16 +158,6 @@ export const PRESET_GROUPS = [
           { ex: 'back-machine-pulldown', sets: S(2, 4, 120) },
         ],
       },
-      {
-        id: 'p4ex', name: '試合前EX',
-        note: '筋トレに慣れた人向け。[フリー] スミス・スクワット ⇄ スクワットジャンプ(PAP 交互) [マシン] 加重懸垂 → 自重懸垂を素早く(PAP)。加重懸垂は、あと2回くらいできる余力を残せる重さで',
-        items: [
-          { ex: 'leg-smith-squat', sets: [W(5, 90), ...S(2, 3, 180)], pap: true, linkNext: 'contrast' },
-          { ex: 'plyo-squat-jump', sets: S(2, 3, 120) },
-          { ex: 'back-pullup-weighted', sets: S(2, 2, 180), pap: true, linkNext: 'pap' },
-          { ex: 'back-pullup-bw', sets: S(2, 4, 120) },
-        ],
-      },
     ],
   },
   {
@@ -177,6 +167,7 @@ export const PRESET_GROUPS = [
     aim: '水泳で負担のかかる肩まわりを整えるメニューです。短い時間で、ほかのメニューの最後や家でも行えます。',
     rules: [
       '肩の7種目は、どれも15回。トレーニングや泳ぐ前のウォームアップなら各1セット(種目の間は30秒)。ケアが目的なら、7種目を休まず続けて2周(1周ごとに1分休む)',
+      '「肩のケア・ウォームアップ(徹底版)」は16種目を休まず続けて1周。時間のある日や、大事な練習・試合の前に',
       '痛みのない範囲で行います',
       '腱(肘・肩・膝など)を強くする・痛みをやわらげる Baar プロトコルは、トレーニングに足す(最初に入ります)か、「Baar(日常)」でトレーニングから6時間以上あけて行います',
     ],
@@ -194,6 +185,17 @@ export const PRESET_GROUPS = [
         items: SHOULDER_CARE.map((ex, i, a) => ({ ex, sets: S(2, 15, 60), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
       },
       {
+        // 0.33.0:依頼者のメニュー。16種目をスーパーセットでつなぎ、休まず続けて1周
+        id: 'care-thorough', name: '肩のケア・ウォームアップ(徹底版)',
+        note: '3-Wayアームスイング(全体の血流を上げる)、クロスボディ・ストレッチ(肩の後ろ)、ウォール・インターナルストレッチ(内旋。詰まり感がない範囲で)、前腕ピン＆ストレッチ(手首の回旋)、肘ピン＆ストレッチ(肘の曲げ伸ばし)、脇締めエクスターナル(負荷なしで関節の位置を整える)、オーバーヘッド・ラットストレッチ(前後)、オーバーヘッド・サイドラットストレッチ(左右)、TRX・スーパーマン、TRX・ストリームラインリーチ、ストレッチポール・エクステンション(5〜8か所をじっくり)、バンド・インターナル、バンド・エクスターナル、バンド・スキャプション、Yレイズ、スキャプラ・プッシュアップ(前鋸筋を働かせる)。16種目を休まず続けて1周',
+        items: [
+          ['care-arm-swing-3way', 30], ['sh-cross-body-stretch', 30], ['sh-wall-ir-stretch', 30], ['care-forearm-pin-stretch', 50],
+          ['care-elbow-pin-stretch', 10], ['care-tucked-er', 30], ['sh-oh-lat-stretch', 30], ['sh-oh-side-lat-stretch', 30],
+          ['sh-trx-superman', 30], ['sh-trx-streamline-reach', 30], ['care-foam-roller-ext', 8], ['care-band-ir', 15],
+          ['care-band-er', 15], ['care-band-scaption', 15], ['care-y-raise', 15], ['care-scap-pushup', 15],
+        ].map(([ex, reps], i, a) => ({ ex, sets: S(1, reps, 30), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
+      },
+      {
         id: 'baar-daily', name: 'Baar(日常)',
         note: 'Baar プロトコルだけの短いメニュー(10分ほど)。トレーニングから6時間以上あけて、家や職場で。道具がなくてもできる種目はガイドに',
         items: [
@@ -205,7 +207,7 @@ export const PRESET_GROUPS = [
   {
     // 0.32.0:段階1の経験者向け(上半身・下半身・全身1・全身2)を、依頼者のマケボイ・プリセットに置き換えた
     id: 'expert',
-    title: 'マケボイ(経験者向け)',
+    title: 'マケボイ式(経験者向け)',
     period: '筋トレに慣れている人',
     aim: 'マケボイの設計をもとに、一般のジムで行えるようにしたメニューです。A は加重懸垂を中心にした上半身、B はスタートの飛び込みを高める下半身の最大筋力と、背中を厚く支える水平に引く動きが中心です。',
     rules: [
@@ -213,13 +215,14 @@ export const PRESET_GROUPS = [
       '加重懸垂はニュートラルグリップ(手のひらを向かい合わせ)で。肘が外へ開くのを防ぎ、水中のプルに近い角度で引けます',
       'A(最大筋力)の加重懸垂は 5-4-3-2-1回で、1セットごとに2.5kg ずつ上乗せします。そのあとバックオフとして 5回 × 3セット',
       'トラップバー・デッドリフト ⇄ カウンタームーブメントジャンプは PAP 交互で行います',
+      'マケボイ式試合前は大会前の1〜2週に。高重量でも限界まで挙げず、加重懸垂はあと2〜3回できる余力を残す重さで。自重懸垂はできるだけ速く引きます',
       '器具がないときは、トレーニング中の「種目を変更する」で入れ替えます:トラップバー・デッドリフト → スミス・ルーマニアンデッドリフト、シールロー → マシン・ローイング、アブローラー → TRX・フォールアウト',
       'それぞれの種目のねらいは「考え方を読む」にあります',
     ],
     next: '',
     presets: [
       {
-        id: 'mcevoy-a-base', name: 'マケボイA(土台構築)',
+        id: 'mcevoy-a-base', name: 'マケボイ式A(土台構築)',
         note: 'スキャプラ・プルアップ、加重懸垂 4回 × 8セット、ダンベル・ベンチプレス、ストレートアームプルダウン、アブローラー、オーバーヘッドシュラッグ',
         items: [
           { ex: 'care-scap-pullup', sets: S(2, 8, 60) },
@@ -231,7 +234,7 @@ export const PRESET_GROUPS = [
         ],
       },
       {
-        id: 'mcevoy-a-max', name: 'マケボイA(最大筋力)',
+        id: 'mcevoy-a-max', name: 'マケボイ式A(最大筋力)',
         note: 'スキャプラ・プルアップ、加重懸垂 5-4-3-2-1回、加重懸垂(バックオフ)5回 × 3セット、ダンベル・ベンチプレス、ストレートアームプルダウン、アブローラー、オーバーヘッドシュラッグ',
         items: [
           { ex: 'care-scap-pullup', sets: S(2, 8, 60) },
@@ -244,7 +247,7 @@ export const PRESET_GROUPS = [
         ],
       },
       {
-        id: 'mcevoy-b', name: 'マケボイB',
+        id: 'mcevoy-b', name: 'マケボイ式B',
         note: 'トラップバー・デッドリフト ⇄ カウンタームーブメントジャンプ(PAP 交互)、ケトルベル・スイング、シールロー、加重懸垂 5回 × 3セット、ブルガリアンスクワット、ケーブル・ツイスト',
         items: [
           { ex: 'leg-trapbar-deadlift', sets: [W(5, 90), ...S(3, 5, 180)], pap: true, linkNext: 'contrast' },
@@ -254,6 +257,17 @@ export const PRESET_GROUPS = [
           { ex: 'back-pullup-weighted', sets: S(3, 5, 150) },
           { ex: 'leg-db-bulgarian', sets: S(3, 6, 120) },
           { ex: 'core-cable-twist', sets: S(2, 6, 60) },
+        ],
+      },
+      {
+        // 0.33.0:④ の「試合前EX」を置き換えた
+        id: 'mcevoy-peak', name: 'マケボイ式試合前',
+        note: 'トラップバー・デッドリフト 2回 × 2セット ⇄ カウンタームーブメントジャンプ 3回 × 2セット(PAP 交互)、加重懸垂 2回 × 2セット ⇄ 自重懸垂(高速)5回 × 2セット(PAP 交互)',
+        items: [
+          { ex: 'leg-trapbar-deadlift', sets: [W(5, 90), ...S(2, 2, 180)], pap: true, linkNext: 'contrast' },
+          { ex: 'plyo-cmj', sets: S(2, 3, 120) },
+          { ex: 'back-pullup-weighted', sets: S(2, 2, 180), pap: true, linkNext: 'contrast' },
+          { ex: 'back-pullup-bw', sets: S(2, 5, 120) },
         ],
       },
     ],

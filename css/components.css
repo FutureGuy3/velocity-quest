@@ -679,7 +679,8 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .guide-refs summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 .guide-more { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .guide-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 8px 12px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line); color: inherit; font: inherit; font-size: 14px; text-align: left; }
-.guide-table td:first-child { white-space: nowrap; font-weight: 700; }
+/* 1列目は折り返さない。文の中の改行(\n)だけで行を分ける */
+.guide-table td:first-child { white-space: pre; font-weight: 700; }
 .baar-since.warn { color: #F5C542; }
 .past-sets { margin: 8px 0; }
 .past-sets .warm { color: var(--muted); font-size: 12px; }

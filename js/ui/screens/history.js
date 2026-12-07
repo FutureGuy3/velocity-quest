@@ -186,7 +186,7 @@ export async function renderHistoryDetail({ params }) {
         h('div', {}, h('span', { class: 'k' }, '時間'), h('span', { class: 'num' }, mins != null ? `${mins}分` : '—'),
           !w.backfill && w.endedAt ? h('span', { class: 'k' }, `${hhmm(w.startedAt)}–${hhmm(w.endedAt)}`) : null),
         h('div', {}, h('span', { class: 'k' }, '体重'), h('span', { class: 'num' }, w.bodyweight != null ? `${Number(w.bodyweight).toFixed(1)}kg` : '—'))),
-      h('p', { class: 'hint', style: { padding: '0 4px' } }, '総挙上重量は、完了したセット(ウォームアップを含む)の「重さ×回数」の合計(片側は左右を足す。自重+加重は体重+加重)。総セット数・総レップ数もウォームアップを含みます。'),
+      h('p', { class: 'hint', style: { padding: '0 4px' } }, '総挙上重量は、完了したセット(ウォームアップを含む)の「重さ×回数」の合計(片側は左右を足す。自重の種目は、懸垂の仲間だけ体重の92%を数え、ほかは持った重りだけ)。総セット数・総レップ数もウォームアップを含みます。'),
       w.memo ? h('div', { class: 'card' }, h('p', { class: 'label' }, 'メモ'), h('p', {}, w.memo)) : null,
       blocks.length ? blocks : h('p', { class: 'empty' }, '完了したセットはありません。'),
       h('button', { class: 'btn btn-ghost btn-block', onclick: saveAsRoutine }, 'このトレーニングをルーティンとして保存'),

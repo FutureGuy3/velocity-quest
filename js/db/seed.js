@@ -15,6 +15,8 @@ export const DEFAULT_GEAR = [
 const STRETCH_REPS_V15 = new Set(["sh-trx-hang-stretch", "sh-trx-streamline-stretch", "sh-bar-hang-stretch", "sh-bar-streamline-stretch", "sh-doorway-stretch", "sh-sleeper-stretch", "sh-wall-ir-stretch", "sh-wall-er-stretch", "care-foam-roller-ext", "care-sphinx"]);
 
 // 版14:名前の変更(利用者が名前を変えていなければ新しい名前にする。記録は id でつながる)
+// 版16:懸垂バーで行うストレッチは筋トレではないので、器具を「自重」から「その他」に
+const BAR_STRETCH_OTHER_V16 = new Set(['sh-bar-hang-stretch', 'sh-bar-streamline-stretch']);
 const RENAMES_V14 = {
   'glute-single-leg-bridge': ['シングルレッグ・ヒップリフト', 'ヒップリフト'],
   'leg-calf-raise': ['カーフレイズ', 'スミス・カーフレイズ'],
@@ -59,6 +61,7 @@ export async function seedIfNeeded() {
       if (done < 13 && cur.builtin && cur.id === 'plyo-squat-jump' && cur.recordType === 'reps') upd = { ...(upd || cur), recordType: 'bw_plus' };
       if (done < 14 && cur.builtin && RENAMES_V14[cur.id] && cur.name === RENAMES_V14[cur.id][0]) upd = { ...(upd || cur), name: RENAMES_V14[cur.id][1] };
       if (done < 15 && cur.builtin && STRETCH_REPS_V15.has(cur.id) && cur.recordType === 'time') upd = { ...(upd || cur), recordType: 'reps' };
+      if (done < 16 && cur.builtin && BAR_STRETCH_OTHER_V16.has(cur.id) && cur.equipment === '自重') upd = { ...(upd || cur), equipment: 'その他' };
       if (upd) await s.putExercise(upd);
       continue;
     }

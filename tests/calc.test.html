@@ -145,7 +145,20 @@ const tw = c.workoutTotals([
   { exerciseId: 'pl', seconds: 60, done: true },
   { exerciseId: 'sq', weight: 100, reps: 1, done: false },
 ], rtOf, 68);
-eq('合計:総挙上重量 60×8(W) + 80×5×2 + 40×8 + 40×7 + (68+10)×3 = 2114', tw.volume, 2114);
+eq('合計:総挙上重量 60×8(W) + 80×5×2 + 40×8 + 40×7 + (加重10だけ)×3 = 1910(体重の割合のない自重+加重は重りだけ)', tw.volume, 1910);
+{
+  const sh = (id) => ({ pw: 0.92, pb: 0.92, pa: 0.92 }[id] ?? 0);
+  const rt2 = (id) => ({ pw: 'bw_plus', pb: 'reps', pa: 'bw_minus', pu: 'reps', jp: 'bw_plus' }[id]);
+  const v = (set) => c.workoutTotals([{ ...set, done: true }], rt2, 70, sh).volume;
+  eq('挙上:加重懸垂は 体重70×0.92 + 10 = 74.4 × 3回', v({ exerciseId: 'pw', added: 10, reps: 3 }), 223.2);
+  eq('挙上:自重懸垂(回数だけ)は 体重70×0.92 × 5回', v({ exerciseId: 'pb', reps: 5 }), 322);
+  eq('挙上:アシスト懸垂は 70×0.92 − 20 = 44.4 × 5回', v({ exerciseId: 'pa', assist: 20, reps: 5 }), 222);
+  eq('挙上:腕立てなど割合のない回数だけの種目は数えない', v({ exerciseId: 'pu', reps: 20 }), 0);
+  eq('挙上:ジャンプは重り0なら数えない', v({ exerciseId: 'jp', added: 0, reps: 3 }), 0);
+  eq('挙上:ジャンプは重りだけ数える', v({ exerciseId: 'jp', added: 10, reps: 3 }), 30);
+  eq('挙上:体重が無ければ懸垂は加重だけ', c.workoutTotals([{ exerciseId: 'pw', added: 10, reps: 3, done: true }], rt2, null, sh).volume, 30);
+  eq('挙上:既定の割合は懸垂の仲間だけ', [c.BW_VOLUME_SHARE['back-pullup-bw'], c.BW_VOLUME_SHARE['chest-dips'] ?? 0], [0.92, 0]);
+}
 eq('合計:総セット数(ウォームアップを含め、未完了を除く)', tw.sets, 6);
 eq('合計:総種目数', tw.exercises, 3);
 eq('合計:総レップ数(ウォームアップを含め、片側は左右を足す)', tw.reps, 36);
@@ -198,6 +211,8 @@ for (const g of PRESET_GROUPS) for (const pr of g.presets) {
   }
   if (g.id === 'p1' || g.id === 'p2') eq(`ジムのプリセット ${pr.name}:フリーウェイトの器具を使わない`, pr.items.filter((it) => ['ダンベル', 'スミス', 'バーベル', 'ケトルベル'].includes(EX[it.ex]?.equipment)).map((it) => it.ex), []);
 }
+// ストレッチは筋トレではないので、器具を使わないものは「その他」(0.33.0 依頼者の決定)
+eq('種目:ストレッチを「自重」にしない', Object.values(EX).filter((e) => /ストレッチ/.test(e.name) && e.equipment === '自重').map((e) => e.id), []);
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');
 eq('水泳の目標:大会公式は数える', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), true);
