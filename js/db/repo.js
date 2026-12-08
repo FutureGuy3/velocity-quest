@@ -1277,6 +1277,12 @@ export async function changeSwimTimeConditions(t, conditions) {
   const s = await ensureSeries(c);
   return put('swimTimes', { ...t, conditions: c, seriesId: s.id });
 }
+/** 入れたタイムを直す(タイム・条件・テンポ・有効/無効)。条件が変われば系統も付け替える */
+export async function updateSwimTime(t, { seconds = t.seconds, conditions = t.conditions, tempo = t.tempo ?? null, valid = t.valid !== false } = {}) {
+  const c = normalizeConditions(conditions);
+  const s = await ensureSeries(c);
+  return put('swimTimes', { ...t, seconds, conditions: c, seriesId: s.id, tempo: tempo ?? null, valid });
+}
 /** すべてのスイム記録のタイム(削除・無効を除く。目標の画面で、数えるタイムを見せるのに使う) */
 export async function listAllSwimTimes() {
   return (await db.swimTimes.toArray()).filter((t) => alive(t) && t.valid !== false && t.seconds > 0);

@@ -784,3 +784,16 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .import-row.is-dup { opacity: .45; }
 .import-time { font-family: var(--font-num); font-weight: 700; font-size: 18px; min-width: 64px; }
 .import-cond { font-size: 12px; color: var(--muted); min-width: 0; }
+
+/* タイム記録の確認(#/pool/:id/record)と、タイムを直す画面 */
+.tr-group { display: flex; flex-direction: column; }
+.tr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.tr-head h2 { font-size: 16px; }
+.tr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 10px; align-items: center; min-height: 52px; width: 100%; padding: 6px 0; border: none; border-top: 1px solid #1F1F23; background: transparent; color: var(--text); text-align: left; font: inherit; }
+.tr-row .cond { font-size: 12px; color: var(--muted); min-width: 0; }
+.tr-row .t { font-size: 24px; }
+.tr-row svg { color: var(--muted); }
+.tr-row.invalid .t { text-decoration: line-through; color: var(--faint); }
+.tr-add { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.cond-fields { display: flex; flex-direction: column; gap: 10px; }
+.cond-note { margin: 0; }

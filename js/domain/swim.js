@@ -178,3 +178,24 @@ export function isSparse(points) {
   for (let i = 1; i < points.length; i++) gaps.push(day(points[i].date) - day(points[i - 1].date));
   return gaps.reduce((a, b) => a + b, 0) / gaps.length >= 20;
 }
+
+/**
+ * 数字キーの入力 → 秒。小数点がないときはストップウォッチの表示どおりに読む:
+ *   3〜4桁は 秒・1/100秒(1308 → 13.08)
+ *   5〜6桁は 分・秒・1/100秒(10234 → 1:02.34 = 62.34秒)
+ * 小数点を打ったときは秒として読む(62.34 → 62.34)
+ */
+export function digitsToSeconds(d) {
+  if (!d) return null;
+  let v;
+  if (!d.includes('.') && d.length >= 5) {
+    const mm = Number(d.slice(0, -4)), sec = Number(d.slice(-4, -2)), cs = Number(d.slice(-2));
+    if (sec >= 60) return null;
+    v = mm * 60 + sec + cs / 100;
+  } else if (!d.includes('.') && d.length >= 3) {
+    v = Number(`${d.slice(0, -2)}.${d.slice(-2)}`);
+  } else {
+    v = Number(d);
+  }
+  return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
+}

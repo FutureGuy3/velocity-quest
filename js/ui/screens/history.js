@@ -109,7 +109,7 @@ export async function renderHistory() {
         onclick: () => { if (on) pick.ids.delete(key); else pick.ids.add(key); renderHistory(); },
       }, ...body, h('span', { class: 'pick-box', 'aria-hidden': 'true' }, on ? icon('check', 16) : null));
     }
-    return h('a', { class: 'hist-row', href: gym ? `#/history/${r.item.id}` : r.item.kind === 'times' ? `#/pool/${r.item.id}/time` : `#/pool/${r.item.id}` },
+    return h('a', { class: 'hist-row', href: gym ? `#/history/${r.item.id}` : r.item.kind === 'times' ? `#/pool/${r.item.id}/record` : `#/pool/${r.item.id}` },
       ...body, h('span', { style: { color: 'var(--faint)', display: 'inline-flex', flexShrink: '0' } }, icon('forward', 18)));
   };
 
