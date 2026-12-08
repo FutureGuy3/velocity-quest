@@ -1,4 +1,4 @@
-// 指標:推移を重ねて見る(最大5系統)と、練習タイムの系統の一覧
+// 指標:推移を重ねて見る(系統A・Bの2つまで)と、練習タイムの系統の一覧
 import { h, icon, toast } from '../dom.js';
 import { openOverlay } from '../components/overlay.js';
 import { overlayChart, lineSwatch } from '../components/overlayChart.js';
@@ -10,12 +10,12 @@ import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.j
 import { toShape, toRate, changeOf, isSparse, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, normalizeConditions } from '../../domain/swim.js';
 import { fmtGoalValue } from '../goalFormat.js';
 
-export const MAX_LINES = 5;
+export const MAX_LINES = 2;
 const OTHER_COLORS = ['#FF8A4C', '#3DDC97', '#E58BF0', '#F5C542', '#5AB4FF', '#A3E635'];
 const MODES = [
   { key: 'shape', label: '推移の形', note: '各系統の最初の値を0、期間内の最も良い値を100として並べます。どれが先に伸びたかを見る表示です。伸び幅は下の一覧で確かめます。' },
   { key: 'rate', label: '改善率', note: '期間の最初の値からの改善率(%)です。タイムは縮むほど、重さは増えるほどプラス。伸び幅の大小を比べる表示です。' },
-  { key: 'real', label: '実数', note: '秒(左の目盛り、上ほど速い)と、もう1つの単位(右の目盛り)の2軸で表示します。読みやすいのは2〜3系統までです。' },
+  { key: 'real', label: '実数', note: '系統A は左の目盛り、系統B は右の目盛りで、記録の値のまま表示します。どちらも上ほど良い値です(タイムは上ほど速い)。' },
 ];
 const RANGES = [[90, '3か月'], [180, '6か月'], [365, '1年'], [0, 'すべて']];
 const keyOf = (it) => `${it.type}:${it.id ?? ''}`;
@@ -125,9 +125,17 @@ function valueText(v, unit) {
 
 /* ---------- 重ねるグラフの欄 ---------- */
 
+/** 重ねる枠:A と B の2つ。実数の表示では A=左の目盛り、B=右の目盛り */
+const SLOTS = [
+  { name: 'A', side: 'left', sideLabel: '左の目盛り' },
+  { name: 'B', side: 'right', sideLabel: '右の目盛り' },
+];
+
 export async function compareSection(rerender) {
   const settings = await getSettings();
   const ov = { items: [], mode: 'shape', range: 180, rep: 'best', hidden: [], ...(settings.overlay || {}) };
+  // 前の版(最大5つ)で選んでいた分は、最初の2つを A・B に
+  ov.items = (ov.items || []).slice(0, MAX_LINES);
   const save = async (patch) => { await saveSettings({ overlay: { ...ov, ...patch } }); rerender(); };
   const exMap = await getExerciseMap();
   const seriesMap = new Map((await listSeries()).map((s) => [s.id, s]));
@@ -143,7 +151,7 @@ export async function compareSection(rerender) {
     .flatMap((d, i) => {
       if (!d) return [];
       const base = keyOf(ov.items[i]);
-      return (Array.isArray(d) ? d : [d]).map((x) => ({ ...x, key: x.subKey ? `${base}/${x.subKey}` : base, item: ov.items[i] }));
+      return (Array.isArray(d) ? d : [d]).map((x) => ({ ...x, key: x.subKey ? `${base}/${x.subKey}` : base, item: ov.items[i], slot: i }));
     });
   // 同じ色の線が2本にならないように(系統の色がかぶったら、空いている色に替える)
   const seen = new Set();
@@ -156,8 +164,6 @@ export async function compareSection(rerender) {
 
   // 期間で絞り、表示方法に合わせて値を直す
   const inRange = (p) => !ov.range || daysBetween(p.date, today) <= ov.range;
-  const realLeftUnit = '秒';
-  const realRightUnit = loaded.find((d) => d.unit !== '秒' && !ov.hidden.includes(d.key))?.unit ?? null;
   const notes = [];
   const lines = [];
   const legend = loaded.map((d) => {
@@ -166,9 +172,11 @@ export async function compareSection(rerender) {
     const change = d.step ? null : changeOf(pts, d.better);
     let chartPts = null, axis = 'left', invert = false;
     if (ov.mode === 'real') {
-      if (d.unit === realLeftUnit) { axis = 'left'; invert = true; } else if (d.unit === realRightUnit) axis = 'right';
-      else { axis = null; if (visible) notes.push(`${d.name} は単位が違うので、実数の表示では出せません。`); }
-      if (axis) chartPts = pts.map((p) => ({ date: p.date, y: p.value, text: valueText(p.value, d.unit) }));
+      // A は左、B は右の目盛り。単位が同じでも分ける(25m と 100m のように値の大きさが違うと、片方が上か下に寄って読めないため)
+      // どちらの目盛りも「上ほど良い」(タイムなど、低いほど良いものは上下を逆に)
+      axis = SLOTS[d.slot].side;
+      invert = d.better === 'lower';
+      chartPts = pts.map((p) => ({ date: p.date, y: p.value, text: valueText(p.value, d.unit) }));
     } else if (d.step) {
       if (visible) notes.push(`${d.name} は「実数」の表示で出します。`);
     } else {
@@ -180,16 +188,21 @@ export async function compareSection(rerender) {
     if (visible && chartPts) lines.push({ ...d, points: chartPts, axis, invert, pointsOnly: !d.step && isSparse(pts) });
     return { d, pts, visible, change };
   });
-  // 実数で左に秒の系統がなければ、右の単位を左に
-  if (ov.mode === 'real' && !lines.some((l) => l.axis === 'left')) lines.forEach((l) => { if (l.axis === 'right') l.axis = 'left'; });
-  const hasRight = lines.some((l) => l.axis === 'right');
-  const leftIsSec = lines.some((l) => l.axis === 'left' && l.unit === '秒');
 
+  // 実数の目盛り:単位と、線の色(線が1色ならその色。まとめた系統など何色もあれば白)
+  const realAxis = (slot) => {
+    const ls = lines.filter((l) => l.slot === slot);
+    if (!ls.length) return null;
+    const unit = ls[0].unit || '';
+    const cs = [...new Set(ls.map((l) => l.color))];
+    return {
+      label: `${SLOTS[slot].name} ${unit}`.trim(),
+      color: cs.length === 1 && !cs[0].startsWith('var(') ? cs[0] : 'var(--text)',
+      format: (v) => (unit === '秒' ? formatSeconds(v) : fmt(v, 1)),
+    };
+  };
   const axes = ov.mode === 'real'
-    ? {
-      left: { label: leftIsSec ? '秒' : (realRightUnit || ''), format: (v) => (leftIsSec ? formatSeconds(v) : fmt(v, 1)) },
-      right: hasRight ? { label: realRightUnit, format: (v) => fmt(v, 1) } : null,
-    }
+    ? { left: realAxis(0) || { label: '', format: (v) => fmt(v, 1) }, right: realAxis(1) }
     : { left: { label: ov.mode === 'shape' ? '' : '%', format: (v) => (ov.mode === 'shape' ? fmt(v, 0) : `${fmt(v, 1)}`) }, right: null };
 
   const changeText = (c, d) => {
@@ -201,6 +214,38 @@ export async function compareSection(rerender) {
   const seg = (opts, cur, onPick, label) => h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': label },
     opts.map(([k, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(cur === k), onclick: () => onPick(k) }, l)));
 
+  // 凡例の1行(押すと表示・非表示)
+  const legendRow = ({ d, visible, change, pts }) => h('li', {},
+    h('button', {
+      type: 'button', class: 'legend-row', 'aria-pressed': String(visible),
+      onclick: () => save({ hidden: visible ? [...ov.hidden, d.key] : ov.hidden.filter((k) => k !== d.key) }),
+    },
+    h('span', { class: 'legend-check', 'aria-hidden': 'true' }, visible ? icon('check', 14, 3) : null),
+    lineSwatch({ color: d.color, dash: d.dash, step: d.step, pointsOnly: !d.step && isSparse(pts) }),
+    h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${d.item.type === 'swimweek' ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
+    h('span', { class: 'num delta' }, d.step ? '' : changeText(change, d))));
+
+  // 枠(A・B)ごとに:見出し(枠の名前・目盛りの側・選ぶ/外す)と、その線の凡例
+  const remove = (slot) => save({ items: ov.items.filter((_, i) => i !== slot), hidden: [] });
+  const slotBlock = (slot) => {
+    const S = SLOTS[slot];
+    const item = ov.items[slot];
+    const rows = legend.filter((x) => x.d.slot === slot);
+    const head = h('li', { class: 'slot-head' },
+      h('span', { class: 'slot-badge', 'aria-hidden': 'true' }, S.name),
+      h('span', { class: 'slot-title' },
+        h('span', {}, `系統${S.name}`),
+        h('span', { class: 'label' }, [
+          ov.mode === 'real' ? S.sideLabel : '',
+          rows.some((x) => x.d.group) ? '押すと表示・非表示(実線=長水路、破線=短水路)' : '',
+        ].filter(Boolean).join(' · ') || null)),
+      item ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => remove(slot), 'aria-label': `系統${S.name}を外す` }, '外す') : null,
+      h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => chooseItem(ov, slot, save) }, item ? '変える' : '選ぶ'));
+    if (item && !rows.length) return [head, h('li', { class: 'hint' }, '選んだ記録が見つかりません。「変える」で選び直してください。')];
+    if (!item && slot === 1 && ov.items.length) return [head, h('li', { class: 'hint' }, '2つ目を選ぶと、重ねて見られます。')];
+    return [head, ...(rows[0]?.d.group ? [h('li', { class: 'legend-group' }, h('span', {}, rows[0].d.group))] : []), ...rows.map(legendRow)];
+  };
+
   return h('section', { class: 'card compare-card', 'aria-label': '推移を重ねて見る' },
     h('div', { class: 'trial-head' },
       h('h2', {}, '推移を重ねて見る'),
@@ -208,74 +253,59 @@ export async function compareSection(rerender) {
     seg(MODES.map((m) => [m.key, m.label]), ov.mode, (k) => save({ mode: k }), '表示方法'),
     h('p', { class: 'hint' }, MODES.find((m) => m.key === ov.mode).note, loaded.length ? ' グラフを押すと、近い点の日付と値が出ます(指でなぞると点が移ります)。' : ''),
     loaded.length ? overlayChart({ lines, axes, zeroLine: ov.mode === 'rate', label: `${loaded.map((d) => d.name).join('、')}の推移` })
-      : h('p', { class: 'empty', style: { padding: '24px 8px' } }, '下の「系統を選ぶ」で、練習タイムの系統・種目・試技・体重・目標を最大5つまで選んでください。'),
+      : h('p', { class: 'empty', style: { padding: '24px 8px' } }, '下の「系統A」「系統B」で、練習タイムの系統・種目・試技・体重・目標を2つまで選んでください。'),
     notes.length ? h('p', { class: 'hint' }, notes.join(' ')) : null,
     seg(RANGES, ov.range, (k) => save({ range: k }), '期間'),
     loaded.some((d) => d.item.type === 'series' || d.item.type === 'event')
       ? h('div', { class: 'rep-row' }, h('span', { class: 'label' }, '1回の練習の代表値'),
         seg([['best', '最高'], ['average', '有効な本数の平均']], ov.rep, (k) => save({ rep: k }), '代表値'))
       : null,
-    h('ul', { class: 'legend' },
-      legend.flatMap(({ d, visible, change, pts }, i) => [
-        // まとめた種目は、最初の行の上に種目名の見出し
-        d.group && legend[i - 1]?.d.group !== d.group ? h('li', { class: 'legend-group' }, h('span', {}, d.group), h('span', { class: 'label' }, '押すと表示・非表示(実線=長水路、破線=短水路)')) : null,
-        h('li', {},
-        h('button', {
-          type: 'button', class: 'legend-row', 'aria-pressed': String(visible),
-          onclick: () => save({ hidden: visible ? [...ov.hidden, d.key] : ov.hidden.filter((k) => k !== d.key) }),
-        },
-        h('span', { class: 'legend-check', 'aria-hidden': 'true' }, visible ? icon('check', 14, 3) : null),
-        lineSwatch({ color: d.color, dash: d.dash, step: d.step, pointsOnly: !d.step && isSparse(pts) }),
-        h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${d.item.type === 'swimweek' ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
-        h('span', { class: 'num delta' }, d.step ? '' : changeText(change, d))))]).filter(Boolean)),
-    h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => chooseItems(ov, save) }, `系統を選ぶ(最大${MAX_LINES})`),
-    h('p', { class: 'caution' }, '同時に伸びていても因果とは限りません。期分けや技術練習の記録と合わせて判断してください。'));
+    h('ul', { class: 'legend' }, [...slotBlock(0), ...slotBlock(1)]),
+    ov.items.length === 2
+      ? h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => save({ items: [ov.items[1], ov.items[0]], hidden: [] }) },
+        icon('sort', 18, 2.4), ov.mode === 'real' ? 'A と B(左右の目盛り)を入れ替える' : 'A と B を入れ替える')
+      : null,
+    h('p', { class: 'caution' }, '同時に伸びていても因果とは限りません。期分けや技術練習の記録と合わせて判断してください。',
+      ov.mode === 'real' && ov.items.length === 2 ? ' 左右の目盛りはそれぞれの値に合わせて決まるので、線の傾きや交わる点は比べられません。伸びの大きさは「改善率」で比べてください。' : ''));
 }
 
-/** 重ねる系統を選ぶ(最大5) */
-async function chooseItems(ov, save) {
+/** 枠(A・B)に入れる系統を1つ選ぶ。もう一方の枠のものを選ぶと、A と B を入れ替える */
+async function chooseItem(ov, slot, save) {
   const list = await candidates();
-  let chosen = ov.items.map(keyOf);
+  const S = SLOTS[slot];
+  const other = 1 - slot;
+  const cur = ov.items[slot] ? keyOf(ov.items[slot]) : null;
+  const otherKey = ov.items[other] ? keyOf(ov.items[other]) : null;
   openOverlay({
-    title: '重ねる系統を選ぶ',
-    subtitle: `最大${MAX_LINES}つ`,
+    title: `系統${S.name}を選ぶ`,
+    subtitle: `実数の表示では${S.sideLabel}で読みます`,
     render(api) {
-      const wrap = h('div', {});
-      const draw = () => {
-        const groups = [...new Set(list.map((c) => c.group))];
-        wrap.replaceChildren(...[
-          ...groups.flatMap((g) => [
-            h('h3', { class: 'month-head' }, g),
-            h('ul', { class: 'ex-list' }, list.filter((c) => c.group === g).map((c) => {
-              const k = keyOf(c);
-              const on = chosen.includes(k);
-              return h('li', { class: `ex-item${on ? ' selected' : ''}` },
-                h('button', {
-                  class: 'info', type: 'button',
-                  onclick: () => {
-                    if (on) chosen = chosen.filter((x) => x !== k);
-                    else if (chosen.length >= MAX_LINES) { toast(`重ねられるのは${MAX_LINES}つまでです`); return; }
-                    else chosen = [...chosen, k];
-                    draw();
-                  },
-                }, h('span', { class: 'name' }, c.name), c.sub ? h('span', { class: 'meta' }, c.sub) : null),
-                h('span', { class: 'check-btn', 'aria-hidden': 'true', 'aria-pressed': String(on) }, icon(on ? 'check' : 'plus', 18, 2.8)));
-            })),
-          ]),
-          list.length ? null : h('p', { class: 'empty' }, 'まだ選べる記録がありません。'),
-          h('div', { class: 'picker-bar' },
-            h('button', {
-              class: 'btn btn-primary', type: 'button',
-              onclick: () => {
-                const items = chosen.map((k) => list.find((c) => keyOf(c) === k)).filter(Boolean).map((c) => ({ type: c.type, id: c.id }));
-                api.close();
-                save({ items, hidden: [] });
-              },
-            }, `${chosen.length}つを重ねる`)),
-        ].filter(Boolean));
+      const pick = (c) => {
+        const k = keyOf(c);
+        const it = { type: c.type, id: c.id };
+        let items = [...ov.items];
+        if (k === otherKey) items = [ov.items[1], ov.items[0]].filter(Boolean);
+        else if (slot < items.length) items[slot] = it;
+        else items.push(it); // B が空のときの A、または B
+        api.close();
+        save({ items: items.slice(0, MAX_LINES), hidden: [] });
       };
-      draw();
-      return wrap;
+      const groups = [...new Set(list.map((c) => c.group))];
+      return h('div', {},
+        ...groups.flatMap((g) => [
+          h('h3', { class: 'month-head' }, g),
+          h('ul', { class: 'ex-list' }, list.filter((c) => c.group === g).map((c) => {
+            const k = keyOf(c);
+            const on = k === cur;
+            const inOther = k === otherKey;
+            return h('li', { class: `ex-item${on ? ' selected' : ''}` },
+              h('button', { class: 'info', type: 'button', onclick: () => (on ? api.close() : pick(c)) },
+                h('span', { class: 'name' }, c.name),
+                h('span', { class: 'meta' }, [c.sub, inOther ? `系統${SLOTS[other].name}に選んでいます(押すと入れ替え)` : ''].filter(Boolean).join(' · ') || null)),
+              h('span', { class: 'check-btn', 'aria-hidden': 'true', 'aria-pressed': String(on) }, on ? icon('check', 18, 2.8) : inOther ? h('span', { class: 'slot-badge' }, SLOTS[other].name) : icon('plus', 18, 2.8)));
+          })),
+        ]),
+        list.length ? null : h('p', { class: 'empty' }, 'まだ選べる記録がありません。'));
     },
   });
 }

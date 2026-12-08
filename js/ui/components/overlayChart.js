@@ -1,7 +1,7 @@
-// 推移を重ねるグラフ(最大5系統)
+// 推移を重ねるグラフ(系統A・Bの2つまで。実数の表示では A=左の目盛り、B=右の目盛り)
 // lines: [{ key, name, color, dash: 'solid'|'dash'|'dot', pointsOnly, step, axis: 'left'|'right', invert, points: [{ date, y, text }] }]
 //   points[].text は、タップしたときに出す値の文字(例:「32.45秒」)。なければ axes の format で y を出す
-// axes: { left: { label, format }, right: { label, format } | null }
+// axes: { left: { label, format, color? }, right: { label, format, color? } | null }(color は目盛りの文字の色。線と同じ色にして、どちらの目盛りで読むかを分かりやすく)
 // 目盛り:縦はきりの良い値ごとに横線と数字(目標のグラフと同じ決め方)、横は週・月・季節ごとに縦線と日付。
 // グラフのどこをタップしても一番近い点を選び、日付・系統・値の札を出す。指でなぞると選ぶ点が移る
 import { niceStep } from './miniChart.js';
@@ -92,22 +92,25 @@ export function overlayChart({ lines, axes, label = '推移を重ねたグラフ
   };
 
   let html = '';
-  // 縦の目盛り:左はすべての目盛りに横線と数字。右は数字だけ(線は左に合わせる)
+  // 縦の目盛り:片方(ふだんは左。左に線がなければ右)は目盛りに横線と数字。もう片方は数字だけ
+  const gridSide = ranges.left && axes.left ? 'left' : 'right';
   for (const side of ['left', 'right']) {
     const r = ranges[side];
     const ax = axes[side];
     if (!r || !ax) continue;
+    const fill = ax.color || 'var(--muted)';
     const n = Math.round((r.hi - r.lo) / r.step);
     const every = Math.max(1, Math.ceil(12 / ((H - T - B) / n)));
     for (let i = 0; i <= n; i++) {
       const v = Math.round((r.lo + i * r.step) * 1000) / 1000;
       const y = Y(v, side);
-      if (side === 'left') html += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--text-2)" stroke-opacity="0.22" stroke-width="1"/>`;
-      else html += `<line x1="${W - R}" x2="${W - R + 3}" y1="${y}" y2="${y}" stroke="var(--text-2)" stroke-opacity="0.5"/>`;
+      if (side === gridSide) html += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--text-2)" stroke-opacity="0.22" stroke-width="1"/>`;
+      if (side === 'right') html += `<line x1="${W - R}" x2="${W - R + 3}" y1="${y}" y2="${y}" stroke="var(--text-2)" stroke-opacity="0.5"/>`;
       if (i % every !== 0) continue;
-      html += `<text x="${side === 'left' ? L - 4 : W - R + 5}" y="${y + 3.5}" text-anchor="${side === 'left' ? 'end' : 'start'}" font-size="10" fill="var(--muted)" font-family="Barlow Condensed, sans-serif">${esc(tickText(ax.format, v))}</text>`;
+      html += `<text x="${side === 'left' ? L - 4 : W - R + 5}" y="${y + 3.5}" text-anchor="${side === 'left' ? 'end' : 'start'}" font-size="10" fill="${fill}" font-family="Barlow Condensed, sans-serif">${esc(tickText(ax.format, v))}</text>`;
     }
-    if (ax.label) html += `<text x="${side === 'left' ? L - 4 : W - R + 5}" y="${T - 6}" text-anchor="${side === 'left' ? 'end' : 'start'}" font-size="9" fill="var(--muted)">${esc(ax.label)}</text>`;
+    // 単位の見出しは、グラフの外の端から内向きに書く(長い単位でも切れないように)
+    if (ax.label) html += `<text x="${side === 'left' ? 2 : W - 2}" y="${T - 5}" text-anchor="${side === 'left' ? 'start' : 'end'}" font-size="9.5" font-weight="700" fill="${fill}">${esc(ax.label)}</text>`;
   }
   if (zeroLine && ranges.left) html += `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--text-2)" stroke-width="1" opacity="0.6"/>`;
   // 横の目盛り:縦線と日付。文字は重ならないように間引く(36 以上あける)
