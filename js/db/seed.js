@@ -64,6 +64,8 @@ export async function seedIfNeeded() {
       if (done < 16 && cur.builtin && BAR_STRETCH_OTHER_V16.has(cur.id) && cur.equipment === '自重') upd = { ...(upd || cur), equipment: 'その他' };
       // 版18:シーテッド・ツイストを左右で行う種目に(左右各5回)
       if (done < 18 && cur.builtin && cur.id === 'care-seated-twist' && !cur.unilateral) upd = { ...(upd || cur), unilateral: true };
+      // 版20:ディップスを「ディップス(加重)」に(懸垂(加重)と同じ書き方。利用者が名前を変えていなければ。記録は id でつながる)
+      if (done < 20 && cur.builtin && cur.id === 'chest-dips' && cur.name === 'ディップス') upd = { ...(upd || cur), name: 'ディップス(加重)' };
       if (upd) await s.putExercise(upd);
       continue;
     }

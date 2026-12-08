@@ -3,7 +3,6 @@ import { h, icon, foldToggle, mount, toast, formatDateJa, formatDateShort, faceI
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { openReorder } from '../components/reorder.js';
 import { openValuePad, openRestPicker, cellButton } from '../components/pads.js';
-import { seriesSection } from './compare.js';
 import { openGuide } from './guide.js';
 import { SWIM_PRESET_GROUPS } from '../../domain/swimPresets.js';
 import {
@@ -228,7 +227,6 @@ export async function renderSwimTab() {
   const active = await getActivePoolSession();
   const routines = await listSwimRoutines();
   const lastDates = await getSwimRoutineLastDates();
-  const series = await seriesSection(renderSwimTab);
   const startPast = () => openOverlay({
     title: '日付を選んで記録',
     render(api) {
@@ -268,8 +266,6 @@ export async function renderSwimTab() {
           h('span', { class: 'meta' }, `${r.pool ? `${POOL_LABEL[r.pool]} · ` : ''}${routineSummary(r.blocks)} · ${lastDates.get(r.id) ? `前回 ${formatDateShort(lastDates.get(r.id))}` : '未実施'} · 押して編集`)),
         h('button', { class: 'play-btn', 'aria-label': `${r.name}で始める`, onclick: () => startPool({ routineId: r.id }) }, icon('play'))))
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '練習メニューをルーティンにしておくと、▶ で同じメニューから始められます。「+ 作る」か、練習の画面の「このメニューをルーティンとして保存」で作れます。')),
-    h('div', { class: 'section-head' }, h('h2', {}, '練習タイムの系統')),
-    series,
   ), { showNav: true, navKey: 'swim' });
 }
 
