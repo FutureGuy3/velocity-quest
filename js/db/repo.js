@@ -8,6 +8,7 @@ import {
   normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
 } from '../domain/swim.js';
 import { practiceTotals, practiceDistance, weeklySums } from '../domain/swimPractice.js';
+import { timeDupKey } from '../domain/timeImport.js';
 
 export { IS_PREVIEW };
 
@@ -1125,11 +1126,11 @@ export async function getLastPracticeWithBlocks() {
 }
 
 /** タイム記録(練習の外:大会など)。ブロックを持たず、作った時点で「終えた」記録にする(記録中の練習と混ざらないように) */
-export async function startTimeRecordSession({ date = null, memo = '' } = {}) {
-  const last = await getLastConditions();
+export async function startTimeRecordSession({ date = null, memo = '', pool = null } = {}) {
+  const last = pool ? null : await getLastConditions();
   return put('poolSessions', {
     kind: 'times', date: date || localDate(), startedAt: nowIso(), endedAt: nowIso(), status: 'done', memo,
-    pool: last.pool || 'long', blocks: [], durationMin: null, distanceManual: null, face: null, routineId: null,
+    pool: pool || last.pool || 'long', blocks: [], durationMin: null, distanceManual: null, face: null, routineId: null,
   });
 }
 
@@ -1281,6 +1282,34 @@ export async function listAllSwimTimes() {
   return (await db.swimTimes.toArray()).filter((t) => alive(t) && t.valid !== false && t.seconds > 0);
 }
 export function deleteSwimTime(id) { return remove('swimTimes', id); }
+
+/** 入っているタイムの見分け用の key の集まり(一括読み込みで、同じ記録を二重に入れないため。無効にしたタイムも含める) */
+export async function listSwimTimeDupKeys() {
+  return new Set((await db.swimTimes.toArray()).filter(alive).map(timeDupKey));
+}
+
+/**
+ * タイムをまとめて入れる(一括読み込み)。groups は groupImportRows の形。
+ * 日付と大会名のまとまりごとにタイム記録を1つ作る。入っている記録と同じものはとばす。
+ * 戻り値 { saved, skipped, sessions }
+ */
+export async function importSwimTimes(groups) {
+  const have = await listSwimTimeDupKeys();
+  let saved = 0, skipped = 0, sessions = 0;
+  for (const g of groups) {
+    const fresh = g.rows.filter((r) => !have.has(timeDupKey(r)));
+    skipped += g.rows.length - fresh.length;
+    if (!fresh.length) continue;
+    const s = await startTimeRecordSession({ date: g.date, memo: g.memo, pool: fresh[0].conditions.pool });
+    sessions++;
+    for (const r of fresh) {
+      await addSwimTime(s, r.conditions, r.seconds, { tempo: r.tempo });
+      have.add(timeDupKey(r));
+      saved++;
+    }
+  }
+  return { saved, skipped, sessions };
+}
 
 /** 前回記録したタイムの条件(なければ既定) */
 export async function getLastConditions() {

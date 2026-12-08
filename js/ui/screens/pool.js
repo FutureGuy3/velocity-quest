@@ -13,7 +13,9 @@ import {
   listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates,
   getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset, applyRoutineListEdit,
   listSwimPartRoutines, getSwimPartWorkout, getSwimPartRoutine, startSwimPart, setSwimPartRoutine, listSets, deleteWorkout,
+  listSwimTimeDupKeys, importSwimTimes,
 } from '../../db/repo.js';
+import { parseTimeTable, groupImportRows, timeDupKey } from '../../domain/timeImport.js';
 import { formatSeconds } from '../../domain/calc.js';
 import { FACES } from '../../domain/recordTypes.js';
 import {
@@ -91,6 +93,56 @@ function startTimeRecord() {
             navigate(`/pool/${s.id}/time`);
           },
         }, 'タイムを入れる'));
+    },
+  });
+}
+
+/** タイムをまとめて貼り付ける(表計算ソフトのひな型から。大会・練習のタイムを一度に入れる) */
+async function pasteTimes() {
+  const have = await listSwimTimeDupKeys();
+  let groups = [];
+  openOverlay({
+    title: 'タイムをまとめて貼り付け',
+    render(api) {
+      const box = h('div', { class: 'import-preview' });
+      const saveBtn = h('button', { class: 'btn btn-primary btn-block import-save', type: 'button', disabled: true }, '保存する');
+      const ta = h('textarea', {
+        id: 'imp-text', class: 'input textarea', rows: 6, placeholder: 'ひな型の見出しの行から最後の行までをコピーして、ここに貼る',
+        style: { fontSize: '13px', whiteSpace: 'pre', overflowX: 'auto' }, oninput: () => update(),
+      });
+      const update = () => {
+        const { rows, errors } = parseTimeTable(ta.value, { today: localDate() });
+        groups = groupImportRows(rows);
+        const fresh = rows.filter((r) => !have.has(timeDupKey(r))).length;
+        const dup = rows.length - fresh;
+        saveBtn.disabled = !fresh;
+        saveBtn.textContent = fresh ? `${fresh}本を保存する` : '保存する';
+        if (!ta.value.trim()) { box.replaceChildren(); return; }
+        box.replaceChildren(
+          h('p', { class: 'hint' }, [`読めた ${rows.length}本`, dup ? `うち入っている記録と同じ ${dup}本(とばす)` : null, errors.length ? `読めない行 ${errors.length}` : null].filter(Boolean).join(' · ')),
+          errors.length ? h('div', { class: 'import-errors' },
+            h('p', { class: 'hint warn' }, '読めない行は保存しません。ひな型を直して貼り直してください。'),
+            ...errors.map((e) => h('p', { class: 'hint warn' }, `${e.line}行目:${e.message}`))) : null,
+          ...groups.map((g) => h('div', { class: 'import-group' },
+            h('p', { class: 'import-group-h' }, `${formatDateJa(g.date)}${g.memo ? ` · ${g.memo}` : ''}`),
+            ...g.rows.map((r) => {
+              const isDup = have.has(timeDupKey(r));
+              return h('div', { class: `import-row${isDup ? ' is-dup' : ''}` },
+                h('span', { class: 'import-time' }, formatSeconds(r.seconds)),
+                h('span', { class: 'import-cond' }, conditionsText(r.conditions) + (r.tempo != null ? ` · テンポ ${r.tempo.toFixed(2)}` : '') + (isDup ? '(入っている記録・とばす)' : '')));
+            }))));
+      };
+      saveBtn.onclick = async () => {
+        saveBtn.disabled = true;
+        const res = await importSwimTimes(groups);
+        api.close();
+        toast(`${res.saved}本を保存しました${res.skipped ? `(同じ記録 ${res.skipped}本はとばしました)` : ''}`);
+        renderSwimTab();
+      };
+      return h('div', { class: 'form' },
+        h('p', { class: 'hint' }, '表計算ソフトのひな型(日付・大会名・メモ・プール・距離・泳法・タイム・スタート・計測・器具・水着・テンポ)を貼ると、日付と大会名ごとに「タイム記録」を作ります。空欄はスタート=飛び込み、計測=大会公式、器具=なし、水着=レース水着、テンポ=使わない。'),
+        h('div', { class: 'field' }, h('label', { for: 'imp-text' }, '貼り付ける'), ta),
+        box, saveBtn);
     },
   });
 }
@@ -194,6 +246,7 @@ export async function renderSwimTab() {
     swimExtrasOpen ? h('div', { class: 'section-head' }, h('h2', {}, 'タイム記録')) : null,
     swimExtrasOpen ? h('div', { class: 'stack' },
       h('button', { class: 'btn btn-light btn-block time-record-start', onclick: startTimeRecord }, 'タイム記録(大会など)'),
+      h('button', { class: 'btn btn-ghost btn-block time-paste', onclick: pasteTimes }, 'タイムをまとめて貼り付け'),
       h('p', { class: 'hint', style: { padding: '0 4px' } }, '練習メニューをブロック(例:メイン 15m × 6 AO)で入れ、ブロックの中でタイムを測れます。練習の外(大会など)のタイムは「タイム記録」から入れます。どちらも「履歴」タブに並びます。')) : null,
     h('div', { class: 'section-head' }, h('h2', {}, 'スイムのルーティン'),
       h('div', { class: 'row', style: { gap: '8px' } },

@@ -22,6 +22,7 @@ import * as sw from '../js/domain/swim.js';
 import * as sp from '../js/domain/swimPractice.js';
 import { SWIM_PRESET_GROUPS } from '../js/domain/swimPresets.js';
 import { PRESET_GROUPS } from '../js/domain/presets.js';
+import * as ti from '../js/domain/timeImport.js';
 const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
 const results = [];
@@ -223,6 +224,34 @@ eq('水泳の目標:プールが違えば数えない', sw.matchesSwimGoal({ poo
 eq('水泳の目標:どちらでも', sw.matchesSwimGoal({ pool: 'short', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'any', timings: ['official'] }), true);
 eq('水泳の目標:名前', sw.swimGoalName({ distance: 50, stroke: 'free', pool: 'long' }), '長水路 50m 自由形');
 
+
+// タイムの一括読み込み(0.43.0)
+{
+  const H = '日付\t大会名・メモ\tプール\t距離\t泳法\tタイム\tスタート\t計測\t器具\t水着\tテンポ';
+  const txt = [H,
+    '2026/11/23\t冬季記録会\t長水路\t50\t自由形\t26.85\t\t\t\t\t',
+    '2026/11/23\t冬季記録会\t長水路\t100\t自由形\t1:02.34',
+    '2026-12-01\t\t短水路\t25m\t平バタ\t13.10\t壁を蹴って\t動画\tフィン\t練習用\t1.20',
+    '',
+    '2026/12/02\t\t中水路\t50\t自由形\tabc',
+  ].join('\n');
+  const r = ti.parseTimeTable(txt, { today: '2026-12-08' });
+  eq('一括:見出しを見つける', r.hasHeader, true);
+  eq('一括:読めた本数', r.rows.length, 3);
+  eq('一括:空欄は既定(飛び込み・大会公式・なし・レース水着)', [r.rows[0].conditions.start, r.rows[0].conditions.timing, r.rows[0].conditions.gear, r.rows[0].conditions.suit], ['dive', 'official', 'none', 'race']);
+  eq('一括:1:02.34 を秒に', r.rows[1].seconds, 62.34);
+  eq('一括:知らない泳法は その他', [r.rows[2].conditions.stroke, r.rows[2].conditions.strokeOther], ['other', '平バタ']);
+  eq('一括:書いた値で上書き', [r.rows[2].conditions.start, r.rows[2].conditions.timing, r.rows[2].conditions.gear, r.rows[2].conditions.suit, r.rows[2].tempo, r.rows[2].conditions.distance], ['push', 'video', 'fins', 'practice', 1.2, 25]);
+  eq('一括:読めない行は何行目かと理由', r.errors, [{ line: 6, message: 'プールが読めません(中水路)、タイムが読めません(abc)' }]);
+  eq('一括:日付と大会名でまとめる', ti.groupImportRows(r.rows).map((g) => [g.date, g.memo, g.rows.length]), [['2026-11-23', '冬季記録会', 2], ['2026-12-01', '', 1]]);
+  eq('一括:見出しなしはひな型の並び', ti.parseTimeTable('2026/11/23,記録会,長水路,50,バタフライ,28.01').rows[0].conditions.stroke, 'fly');
+  eq('一括:カンマ区切りの "…"', ti.splitLine('a,"b,c",d'), ['a', 'b,c', 'd']);
+  eq('一括:先の日付は読まない', ti.parseTimeTable('2026/12/09\t\t長水路\t50\t自由形\t26.00', { today: '2026-12-08' }).errors.length, 1);
+  eq('一括:ない日付', ti.parseDate('2026/2/30'), null);
+  eq('一括:年月日の日付', ti.parseDate('2026年1月5日'), '2026-01-05');
+  eq('一括:全角の数字と記号', ti.parseTimeTable('２０２６／１１／２３\t\t長水路\t５０\t自由形\t２６．８５\t\t自分（手動）').rows[0].conditions.timing, 'hand');
+  eq('一括:同じ記録の key', ti.timeDupKey(r.rows[0]), ti.timeDupKey({ date: '2026-11-23', conditions: { pool: 'long', distance: 50, stroke: 'free', timing: 'hand' }, seconds: 26.85 }));
+}
 // 表示
 eq('時計:134秒 = 2:14', c.formatClock(134), '2:14');
 eq('経過:42分15秒', c.formatElapsed((42 * 60 + 15) * 1000), '00:42:15');
