@@ -116,6 +116,13 @@ async function load(item, rep, color, exMap, seriesMap, goals) {
   return null;
 }
 
+/** タップで出す本当の値(タイムは 1:02.34秒、ほかは 72.5kg など) */
+function valueText(v, unit) {
+  if (v == null) return '—';
+  if (unit === '秒') return `${formatSeconds(v)}秒`;
+  return `${fmt(v, 2)}${unit || ''}`;
+}
+
 /* ---------- 重ねるグラフの欄 ---------- */
 
 export async function compareSection(rerender) {
@@ -161,11 +168,14 @@ export async function compareSection(rerender) {
     if (ov.mode === 'real') {
       if (d.unit === realLeftUnit) { axis = 'left'; invert = true; } else if (d.unit === realRightUnit) axis = 'right';
       else { axis = null; if (visible) notes.push(`${d.name} は単位が違うので、実数の表示では出せません。`); }
-      if (axis) chartPts = pts.map((p) => ({ date: p.date, y: p.value }));
+      if (axis) chartPts = pts.map((p) => ({ date: p.date, y: p.value, text: valueText(p.value, d.unit) }));
     } else if (d.step) {
       if (visible) notes.push(`${d.name} は「実数」の表示で出します。`);
     } else {
-      chartPts = (ov.mode === 'shape' ? toShape(pts, d.better) : toRate(pts, d.better)).map((p) => ({ date: p.date, y: p.y }));
+      // タップしたときは本当の値(改善率の表示では、改善率も)
+      chartPts = (ov.mode === 'shape' ? toShape(pts, d.better) : toRate(pts, d.better)).map((p) => ({
+        date: p.date, y: p.y, text: valueText(p.value, d.unit) + (ov.mode === 'rate' ? `(${p.y > 0 ? '+' : p.y < 0 ? '−' : '±'}${fmt(Math.abs(p.y), 1)}%)` : ''),
+      }));
     }
     if (visible && chartPts) lines.push({ ...d, points: chartPts, axis, invert, pointsOnly: !d.step && isSparse(pts) });
     return { d, pts, visible, change };
@@ -196,7 +206,7 @@ export async function compareSection(rerender) {
       h('h2', {}, '推移を重ねて見る'),
       h('span', { class: 'label' }, `${ov.items.length} / ${MAX_LINES} 系統`)),
     seg(MODES.map((m) => [m.key, m.label]), ov.mode, (k) => save({ mode: k }), '表示方法'),
-    h('p', { class: 'hint' }, MODES.find((m) => m.key === ov.mode).note),
+    h('p', { class: 'hint' }, MODES.find((m) => m.key === ov.mode).note, loaded.length ? ' グラフを押すと、近い点の日付と値が出ます(指でなぞると点が移ります)。' : ''),
     loaded.length ? overlayChart({ lines, axes, zeroLine: ov.mode === 'rate', label: `${loaded.map((d) => d.name).join('、')}の推移` })
       : h('p', { class: 'empty', style: { padding: '24px 8px' } }, '下の「系統を選ぶ」で、練習タイムの系統・種目・試技・体重・目標を最大5つまで選んでください。'),
     notes.length ? h('p', { class: 'hint' }, notes.join(' ')) : null,
