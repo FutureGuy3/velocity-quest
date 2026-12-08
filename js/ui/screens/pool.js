@@ -107,7 +107,7 @@ async function pasteTimes() {
       const box = h('div', { class: 'import-preview' });
       const saveBtn = h('button', { class: 'btn btn-primary btn-block import-save', type: 'button', disabled: true }, '保存する');
       const ta = h('textarea', {
-        id: 'imp-text', class: 'input textarea', rows: 6, placeholder: 'ひな型の見出しの行から最後の行までをコピーして、ここに貼る',
+        id: 'imp-text', class: 'input textarea', rows: 6, placeholder: 'ひな型の1行目から最後の行までをコピーして、ここに貼る',
         style: { fontSize: '13px', whiteSpace: 'pre', overflowX: 'auto' }, oninput: () => update(),
       });
       const update = () => {
@@ -129,7 +129,7 @@ async function pasteTimes() {
               const isDup = have.has(timeDupKey(r));
               return h('div', { class: `import-row${isDup ? ' is-dup' : ''}` },
                 h('span', { class: 'import-time' }, formatSeconds(r.seconds)),
-                h('span', { class: 'import-cond' }, conditionsText(r.conditions) + (r.tempo != null ? ` · テンポ ${r.tempo.toFixed(2)}` : '') + (isDup ? '(入っている記録・とばす)' : '')));
+                h('span', { class: 'import-cond' }, conditionsText(r.conditions) + (r.tempo != null ? ` · テンポトレーナー ${r.tempo.toFixed(2)}` : '') + (isDup ? '(入っている記録・とばす)' : '')));
             }))));
       };
       saveBtn.onclick = async () => {
@@ -140,7 +140,7 @@ async function pasteTimes() {
         renderSwimTab();
       };
       return h('div', { class: 'form' },
-        h('p', { class: 'hint' }, '表計算ソフトのひな型(日付・大会名・メモ・プール・距離・泳法・タイム・スタート・計測・器具・水着・テンポ)を貼ると、日付と大会名ごとに「タイム記録」を作ります。空欄はスタート=飛び込み、計測=大会公式、器具=なし、水着=レース水着、テンポ=使わない。'),
+        h('p', { class: 'hint' }, 'スプレッドシートのひな型を、1行目(または見出しの行)から最後の行までコピーして貼ると、日付と大会名ごとに「タイム記録」を作ります。空欄はスタート=飛び込み、計測=大会公式、水着=レース水着、器具=なし、テンポトレーナー=使わない。'),
         h('div', { class: 'field' }, h('label', { for: 'imp-text' }, '貼り付ける'), ta),
         box, saveBtn);
     },

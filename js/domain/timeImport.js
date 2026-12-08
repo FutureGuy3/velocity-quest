@@ -1,10 +1,12 @@
 // タイムの一括読み込み(表計算ソフトからの貼り付け)。画面と保存から切り離した純粋関数
-// ひな型の列:日付 | 大会名・メモ | プール | 距離 | 泳法 | タイム | スタート | 計測 | 器具 | 水着 | テンポ
-// 空欄の既定:スタート=飛び込み、計測=大会公式、器具=なし、水着=レース水着、テンポ=使わない
+// ひな型の列:日付 | 大会名・メモ | プール | 距離 | 泳法 | タイム | スタート | 計測 | 水着 | 器具 | テンポトレーナー
+// (器具とテンポトレーナーは空欄が普通なので最後。依頼者の決定)
+// 1行目は既定値の行(*飛び込み など。* で始まるセルだけの行)、2行目が見出し。既定値の行は読まない
+// 空欄の既定:スタート=飛び込み、計測=大会公式、水着=レース水着、器具=なし、テンポトレーナー=使わない
 import { parseNumber, formatSeconds } from './calc.js';
 import { normalizeConditions } from './swim.js';
 
-export const IMPORT_COLUMNS = ['date', 'memo', 'pool', 'distance', 'stroke', 'time', 'start', 'timing', 'gear', 'suit', 'tempo'];
+export const IMPORT_COLUMNS = ['date', 'memo', 'pool', 'distance', 'stroke', 'time', 'start', 'timing', 'suit', 'gear', 'tempo'];
 export const IMPORT_DEFAULTS = { start: 'dive', timing: 'official', gear: 'none', suit: 'race' };
 
 // 見出しの文字 → 列(含んでいれば当てはめる。上から順に調べる)
@@ -93,6 +95,7 @@ export function parseTimeTable(text, { today = null } = {}) {
     const line = i + 1;
     const cells = splitLine(raw).map(norm);
     if (!cells.some(Boolean)) return; // 空の行
+    if (cells.filter(Boolean).every((c) => c.startsWith('*'))) return; // 既定値の行(*飛び込み など)
     if (!map) {
       const hm = headerMap(cells);
       if (hm) { map = hm; hasHeader = true; return; }
