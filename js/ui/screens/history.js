@@ -2,7 +2,7 @@
 import { h, icon, mount, toast, faceIcon, formatDateJa, formatDateShort, FACE_COLORS, saveJsonFile } from '../dom.js';
 import {
   listHistory, listSwimTimes, getWorkout, listSets, getExerciseMap, getWorkoutTrial, deleteWorkout, deletePoolSession, createRoutineFromWorkout,
-  exportSelected, localDate, listDeletedTimeRecords, restoreTimeRecord,
+  exportSelected, localDate, listDeletedTimeRecords, restoreTimeRecord, purgeDeletedTimeRecords,
 } from '../../db/repo.js';
 import { openOverlay } from '../components/overlay.js';
 import { formatSeconds } from '../../domain/calc.js';
@@ -50,28 +50,50 @@ function timeLines(times) {
     times.length > shown.length ? h('span', { class: 'more' }, `ほか${times.length - shown.length}本`) : null);
 }
 
-/** 削除したタイム記録を選んで戻す(タイムも一緒に戻る) */
-function openRestore(list) {
+/** 削除したタイム記録を選んで戻す/完全に消す(ゴミ箱を空にする)。タイムも一緒に戻る */
+function openRestore(initial) {
+  let list = initial;
+  const title = (x) => [`${x.date.slice(0, 4)}年${formatDateJa(x.date)}`, x.memo].filter(Boolean).join(' · ');
   openOverlay({
-    title: '削除したタイム記録を戻す',
+    title: '削除したタイム記録',
     render(api) {
-      return h('div', { class: 'form' },
-        h('p', { class: 'hint' }, '「この日のタイム記録をまとめて削除」などで消したタイム記録です。「戻す」を押すと、入っていたタイムと一緒に履歴に戻ります。'),
-        ...list.map(({ session: s, times }) => h('div', { class: 'card restore-item' },
-          h('div', { class: 'tr-head' },
-            h('h2', {}, [`${s.date.slice(0, 4)}年${formatDateJa(s.date)}`, s.memo].filter(Boolean).join(' · ')),
-            h('span', { class: 'hint' }, `${times.length}本`)),
-          h('p', { class: 'hint' }, times.map((t) => `${eventName(t.conditions)} ${formatSeconds(t.seconds)}`).join('、')),
-          h('p', { class: 'hint' }, `削除した日 ${formatDateShort(localDate(new Date(s.updatedAt)))}`),
-          h('button', {
-            class: 'btn btn-light btn-block restore-btn', type: 'button',
-            onclick: async () => {
-              await restoreTimeRecord(s.id);
-              api.close();
-              toast(`${s.date.slice(0, 4)}年${formatDateJa(s.date)} のタイム記録(${times.length}本)を戻しました`);
-              renderHistory();
-            },
-          }, '戻す'))));
+      const purge = async (items) => {
+        await purgeDeletedTimeRecords(items.map((x) => x.session.id));
+        list = list.filter((x) => !items.includes(x));
+        toast(items.length > 1 ? `${items.length}件を完全に消しました` : '完全に消しました');
+        if (!list.length) { api.close(); renderHistory(); return; }
+        api.setBody(build());
+      };
+      const build = () => h('div', { class: 'form' },
+        h('p', { class: 'hint' }, '「この日のタイム記録をまとめて削除」などで消したタイム記録です。「戻す」で、入っていたタイムと一緒に履歴に戻ります。「完全に消す」と、ここに出なくなり、戻せなくなります。'),
+        list.length > 1 ? h('button', {
+          class: 'btn btn-danger btn-block purge-all', type: 'button',
+          onclick: () => { if (confirm(`削除したタイム記録 ${list.length}件をすべて完全に消しますか?戻せなくなります。`)) purge([...list]); },
+        }, `すべて完全に消す(${list.length}件)`) : null,
+        ...list.map((x) => {
+          const { session: s, times } = x;
+          return h('div', { class: 'card restore-item' },
+            h('div', { class: 'tr-head' },
+              h('h2', {}, title(s)),
+              h('span', { class: 'hint' }, `${times.length}本`)),
+            h('p', { class: 'hint' }, times.map((t) => `${eventName(t.conditions)} ${formatSeconds(t.seconds)}`).join('、')),
+            h('p', { class: 'hint' }, `削除した日 ${formatDateShort(localDate(new Date(s.updatedAt)))}`),
+            h('div', { class: 'restore-actions' },
+              h('button', {
+                class: 'btn btn-danger purge-btn', type: 'button',
+                onclick: () => { if (confirm(`${title(s)} のタイム記録(${times.length}本)を完全に消しますか?戻せなくなります。`)) purge([x]); },
+              }, '完全に消す'),
+              h('button', {
+                class: 'btn btn-light restore-btn', type: 'button',
+                onclick: async () => {
+                  await restoreTimeRecord(s.id);
+                  api.close();
+                  toast(`${title(s)} のタイム記録(${times.length}本)を戻しました`);
+                  renderHistory();
+                },
+              }, '戻す')));
+        }));
+      return build();
     },
   });
 }
@@ -132,7 +154,11 @@ export async function renderHistory() {
     if (!keys.length) return;
     const rowsSel = allRows.filter((r) => pick.ids.has(keyOf(r)));
     const names = rowsSel.map((r) => `・${formatDateShort(r.date)} ${r.kind === 'gym' ? (r.item.title || 'ジム') : r.item.kind === 'times' ? 'タイム記録' : 'スイム練習'}`);
-    if (!confirm(`選んだ${keys.length}件の記録を削除しますか?\nセット・試技・タイムも一緒に消え、元に戻せません。\n\n${names.join('\n')}`)) return;
+    const hasTimes = rowsSel.some((r) => r.kind === 'pool' && r.item.kind === 'times');
+    const hasOther = rowsSel.some((r) => !(r.kind === 'pool' && r.item.kind === 'times'));
+    const note = [hasOther ? 'セット・試技・タイムも一緒に消え、ジムとスイム練習の記録は元に戻せません。' : null,
+      hasTimes ? 'タイム記録は、履歴のいちばん下の「削除したタイム記録」から戻せます。' : null].filter(Boolean).join('\n');
+    if (!confirm(`選んだ${keys.length}件の記録を削除しますか?\n${note}\n\n${names.join('\n')}`)) return;
     for (const r of rowsSel) {
       if (r.kind === 'gym') await deleteWorkout(r.item.id); else await deletePoolSession(r.item.id);
     }
@@ -155,15 +181,32 @@ export async function renderHistory() {
         meta && meta.times ? timeLines(meta.times) : h('span', { class: 'meta' }, meta)),
     ];
     if (pick.on) {
-      const on = pick.ids.has(key);
-      return h('button', {
-        type: 'button', class: `hist-row pick${on ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(on),
-        onclick: () => { if (on) pick.ids.delete(key); else pick.ids.add(key); renderHistory(); },
-      }, ...body, h('span', { class: 'pick-box', 'aria-hidden': 'true' }, on ? icon('check', 16) : null));
+      // 選ぶたびに画面を描き直さない(描き直すと一番上に戻り、どこまで選んだか分からなくなる)。この行と下のボタンだけ変える
+      const box = h('span', { class: 'pick-box', 'aria-hidden': 'true' });
+      const btn = h('button', { type: 'button', class: 'hist-row pick', role: 'checkbox' }, ...body, box);
+      const paint = () => {
+        const on = pick.ids.has(key);
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-checked', String(on));
+        box.replaceChildren(...(on ? [icon('check', 16)] : []));
+      };
+      btn.onclick = () => { if (pick.ids.has(key)) pick.ids.delete(key); else pick.ids.add(key); paint(); paintBar(); };
+      paint();
+      return btn;
     }
     return h('a', { class: 'hist-row', href: gym ? `#/history/${r.item.id}` : r.item.kind === 'times' ? `#/pool/${r.item.id}/record` : `#/pool/${r.item.id}` },
       ...body, h('span', { style: { color: 'var(--faint)', display: 'inline-flex', flexShrink: '0' } }, icon('forward', 18)));
   };
+
+  // 選んで削除・選んで書き出すの、下のボタン(選んだ数で文字が変わる)
+  const delBtn = h('button', { class: 'btn btn-danger btn-block', type: 'button', onclick: doDelete });
+  const expBtn = h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: doExport });
+  function paintBar() {
+    const n = pick.ids.size;
+    delBtn.disabled = !n; delBtn.textContent = n ? `選んだ${n}件を削除` : '記録を選んでください';
+    expBtn.disabled = !n; expBtn.textContent = n ? `${n}件を書き出す` : '記録を選んでください';
+  }
+  paintBar();
 
   mount(h('div', { class: pick.on ? 'picking' : '' },
     h('header', { class: 'topbar' },
@@ -188,16 +231,13 @@ export async function renderHistory() {
       : 'まだ記録がありません。ジムやスイムの記録を終えると、ここに日付ごとに並びます。'),
     deletedTimes.length && kindFilter !== 'gym' ? h('div', { class: 'stack' },
       h('button', { class: 'btn btn-ghost btn-block restore-open', type: 'button', onclick: () => openRestore(deletedTimes) },
-        `削除したタイム記録を戻す(${deletedTimes.length}件)`)) : null,
-    pick.on && del ? h('div', { class: 'pick-bar' },
-      h('button', { class: 'btn btn-danger btn-block', type: 'button', disabled: !pick.ids.size, onclick: doDelete },
-        pick.ids.size ? `選んだ${pick.ids.size}件を削除` : '記録を選んでください')) : null,
+        `削除したタイム記録(${deletedTimes.length}件):戻す・完全に消す`)) : null,
+    pick.on && del ? h('div', { class: 'pick-bar' }, delBtn) : null,
     pick.on && !del ? h('div', { class: 'pick-bar' },
       h('label', { class: 'pick-extra' },
         h('input', { type: 'checkbox', checked: pick.extras, onchange: (e) => { pick.extras = e.target.checked; } }),
         h('span', {}, '同じ日の体重と試技も入れる')),
-      h('button', { class: 'btn btn-primary btn-block', type: 'button', disabled: !pick.ids.size, onclick: doExport },
-        pick.ids.size ? `${pick.ids.size}件を書き出す` : '記録を選んでください')) : null,
+      expBtn) : null,
   ), { showNav: !pick.on, navKey: 'history' });
 }
 

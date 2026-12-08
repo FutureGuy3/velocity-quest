@@ -1197,17 +1197,28 @@ function deletedWithSession(t, s) {
 /** 削除したタイム記録(大会など)と、一緒に消したタイム。消した時刻の新しい順。タイムのないものは出さない */
 export async function listDeletedTimeRecords() {
   const out = [];
-  for (const s of (await db.poolSessions.toArray()).filter((x) => x.deleted && x.kind === 'times')) {
+  for (const s of (await db.poolSessions.toArray()).filter((x) => x.deleted && x.kind === 'times' && !x.purged)) {
     const times = (await db.swimTimes.where('sessionId').equals(s.id).toArray()).filter((t) => deletedWithSession(t, s)).sort((a, b) => a.order - b.order);
     if (times.length) out.push({ session: s, times });
   }
   return out.sort((a, b) => b.session.updatedAt.localeCompare(a.session.updatedAt));
 }
 
+/**
+ * 削除したタイム記録を「完全に消す」(ゴミ箱を空にする)。戻す一覧に出さず、戻せなくする。
+ * 記録は消さずに purged: true の印を付ける(同期のため、削除の印の付いた記録はどの端末にも残しておく必要がある)
+ */
+export async function purgeDeletedTimeRecords(sessionIds) {
+  for (const id of sessionIds) {
+    const s = await db.poolSessions.get(id);
+    if (s && s.deleted && !s.purged) await put('poolSessions', { ...s, purged: true });
+  }
+}
+
 /** 削除したタイム記録を戻す(記録と、一緒に消したタイム。系統が消えていれば作り直す) */
 export async function restoreTimeRecord(sessionId) {
   const s = await db.poolSessions.get(sessionId);
-  if (!s || !s.deleted) return null;
+  if (!s || !s.deleted || s.purged) return null;
   const times = (await db.swimTimes.where('sessionId').equals(s.id).toArray()).filter((t) => deletedWithSession(t, s));
   for (const t of times) {
     const series = await ensureSeries(t.conditions);
