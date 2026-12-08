@@ -2,8 +2,11 @@
 import { h, icon, mount, toast, faceIcon, formatDateJa, formatDateShort, FACE_COLORS, saveJsonFile } from '../dom.js';
 import {
   listHistory, listSwimTimes, getWorkout, listSets, getExerciseMap, getWorkoutTrial, deleteWorkout, deletePoolSession, createRoutineFromWorkout,
-  exportSelected, localDate,
+  exportSelected, localDate, listDeletedTimeRecords, restoreTimeRecord,
 } from '../../db/repo.js';
+import { openOverlay } from '../components/overlay.js';
+import { formatSeconds } from '../../domain/calc.js';
+import { eventName } from '../../domain/swim.js';
 import { trialStats, fmt, workoutTotals, fmtTrial } from '../../domain/calc.js';
 import { practiceTotals, practiceDistance } from '../../domain/swimPractice.js';
 import { FACES } from '../../domain/recordTypes.js';
@@ -27,8 +30,35 @@ const pick = { on: false, mode: 'export', ids: new Set(), extras: true };
 let kindFilter = 'all';
 const KIND_FILTERS = [['all', 'すべて'], ['gym', 'ジム'], ['pool', 'スイム']];
 
+/** 削除したタイム記録を選んで戻す(タイムも一緒に戻る) */
+function openRestore(list) {
+  openOverlay({
+    title: '削除したタイム記録を戻す',
+    render(api) {
+      return h('div', { class: 'form' },
+        h('p', { class: 'hint' }, '「この日のタイム記録をまとめて削除」などで消したタイム記録です。「戻す」を押すと、入っていたタイムと一緒に履歴に戻ります。'),
+        ...list.map(({ session: s, times }) => h('div', { class: 'card restore-item' },
+          h('div', { class: 'tr-head' },
+            h('h2', {}, [`${s.date.slice(0, 4)}年${formatDateJa(s.date)}`, s.memo].filter(Boolean).join(' · ')),
+            h('span', { class: 'hint' }, `${times.length}本`)),
+          h('p', { class: 'hint' }, times.map((t) => `${eventName(t.conditions)} ${formatSeconds(t.seconds)}`).join('、')),
+          h('p', { class: 'hint' }, `削除した日 ${formatDateShort(localDate(new Date(s.updatedAt)))}`),
+          h('button', {
+            class: 'btn btn-light btn-block restore-btn', type: 'button',
+            onclick: async () => {
+              await restoreTimeRecord(s.id);
+              api.close();
+              toast(`${s.date.slice(0, 4)}年${formatDateJa(s.date)} のタイム記録(${times.length}本)を戻しました`);
+              renderHistory();
+            },
+          }, '戻す'))));
+    },
+  });
+}
+
 export async function renderHistory() {
   const allRows = await listHistory();
+  const deletedTimes = pick.on ? [] : await listDeletedTimeRecords();
   const rows = kindFilter === 'all' ? allRows : allRows.filter((r) => r.kind === kindFilter);
   const exMap = await getExerciseMap();
   const recordTypeOf = (id) => exMap.get(id)?.recordType;
@@ -134,6 +164,9 @@ export async function renderHistory() {
       h('div', { class: 'stack' }, g.rows.map(row)),
     ]) : h('p', { class: 'empty' }, allRows.length ? `${kindFilter === 'gym' ? 'ジム' : 'スイム'}の記録はまだありません。`
       : 'まだ記録がありません。ジムやスイムの記録を終えると、ここに日付ごとに並びます。'),
+    deletedTimes.length && kindFilter !== 'gym' ? h('div', { class: 'stack' },
+      h('button', { class: 'btn btn-ghost btn-block restore-open', type: 'button', onclick: () => openRestore(deletedTimes) },
+        `削除したタイム記録を戻す(${deletedTimes.length}件)`)) : null,
     pick.on && del ? h('div', { class: 'pick-bar' },
       h('button', { class: 'btn btn-danger btn-block', type: 'button', disabled: !pick.ids.size, onclick: doDelete },
         pick.ids.size ? `選んだ${pick.ids.size}件を削除` : '記録を選んでください')) : null,

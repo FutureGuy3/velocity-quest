@@ -1182,8 +1182,39 @@ export async function deletePoolSession(id) {
     const w = s ? await getSwimPartWorkout(s, part) : null;
     if (w) await deleteWorkout(w.id);
   }
-  for (const t of (await db.swimTimes.where('sessionId').equals(id).toArray()).filter(alive)) await remove('swimTimes', t.id);
+  // deletedWith:記録ごと消したタイムの印(「削除したタイム記録を戻す」で、一緒に戻すタイムを見分ける)
+  for (const t of (await db.swimTimes.where('sessionId').equals(id).toArray()).filter(alive)) await put('swimTimes', { ...t, deleted: true, deletedWith: id });
   return remove('poolSessions', id);
+}
+
+/** 記録ごと消したタイムか。印のない前の版で消した分は、記録と1分以内に消したタイムを一緒に消したものとみなす */
+function deletedWithSession(t, s) {
+  if (!t.deleted) return false;
+  if (t.deletedWith) return t.deletedWith === s.id;
+  return Math.abs(new Date(t.updatedAt) - new Date(s.updatedAt)) <= 60 * 1000;
+}
+
+/** 削除したタイム記録(大会など)と、一緒に消したタイム。消した時刻の新しい順。タイムのないものは出さない */
+export async function listDeletedTimeRecords() {
+  const out = [];
+  for (const s of (await db.poolSessions.toArray()).filter((x) => x.deleted && x.kind === 'times')) {
+    const times = (await db.swimTimes.where('sessionId').equals(s.id).toArray()).filter((t) => deletedWithSession(t, s)).sort((a, b) => a.order - b.order);
+    if (times.length) out.push({ session: s, times });
+  }
+  return out.sort((a, b) => b.session.updatedAt.localeCompare(a.session.updatedAt));
+}
+
+/** 削除したタイム記録を戻す(記録と、一緒に消したタイム。系統が消えていれば作り直す) */
+export async function restoreTimeRecord(sessionId) {
+  const s = await db.poolSessions.get(sessionId);
+  if (!s || !s.deleted) return null;
+  const times = (await db.swimTimes.where('sessionId').equals(s.id).toArray()).filter((t) => deletedWithSession(t, s));
+  for (const t of times) {
+    const series = await ensureSeries(t.conditions);
+    const { deletedWith, ...rest } = t;
+    await put('swimTimes', { ...rest, deleted: false, seriesId: series.id });
+  }
+  return put('poolSessions', { ...s, deleted: false });
 }
 
 /* ---------- スイム前・スイム後(スイム練習の中の、ジムと同じ種目の記録) ---------- */

@@ -15,6 +15,9 @@ import {
 import { tempoText } from '../../domain/swimPractice.js';
 import { navigate, back } from '../../router.js';
 
+/** 日付の見出し。今年でなければ年も付ける(例:2022年11月6日(日)) */
+const dayLabel = (date) => (date.slice(0, 4) === localDate().slice(0, 4) ? '' : `${date.slice(0, 4)}年`) + formatDateJa(date);
+
 /** 直す画面のタイムの欄:26.85 / 1:02.34 / 10234(数字だけはストップウォッチの表示どおり)→ 秒 */
 export function readTimeInput(text) {
   const v = String(text ?? '').normalize('NFKC').trim();
@@ -37,7 +40,7 @@ export async function openTimeEditor({ time, session, onChanged }) {
 
   openOverlay({
     title: 'タイムを直す',
-    subtitle: [formatDateJa(session.date), session.memo].filter(Boolean).join(' · '),
+    subtitle: [dayLabel(session.date), session.memo].filter(Boolean).join(' · '),
     render(api) {
       const build = () => {
         const sid = seriesIdOf(cond);
@@ -152,7 +155,7 @@ export async function renderTimeRecord({ params }) {
     h('header', { class: 'topbar' },
       h('button', { class: 'icon-btn', 'aria-label': '戻る', onclick: goBack }, icon('back')),
       h('div', { class: 'topbar-title' },
-        h('span', { class: 'topbar-sub' }, formatDateJa(session.date)),
+        h('span', { class: 'topbar-sub' }, dayLabel(session.date)),
         h('span', { class: 'topbar-h' }, session.memo || 'タイム記録')),
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => editHeader(session, redraw) }, '日付・大会名')),
     h('div', { class: 'stack' },
@@ -176,7 +179,7 @@ export async function renderTimeRecord({ params }) {
       h('button', {
         class: 'btn btn-danger btn-block tr-delete-all', type: 'button',
         onclick: async () => {
-          const what = [formatDateJa(session.date), session.memo].filter(Boolean).join(' ');
+          const what = [dayLabel(session.date), session.memo].filter(Boolean).join(' ');
           if (!confirm(`${what} のタイム記録を、入っているタイム ${times.length}本ごと削除しますか?\n(1本だけ消すときは、そのタイムを押して「このタイムだけを削除」)`)) return;
           await deletePoolSession(session.id);
           toast('タイム記録を削除しました');
