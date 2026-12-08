@@ -97,6 +97,9 @@ function startTimeRecord() {
   });
 }
 
+/** タイムの一括入力のひな型(依頼者のドライブの Google スプレッドシート)。末尾 /copy で、開いた人の自分用のコピーを作る */
+const TIME_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1m-5Z2iGzs7ouRrGqfDjGkxnbBdkHBDzf7oZdSYX4Xt8/copy';
+
 /** タイムをまとめて貼り付ける(表計算ソフトのひな型から。大会・練習のタイムを一度に入れる) */
 async function pasteTimes() {
   const have = await listSwimTimeDupKeys();
@@ -141,6 +144,9 @@ async function pasteTimes() {
       };
       return h('div', { class: 'form' },
         h('p', { class: 'hint' }, 'スプレッドシートのひな型の「コピー用」シートのセル(または「記録」シートの1行目から最後の行まで)をコピーして貼ると、日付と大会名ごとに「タイム記録」を作ります。空欄はスタート=飛び込み、計測=大会公式、水着=レース水着、器具=なし、テンポトレーナー=使わない。'),
+        h('a', {
+          class: 'btn btn-light btn-block import-sheet-link', href: TIME_SHEET_URL, target: '_blank', rel: 'noopener',
+        }, 'ひな型のシートを開く(自分用のコピーを作る)'),
         h('div', { class: 'field' }, h('label', { for: 'imp-text' }, '貼り付ける'), ta),
         box, saveBtn);
     },
