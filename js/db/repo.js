@@ -568,16 +568,18 @@ export async function getRecentExerciseMemos(exerciseId, { excludeWorkoutId = nu
   return out.slice(0, limit);
 }
 
-/** 履歴の練習を、新しいルーティンとして保存する(完了したセットの重さ・回数・休憩を予定にする) */
+/** 練習を、新しいルーティンとして保存する(セットの重さ・回数・休憩を予定にする)
+ * 記録中の練習からも保存できるよう、完了していないセット(予定の値)も含める。終えた練習は完了していないセットが消えているので、完了したセットだけになる(0.50.0) */
 export async function createRoutineFromWorkout(workoutId, name) {
   const w = await getWorkout(workoutId);
   if (!w) return null;
   const sets = await listSets(workoutId);
   const keyMap = new Map(w.items.map((it) => [it.key, newId()]));
   const items = w.items.map((it) => {
-    const mine = sets.filter((x) => x.itemKey === it.key && x.done);
+    const mine = sets.filter((x) => x.itemKey === it.key);
     return {
       key: keyMap.get(it.key), exerciseId: it.exerciseId, restSec: it.restSec ?? DEFAULT_REST_SEC, pap: !!it.pap,
+      ...(Number(it.workSec) > 0 ? { workSec: Number(it.workSec) } : {}), // 時間で行う項目の秒数(前は落ちていた)
       link: it.link && keyMap.has(it.link.toKey) ? { ...it.link, toKey: keyMap.get(it.link.toKey) } : null,
       setPlans: mine.map((x) => {
         const src = x.sideMode === 'split' ? (x.left || {}) : x;

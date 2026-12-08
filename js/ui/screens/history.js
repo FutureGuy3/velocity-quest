@@ -183,7 +183,8 @@ export async function renderHistory() {
     if (pick.on) {
       // 選ぶたびに画面を描き直さない(描き直すと一番上に戻り、どこまで選んだか分からなくなる)。この行と下のボタンだけ変える
       const box = h('span', { class: 'pick-box', 'aria-hidden': 'true' });
-      const btn = h('button', { type: 'button', class: 'hist-row pick', role: 'checkbox' }, ...body, box);
+      // チェックは左に(ルーティンや種目の削除の一覧と同じ)。削除で選ぶときは赤(同じく削除の一覧に合わせる)
+      const btn = h('button', { type: 'button', class: `hist-row pick${del ? ' del' : ''}`, role: 'checkbox' }, box, ...body);
       const paint = () => {
         const on = pick.ids.has(key);
         btn.classList.toggle('on', on);
@@ -216,7 +217,7 @@ export async function renderHistory() {
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => startPick('delete') }, '選んで削除'),
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => startPick('export') }, '選んで書き出す')) : null),
     pick.on && del ? h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } },
-      '削除する記録の右のチェックを入れ、下の「削除」を押します。') : null,
+      '削除する記録の左のチェックを入れ、下の「削除」を押します。') : null,
     pick.on && !del ? h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } },
       '別のスマホで記録した日の分を、いつものスマホに足すための書き出しです。読み込む側では、設定の「読み込む」でこのファイルを選ぶと、その端末の記録は消さずに足されます。') : null,
     allRows.length ? h('div', { class: 'segmented hist-filter', role: 'radiogroup', 'aria-label': '表示する記録' },

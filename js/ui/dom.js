@@ -58,6 +58,14 @@ const PATHS = {
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/>',
 };
 
+/** 書いた分だけ高さが伸びる入力欄にする(rows=1 で始め、行が増えると伸びる。0.50.0 記録の画面の上のメモ) */
+export function autoGrow(ta) {
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; };
+  ta.addEventListener('input', fit);
+  requestAnimationFrame(fit);
+  return Object.assign(ta, { fit });
+}
+
 /** 見出しの文字の右に置く、普段使わない部分の表示・非表示を切り替えるボタン(∨ / ∧) */
 export function foldToggle({ open, label, onToggle }) {
   return h('button', {

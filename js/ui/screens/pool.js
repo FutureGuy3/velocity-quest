@@ -1,5 +1,5 @@
 // スイム:スイムタブ、スイム練習(ブロック=練習メニュー・総距離・感触・メモ)、タイムを測る画面(試作 design/TimeEntry.dc.html)
-import { h, icon, foldToggle, mount, toast, formatDateJa, formatDateShort, faceIcon, FACE_COLORS } from '../dom.js';
+import { h, icon, foldToggle, autoGrow, mount, toast, formatDateJa, formatDateShort, faceIcon, FACE_COLORS } from '../dom.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
 import { openReorder } from '../components/reorder.js';
 import { openValuePad, openRestPicker, cellButton } from '../components/pads.js';
@@ -422,26 +422,42 @@ export async function renderPool({ params }) {
   const seriesMap = new Map((await listSeries()).map((s) => [s.id, s]));
   const timesOf = (key) => times.filter((t) => t.blockKey === key);
   const save = async (patch) => { session = await savePoolSession({ ...session, ...patch }); };
+  let memoT = null; // メモの保存を待つタイマー(打つたびに保存しない)
   let parts = await loadSwimParts(session, true);
   // スイム前・スイム後を選び直したとき:練習を読み直して描き直す
   const refreshParts = async () => { session = { ...session, ...(await getPoolSession(session.id)) }; parts = await loadSwimParts(session, true); draw(true); };
 
+  /** 書きかけのメモを保存する(終了・削除のあとに古い練習で上書きしないよう、先に済ませる) */
+  async function flushMemo() { if (memoT) { clearTimeout(memoT); memoT = null; await save({ memo: session.memo }); } }
+
   async function onFinish() {
+    await flushMemo();
     const empty = !session.blocks.length && !times.length && !parts.pre.workout && !parts.post.workout;
     if (empty && !confirm('ブロックもタイムもまだありません。終了しますか?(この練習は残りません)')) return;
     if (empty) { await deletePoolSession(session.id); navigate('/swim', { replace: true }); return; }
     // ルーティンから始めてメニューを変えたら、ルーティンにも反映するか聞く
+    const finish = async (apply, r) => {
+      if (apply) await applyPracticeToRoutine(session);
+      await finishPoolSession(session.id);
+      toast(apply ? `お疲れさまでした。ルーティン「${r.name}」にも反映しました` : 'お疲れさまでした');
+      navigate('/history', { replace: true });
+    };
+    // ルーティンから始めてメニューを変えたら、ルーティンにも反映するか選ぶ(ジムの終了と同じ選び方。0.50.0)
     if (session.routineId) {
       const r = await getRoutine(session.routineId);
       const shape = (x) => JSON.stringify([(x.blocks || []).map(({ key, ...rest }) => rest), x.preRoutineId || null, x.postRoutineId || null]);
-      if (r && shape(r) !== shape(session) && confirm(`メニューを変えました。ルーティン「${r.name}」にも反映しますか?`)) {
-        await applyPracticeToRoutine(session);
-        toast(`ルーティン「${r.name}」に反映しました`);
+      if (r && shape(r) !== shape(session)) {
+        actionSheet({
+          title: `スイム練習を終了します。メニューがルーティン「${r.name}」と違います`,
+          actions: [
+            { label: '終了してルーティンにも反映', onSelect: () => finish(true, r) },
+            { label: '終了(ルーティンは変えない)', onSelect: () => finish(false) },
+          ],
+        });
+        return;
       }
     }
-    await finishPoolSession(session.id);
-    toast('お疲れさまでした');
-    navigate('/history', { replace: true });
+    await finish(false);
   }
   async function saveAsRoutine() {
     if (!session.blocks.length) { toast('ブロックがまだありません'); return; }
@@ -452,6 +468,7 @@ export async function renderPool({ params }) {
   }
   async function onDelete() {
     if (!confirm('このスイム練習を削除しますか?ブロックとタイムも消えます。')) return;
+    clearTimeout(memoT); memoT = null;
     await deletePoolSession(session.id);
     toast('削除しました');
     navigate(live ? '/swim' : '/history', { replace: true });
@@ -501,13 +518,33 @@ export async function renderPool({ params }) {
     const keys = new Set(session.blocks.map((b) => b.key));
     const free = times.filter((t) => !t.blockKey || !keys.has(t.blockKey));
 
-    const durBtn = cellButton({
-      value: session.durationMin, placeholder: '—', label: '練習時間(分)',
-      onOpen: (btn) => openValuePad({
-        title: '練習時間', unit: '分', value: session.durationMin, start: 90, steps: [5, 15, 30], min: 0,
-        onChange: async (v) => { btn.setValue(v); await save({ durationMin: v }); },
-      }),
+    // 日付とメモは、上(練習メニューの上)と下の2か所に置く。中身は同じで、片方を変えるともう片方も変わる(0.50.0。ジムと同じ)
+    // 「練習時間」の欄は 0.50.0 でなくした(ほかのどこにも使っていなかった。入れた値は記録に残る)
+    const memoEls = [];
+    const memoField = (id, top) => {
+      const ta = h('textarea', {
+        id, class: `input textarea${top ? ' textarea-auto' : ''}`, rows: top ? 1 : 3, placeholder: top ? 'メモ' : null,
+        oninput: (e) => {
+          session.memo = e.target.value;
+          for (const o of memoEls) if (o !== e.target) { o.value = session.memo; o.fit?.(); }
+          clearTimeout(memoT); memoT = setTimeout(() => save({ memo: session.memo }), 500);
+        },
+      }, session.memo || '');
+      memoEls.push(top ? autoGrow(ta) : ta);
+      return ta;
+    };
+    const dateField = (id) => h('input', {
+      id, class: 'input', type: 'date', value: session.date, max: localDate(),
+      onchange: async (e) => {
+        if (!e.target.value) return;
+        session = { ...session, ...(await setPoolSessionDate(session.id, e.target.value)) };
+        times = await listSwimTimes(session.id);
+        toast(`日付を ${formatDateJa(session.date)} にしました`);
+        draw(true);
+      },
     });
+    const finishBtn = (cls) => (live ? h('button', { class: `btn ${cls}`, onclick: onFinish }, '終了')
+      : h('button', { class: `btn ${cls}`, onclick: () => back('/history') }, '完了'));
 
     mount(h('div', {},
       h('header', { class: 'topbar workout-top' },
@@ -515,8 +552,7 @@ export async function renderPool({ params }) {
         h('div', { class: 'topbar-title' },
           h('span', { class: 'topbar-sub' }, formatDateJa(session.date)),
           h('span', { class: 'topbar-h' }, 'スイム練習')),
-        live ? h('button', { class: 'btn btn-light', onclick: onFinish }, '終了')
-          : h('button', { class: 'btn btn-light', onclick: () => back('/history') }, '完了')),
+        finishBtn('btn-light')),
 
       // 集計:総距離(手で直せる)・AO の距離と秒数・強度ごとの距離
       h('section', { class: 'card practice-sum', 'aria-label': '練習の集計' },
@@ -537,6 +573,11 @@ export async function renderPool({ params }) {
         totals.aoEstimated || totals.aoUnknown || manual ? h('p', { class: 'hint sum-note' },
           totals.aoUnknown ? '全力泳の目安秒数のない AO は、秒数に入っていません。' : totals.aoEstimated ? '≈ は目安の秒数を含む見積もり。' : '',
           manual ? h('button', { type: 'button', class: 'link-btn', onclick: async () => { await save({ distanceManual: null }); draw(true); } }, '総距離を自動に戻す') : null) : null),
+
+      // 上の日付とメモ(あとから直すときに、下までスクロールしなくてよいように)
+      h('div', { class: 'top-fields' },
+        h('div', { class: 'field top-date' }, h('label', { for: 'pool-date-top' }, '泳いだ日'), dateField('pool-date-top')),
+        h('div', { class: 'field top-memo' }, h('label', { for: 'pool-memo-top' }, 'この練習のメモ'), memoField('pool-memo-top', true))),
 
       // ブロック(練習メニュー)
       h('div', { class: 'section-head' }, h('h2', {}, '練習メニュー'),
@@ -566,20 +607,7 @@ export async function renderPool({ params }) {
             CONDITIONS.find((c) => c.key === 'pool').options.map(([v, l]) => h('button', {
               type: 'button', role: 'radio', 'aria-checked': String(session.pool === v), onclick: async () => { await save({ pool: v }); draw(true); },
             }, l)))),
-        h('div', { class: 'row2' },
-          h('div', { class: 'field' },
-            h('label', { for: 'pool-date' }, '泳いだ日'),
-            h('input', {
-              id: 'pool-date', class: 'input', type: 'date', value: session.date, max: localDate(),
-              onchange: async (e) => {
-                if (!e.target.value) return;
-                session = { ...session, ...(await setPoolSessionDate(session.id, e.target.value)) };
-                times = await listSwimTimes(session.id);
-                toast(`日付を ${formatDateJa(session.date)} にしました`);
-                draw(true);
-              },
-            })),
-          h('div', { class: 'field' }, h('span', { class: 'label' }, '練習時間(分)'), durBtn)),
+        h('div', { class: 'field' }, h('label', { for: 'pool-date' }, '泳いだ日'), dateField('pool-date')),
         h('div', { class: 'field' }, h('span', { class: 'label' }, '感触'),
           h('div', { class: 'faces', role: 'radiogroup', 'aria-label': '感触' },
             FACES.map((name, i) => h('button', {
@@ -588,9 +616,10 @@ export async function renderPool({ params }) {
             }, faceIcon(i + 1, 28))))),
         h('div', { class: 'field' },
           h('label', { for: 'pool-memo' }, 'この練習のメモ'),
-          h('textarea', { id: 'pool-memo', class: 'input textarea', rows: 3, onchange: async (e) => { await save({ memo: e.target.value }); } }, session.memo || '')),
+          memoField('pool-memo', false)),
         session.blocks.length ? h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: saveAsRoutine }, 'このメニューをルーティンとして保存') : null,
-        h('button', { class: 'btn btn-danger btn-block', onclick: onDelete }, live ? 'この練習を破棄' : 'この練習を削除')),
+        finishBtn('btn-primary btn-block'),
+        h('button', { class: 'btn btn-danger btn-block discard-btn', onclick: onDelete }, live ? 'この練習を破棄' : 'この練習を削除')),
     ), { showNav: false, keepScroll: keepScroll && !first, redraw: !first });
     first = false;
   }
