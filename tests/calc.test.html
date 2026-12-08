@@ -217,6 +217,16 @@ for (const g of PRESET_GROUPS) for (const pr of g.presets) {
 // ストレッチは筋トレではないので、器具を使わないものは「その他」(0.33.0 依頼者の決定)
 eq('種目:ストレッチを「自重」にしない', Object.values(EX).filter((e) => /ストレッチ/.test(e.name) && e.equipment === '自重').map((e) => e.id), []);
 eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由形');
+// 履歴のタイムの簡略表記(0.45.0 依頼者の例)。既定(飛び込み・大会公式・レース水着・器具なし)は書かない
+{
+  const base = { start: 'dive', timing: 'official', suit: 'race', gear: 'none' };
+  eq('簡略表記:既定だけ', sw.shortTimeParts({ ...base, pool: 'long', distance: 50, stroke: 'free' }), { event: '長50 Fr', extras: '' });
+  eq('簡略表記:壁・仲間手動', sw.shortTimeParts({ ...base, pool: 'short', distance: 25, stroke: 'fly', start: 'push', timing: 'buddy' }), { event: '短25 Fly', extras: '壁・仲間手動' });
+  eq('簡略表記:練習水着', sw.shortTimeParts({ ...base, pool: 'long', distance: 50, stroke: 'breast', suit: 'practice' }), { event: '長50 Br', extras: '練習水着' });
+  eq('簡略表記:自分手動・ゼロポジ・テンポ', sw.shortTimeParts({ ...base, pool: 'short', distance: 50, stroke: 'back', timing: 'hand', suit: 'zeropos' }, 0.5), { event: '短50 Ba', extras: '自分手動・ゼロポジ・テンポ0.50' });
+  eq('簡略表記:その他の泳法と器具は名前', sw.shortTimeParts({ ...base, pool: 'short', distance: 25, stroke: 'other', strokeOther: '平バタ', gear: 'other', gearOther: 'シュノーケル' }), { event: '短25 平バタ', extras: 'シュノーケル' });
+  eq('簡略表記:IM・フィン', sw.shortTimeParts({ ...base, pool: 'long', distance: 100, stroke: 'im', gear: 'fins' }), { event: '長100 IM', extras: 'フィン' });
+}
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');
 eq('水泳の目標:大会公式は数える', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), true);
 eq('水泳の目標:手動は数えない(既定)', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'hand' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), false);

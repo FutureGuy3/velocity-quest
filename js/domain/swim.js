@@ -199,3 +199,28 @@ export function digitsToSeconds(d) {
   }
   return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
 }
+
+/* ---------- 履歴の一覧のタイムの簡略表記(0.45.0) ---------- */
+
+/** 簡略表記の既定:まとめて貼り付けの空欄の既定と同じ(飛び込み・大会公式・レース水着・器具なし・テンポトレーナーなし) */
+export const SHORT_DEFAULTS = { start: 'dive', timing: 'official', suit: 'race', gear: 'none' };
+const SHORT_STROKE = { free: 'Fr', fly: 'Fly', back: 'Ba', breast: 'Br', im: 'IM' };
+const SHORT_TIMING = { hand: '自分手動', buddy: '仲間手動', video: '動画', official: '大会公式' };
+const SHORT_SUIT = { practice: '練習水着', race: 'レース水着', zeropos: 'ゼロポジ' };
+
+/**
+ * タイム1本の簡略表記。event は「長50 Fly」、extras は既定と違うところだけ(並びはスタート・計測・水着・器具・テンポ)。
+ * 例:{ event: '短25 Fly', extras: '壁・仲間手動' }
+ */
+export function shortTimeParts(conditions, tempo = null) {
+  const n = normalizeConditions(conditions);
+  const stroke = n.stroke === 'other' ? (n.strokeOther || 'その他') : (SHORT_STROKE[n.stroke] || strokeText(n));
+  const extras = [
+    n.start !== SHORT_DEFAULTS.start ? (n.start === 'push' ? '壁' : optionLabel('start', n.start)) : null,
+    n.timing !== SHORT_DEFAULTS.timing ? (SHORT_TIMING[n.timing] || optionLabel('timing', n.timing)) : null,
+    n.suit !== SHORT_DEFAULTS.suit ? SHORT_SUIT[n.suit] : null,
+    n.gear !== SHORT_DEFAULTS.gear ? (n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear)) : null,
+    tempo != null && tempo !== '' ? `テンポ${Number(tempo).toFixed(2)}` : null,
+  ].filter(Boolean);
+  return { event: `${n.pool === 'long' ? '長' : '短'}${n.distance} ${stroke}`, extras: extras.join('・') };
+}

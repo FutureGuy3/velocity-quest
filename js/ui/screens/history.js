@@ -6,7 +6,7 @@ import {
 } from '../../db/repo.js';
 import { openOverlay } from '../components/overlay.js';
 import { formatSeconds } from '../../domain/calc.js';
-import { eventName } from '../../domain/swim.js';
+import { eventName, shortTimeParts } from '../../domain/swim.js';
 import { trialStats, fmt, workoutTotals, fmtTrial } from '../../domain/calc.js';
 import { practiceTotals, practiceDistance } from '../../domain/swimPractice.js';
 import { FACES } from '../../domain/recordTypes.js';
@@ -29,6 +29,26 @@ const pick = { on: false, mode: 'export', ids: new Set(), extras: true };
 /** 一覧の絞り込み(すべて / ジム / スイム)。アプリを開いている間は覚えておく */
 let kindFilter = 'all';
 const KIND_FILTERS = [['all', 'すべて'], ['gym', 'ジム'], ['pool', 'スイム']];
+
+/** タイム記録の行の中身:1本ずつ「長50 Fly  15.20  壁・仲間手動」(既定と違うところだけ) */
+const TIME_LINES_MAX = 8;
+function timeLines(times) {
+  if (!times.length) return h('span', { class: 'meta' }, 'タイムなし');
+  const shown = times.length > TIME_LINES_MAX ? times.slice(0, TIME_LINES_MAX - 1) : times;
+  return h('div', { class: 'hist-times' },
+    shown.map((t) => {
+      const p = shortTimeParts(t.conditions, t.tempo);
+      const bad = t.valid === false;
+      return [
+        h('span', { class: 'ev' }, p.event),
+        h('span', { class: `num t${bad ? ' invalid' : ''}` }, formatSeconds(t.seconds)),
+        // 語の途中で折り返さない(「ゼロポ/ジ」にしない)
+        h('span', { class: 'ex' }, [bad ? '無効' : '', ...(p.extras ? p.extras.split('・') : [])].filter(Boolean)
+          .map((x, i, arr) => h('span', { class: 'nb' }, i < arr.length - 1 ? `${x}・` : x))),
+      ];
+    }),
+    times.length > shown.length ? h('span', { class: 'more' }, `ほか${times.length - shown.length}本`) : null);
+}
 
 /** 削除したタイム記録を選んで戻す(タイムも一緒に戻る) */
 function openRestore(list) {
@@ -70,6 +90,8 @@ export async function renderHistory() {
     }
     const times = await listSwimTimes(r.item.id);
     const s = r.item;
+    // タイム記録(大会など):タイムを1本ずつ簡略表記で(8本を超えたら7本と「ほか○本」)
+    if (s.kind === 'times') return { times };
     // ブロックのある練習:総距離・AO・タイムの本数/ブロックのない練習(今までの記録):タイムの本数と系統の数
     if ((s.blocks || []).length || s.distanceManual != null) {
       const t = practiceTotals(s.blocks || [], (k) => times.filter((x) => x.blockKey === k));
@@ -130,7 +152,7 @@ export async function renderHistory() {
       h('div', { class: 'hist-date' }, h('span', { class: 'd' }, String(d)), h('span', { class: 'w' }, `${m}月 ${wd}`)),
       h('div', { class: 'info' },
         h('span', { class: 'name' }, h('span', { class: `kind ${r.kind}` }, gym ? 'ジム' : 'スイム'), gym ? (r.item.title || 'ジム') : r.item.kind === 'times' ? `タイム記録${r.item.memo ? ` · ${r.item.memo}` : ''}` : 'スイム練習'),
-        h('span', { class: 'meta' }, meta)),
+        meta && meta.times ? timeLines(meta.times) : h('span', { class: 'meta' }, meta)),
     ];
     if (pick.on) {
       const on = pick.ids.has(key);

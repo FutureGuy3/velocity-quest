@@ -797,3 +797,11 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .tr-add { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .cond-fields { display: flex; flex-direction: column; gap: 10px; }
 .cond-note { margin: 0; }
+/* 履歴のタイム記録:タイムを1本ずつ簡略表記で(列をそろえる) */
+.hist-times { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: 10px; row-gap: 1px; align-items: baseline; margin-top: 3px; font-size: 13px; }
+.hist-times .ev { color: var(--text-2); white-space: nowrap; }
+.hist-times .t { font-size: 17px; text-align: right; color: var(--text); }
+.hist-times .t.invalid { text-decoration: line-through; color: var(--faint); }
+.hist-times .ex { font-size: 12px; color: var(--muted); min-width: 0; line-height: 1.35; }
+.hist-times .more { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.hist-times .ex .nb { white-space: nowrap; }
