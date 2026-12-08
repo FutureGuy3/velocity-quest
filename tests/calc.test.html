@@ -247,6 +247,7 @@ eq('水泳の目標:名前', sw.swimGoalName({ distance: 50, stroke: 'free', poo
   eq('一括:日付と大会名でまとめる', ti.groupImportRows(r.rows).map((g) => [g.date, g.memo, g.rows.length]), [['2026-11-23', '冬季記録会', 2], ['2026-12-01', '', 1]]);
   eq('一括:見出しなしはひな型の並び', ti.parseTimeTable('2026/11/23,記録会,長水路,50,バタフライ,28.01').rows[0].conditions.stroke, 'fly');
   eq('一括:見出しなしの並び(水着の次に器具)', ti.parseTimeTable('2026/11/23,,長水路,50,自由形,28.01,,,練習用,パドル').rows[0].conditions.gear, 'paddles');
+  eq('一括:セル1つのコピー("…" で囲まれる)', ti.parseTimeTable('"日付\t大会名・メモ\tプール\t距離\t泳法\tタイム\tスタート\t計測\t水着\t器具\tテンポトレーナー\n2026/12/04\t""春""\t短水路\t25\t自由形\t13.23\t\t\t\t\t0.48"').rows.map((x) => [x.memo, x.seconds, x.tempo]), [['"春"', 13.23, 0.48]]);
   eq('一括:カンマ区切りの "…"', ti.splitLine('a,"b,c",d'), ['a', 'b,c', 'd']);
   eq('一括:先の日付は読まない', ti.parseTimeTable('2026/12/09\t\t長水路\t50\t自由形\t26.00', { today: '2026-12-08' }).errors.length, 1);
   eq('一括:ない日付', ti.parseDate('2026/2/30'), null);

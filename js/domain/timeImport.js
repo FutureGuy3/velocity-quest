@@ -88,7 +88,10 @@ export function parseTime(text) {
  * line は貼り付けた中の何行目か(1から)。読めない行は errors に入れ、rows には入れない
  */
 export function parseTimeTable(text, { today = null } = {}) {
-  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+  let all = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+  // 「コピー用」シートのセル1つをコピーすると、全体が "…" で囲まれて届くことがある(中の " は "" になる)
+  if (all.length > 1 && all.startsWith('"') && all.endsWith('"') && /[\t\n]/.test(all)) all = all.slice(1, -1).replace(/""/g, '"');
+  const lines = all.split('\n');
   const rows = [], errors = [];
   let map = null, hasHeader = false;
   lines.forEach((raw, i) => {
