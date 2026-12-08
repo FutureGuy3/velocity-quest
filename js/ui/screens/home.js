@@ -54,7 +54,7 @@ export function choosePreset() {
           h('div', { class: 'stack' }, g.presets.map((p) => h('button', {
             type: 'button', class: 'preset-row', onclick: () => make(p),
           },
-          h('span', { class: 'info' }, h('span', { class: 'name' }, p.name), h('span', { class: 'meta' }, `${p.items.length}種目 · ${p.note}`)),
+          h('span', { class: 'info' }, h('span', { class: 'name' }, p.name), h('span', { class: 'meta' }, `${new Set(p.items.map((it) => it.ex)).size}種目 · ${p.note}`)),
           h('span', { class: 'preset-make' }, '作る'))))))));
     },
   });
