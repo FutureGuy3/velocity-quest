@@ -39,7 +39,7 @@ export function choosePreset() {
         navigate(`/routine/${r.id}`);
       };
       return h('div', { class: 'preset-list' },
-        h('p', { class: 'hint' }, '筋トレが初めての人は「① 導入」から始め、目安に合わせて ② → ③ → ④ と進めます。週2回なら A と B を交互に行います。作ったあと、種目・回数・休憩は自由に直せます。'),
+        h('p', { class: 'hint' }, '筋トレが初めての人は「① 導入・筋肥大」の導入A・B から始め、目安に合わせて ② → ③ → ④ と進めます。週2回なら A と B を交互に行います。作ったあと、種目・回数・休憩は自由に直せます。'),
         h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('goals') }, '考え方を読む:筋トレは目的でやり方が変わる'),
         // 時期ごとに折りたたむ(見出しを押すと、説明とプリセットが開く・閉じる)。ガイドの折りたたみと同じ形
         PRESET_GROUPS.map((g) => h('details', { class: 'card preset-group', 'aria-label': g.title },
