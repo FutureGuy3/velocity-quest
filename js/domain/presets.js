@@ -42,7 +42,7 @@ export const PRESET_GROUPS = [
         items: SHOULDER_CARE.map((ex) => ({ ex, sets: S(1, 15, 0) })),
       },
       {
-        // 0.33.0:依頼者のメニュー。16種目をスーパーセットでつなぎ、休まず続けて1周(0.34.0 で休憩を「なし」に)
+        // 0.33.0:依頼者のメニュー。16種目を休まず続けて1周(0.34.0 で休憩を「なし」に。0.53.3 で依頼者の依頼によりスーパーセットのつなぎを外した)
         id: 'care-thorough', name: '肩のケア・ウォームアップ(徹底版)',
         note: '3-Wayアームスイング(全体の血流を上げる)、クロスボディ・ストレッチ(肩の後ろ)、ウォール・インターナルストレッチ(内旋。詰まり感がない範囲で)、前腕ピン＆ストレッチ(手首の回旋)、肘ピン＆ストレッチ(肘の曲げ伸ばし)、脇締めエクスターナル(負荷なしで関節の位置を整える)、オーバーヘッド・ラットストレッチ(前後)、オーバーヘッド・サイドラットストレッチ(左右)、TRX・スーパーマン、TRX・ストリームラインリーチ、ストレッチポール・エクステンション(5〜8か所をじっくり)、バンド・インターナル、バンド・エクスターナル、バンド・スキャプション、Yレイズ、スキャプラ・プッシュアップ(前鋸筋を働かせる)。16種目を休まず続けて1周',
         items: [
@@ -50,7 +50,7 @@ export const PRESET_GROUPS = [
           ['care-elbow-pin-stretch', 10], ['care-tucked-er', 30], ['sh-oh-lat-stretch', 30], ['sh-oh-side-lat-stretch', 30],
           ['sh-trx-superman', 30], ['sh-trx-streamline-reach', 30], ['care-foam-roller-ext', 8], ['care-band-ir', 15],
           ['care-band-er', 15], ['care-band-scaption', 15], ['care-y-raise', 15], ['care-scap-pushup', 15],
-        ].map(([ex, reps], i, a) => ({ ex, sets: S(1, reps, 0), ...(i < a.length - 1 ? { linkNext: 'superset' } : {}) })),
+        ].map(([ex, reps]) => ({ ex, sets: S(1, reps, 0) })),
       },
       {
         // 0.39.0:依頼者のメニュー
