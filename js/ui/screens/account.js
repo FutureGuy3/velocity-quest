@@ -120,7 +120,7 @@ function loginScreen() {
         inAppBrowser() ? h('p', { class: 'hint warn' }, 'LINE などのアプリの中で開いています。ここではログインできません。右上(または下)のメニューから「ブラウザで開く」を選び、Chrome や Safari で開いてください。') : null,
         btn, err, emu,
         h('p', { class: 'hint' }, '記録はこのスマホに保存し、ログインしたアカウントのクラウドにも写します(ほかのスマホでも同じ記録を見られます)。管理者は、集計のために記録を見ることがあります。'),
-        isIOS() && !standalone() ? h('p', { class: 'hint' }, 'iPhone は、Safari の共有ボタン →「ホーム画面に追加」で追加したアプリから使ってください(Safari とホーム画面のアプリでは、記録の置き場が別です)。') : null));
+        isIOS() && !standalone() ? h('p', { class: 'hint' }, 'iPhone・iPad は、Safari の共有ボタン(画面の上か下。見当たらなければ「…」の中)→「ホーム画面に追加」で追加したアプリから使ってください(Safari とホーム画面のアプリでは、記録の置き場が別です)。') : null));
   });
 }
 
