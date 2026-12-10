@@ -4,7 +4,7 @@ import { openOverlay } from '../components/overlay.js';
 import { getMeta, setMeta, exportAll, clearLocalRecords, localDate, BACKUP_FORMAT, schemaVersion } from '../../db/repo.js';
 import { SYNC_TABLES, IS_PREVIEW } from '../../db/schema.js';
 import {
-  initCloud, currentUser, onUserChange, userEmail, signInGoogle, signInEmulator, signOutCloud, checkAccess, EMULATOR, ENV,
+  initCloud, currentUser, onUserChange, userEmail, signInGoogle, takeOwnRedirectError, signInEmulator, signOutCloud, checkAccess, EMULATOR, ENV,
   listAllowlist, addAllowed, removeAllowed, listUsers, readUserTables,
 } from '../../sync/cloud.js';
 import { linkedUid, stopSync, syncNow, syncState, onSyncChange } from '../../sync/sync.js';
@@ -89,6 +89,7 @@ function errorText(e) {
   const code = e?.code || '';
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return '';
   if (code === 'auth/network-request-failed') return '電波がないため、ログインできませんでした。';
+  if (code === 'google/state-mismatch' || code === 'google/nonce-mismatch') return 'ログインを終えられませんでした。もう一度「Google でログイン」を押してください。';
   if (code === 'auth/unauthorized-domain') return 'この場所(URL)からはログインできない設定になっています。管理者に伝えてください。';
   return `ログインできませんでした(${code || e?.message || e})。`;
 }
@@ -97,12 +98,15 @@ function loginScreen() {
   return new Promise((resolve) => {
     const off = onUserChange((u) => { if (u) { off(); resolve(); } });
     const err = h('p', { class: 'hint warn', role: 'alert' });
+    const back = takeOwnRedirectError();
+    if (back) err.textContent = errorText(back);
     const btn = h('button', {
       class: 'btn btn-light btn-block auth-google', type: 'button',
       onclick: async () => {
         err.textContent = '';
         btn.disabled = true;
-        try { await signInGoogle(); } catch (e) { err.textContent = errorText(e); } finally { btn.disabled = false; }
+        // iPhone・iPad のホーム画面のアプリは、画面ごと Google に移る方式(ポップアップの結果が届かないことがあるため)
+        try { await signInGoogle({ ownRedirect: isIOS() && standalone() }); } catch (e) { err.textContent = errorText(e); } finally { btn.disabled = false; }
       },
     }, googleMark(), 'Google でログイン');
     const emu = EMULATOR ? h('form', { class: 'stack', onsubmit: async (e) => {

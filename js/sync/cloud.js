@@ -38,6 +38,68 @@ let ready = null;
 
 const REDIRECT_FLAG = 'vq.auth.redirect';
 
+/*
+ * iPhone・iPad のホーム画面のアプリ用のログイン(0.53.0)。
+ * ポップアップ(Firebase の中継の部品を通す)は、ホーム画面のアプリでは結果が届いたり届かなかったりする。
+ * そこで、画面ごと Google に移り、Google から直接このアプリの URL へ証明(ID トークン)を返してもらい、
+ * それを Firebase に渡してログインする(ほかのサイトの記録を読まないので、Safari の制限に当たらない)。
+ * Google Cloud の OAuth クライアント(Firebase が作った「Web client」)に、戻る先の URL の登録が要る。
+ */
+export const GOOGLE_WEB_CLIENT_ID = '';
+const OWN_STATE = 'vq.auth.own';
+
+/** アプリの入口の URL(本番・テスト版それぞれのフォルダ。Google に登録する戻る先) */
+export function appBaseUrl() { return new URL('./', location.href.split('#')[0].split('?')[0]).href; }
+
+export function ownRedirectAvailable() { return !!GOOGLE_WEB_CLIENT_ID && !EMULATOR; }
+
+function randomText() { return crypto.randomUUID().replace(/-/g, ''); }
+
+/** 画面ごと Google のログインに移る */
+export function startOwnRedirect() {
+  const state = randomText();
+  const nonce = randomText();
+  // 戻ってきたときに照らし合わせる(ホーム画面のアプリでは sessionStorage が残らないことがあるので localStorage)
+  localStorage.setItem(OWN_STATE, JSON.stringify({ state, nonce, at: Date.now() }));
+  const q = new URLSearchParams({
+    client_id: GOOGLE_WEB_CLIENT_ID, redirect_uri: appBaseUrl(), response_type: 'id_token',
+    scope: 'openid email profile', nonce, state, prompt: 'select_account',
+  });
+  location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${q}`);
+}
+
+function jwtPayload(token) {
+  const b = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b + '='.repeat((4 - b.length % 4) % 4));
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+}
+
+/**
+ * Google から戻ってきたとき(URL の # に id_token か error がある)に、ログインを終える。
+ * 戻りでなければ何もしない。URL の # は消して、ホームに戻す。失敗したら例外(画面で知らせる)
+ */
+async function finishOwnRedirect() {
+  const hash = location.hash.slice(1);
+  if (!/(^|&)(id_token|error)=/.test(hash)) return;
+  const p = new URLSearchParams(hash);
+  history.replaceState(null, '', `${appBaseUrl()}#/home`);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(OWN_STATE) || 'null'); } catch { /* 読めなければ照らし合わせに失敗 */ }
+  localStorage.removeItem(OWN_STATE);
+  if (p.get('error')) {
+    if (p.get('error') === 'access_denied') return; // 利用者がやめた
+    throw Object.assign(new Error(p.get('error')), { code: `google/${p.get('error')}` });
+  }
+  const token = p.get('id_token');
+  if (!saved || p.get('state') !== saved.state) throw Object.assign(new Error('state'), { code: 'google/state-mismatch' });
+  if (jwtPayload(token).nonce !== saved.nonce) throw Object.assign(new Error('nonce'), { code: 'google/nonce-mismatch' });
+  await signInWithCredential(auth, GoogleAuthProvider.credential(token));
+}
+
+/** Google から戻ってきたときのログインの失敗(ログインの画面で知らせる) */
+let ownRedirectError = null;
+export function takeOwnRedirectError() { const e = ownRedirectError; ownRedirectError = null; return e; }
+
 export function initCloud() {
   if (ready) return ready;
   app = initializeApp(EMULATOR ? { ...FIREBASE_CONFIG, projectId: 'demo-vq', apiKey: 'demo-key' } : FIREBASE_CONFIG);
@@ -60,6 +122,8 @@ export function initCloud() {
       sessionStorage.removeItem(REDIRECT_FLAG);
       try { await getRedirectResult(auth, browserPopupRedirectResolver); } catch (e) { console.warn(e); }
     }
+    // iPhone・iPad のホーム画面のアプリで、Google から戻ってきたとき
+    try { await finishOwnRedirect(); } catch (e) { console.warn(e); ownRedirectError = e; }
     return user;
   });
   return ready;
@@ -72,7 +136,8 @@ export function onUserChange(fn) { listeners.add(fn); return () => listeners.del
 export function userEmail(u = user) { return (u?.email || '').toLowerCase(); }
 
 /** Google でログイン。ポップアップが使えない環境では、画面を移る方式に切り替える */
-export async function signInGoogle() {
+export async function signInGoogle({ ownRedirect = false } = {}) {
+  if (ownRedirect && ownRedirectAvailable()) { startOwnRedirect(); return null; }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   try {

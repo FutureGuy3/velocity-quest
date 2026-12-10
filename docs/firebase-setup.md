@@ -79,3 +79,16 @@
 - 管理者のメールアドレスは渡さなくてよい(6. で Firebase の画面に入れるだけ。アプリやルールには書かない)
 
 うまくいかない画面があれば、その画面の写真を送ってもらえば Claude が次の操作を伝える。
+
+## 7. iPhone・iPad のホーム画面のアプリ用:ログイン後に戻る先の登録(0.53.0)
+
+ホーム画面のアプリでは、ポップアップのログインの結果が届いたり届かなかったりする(2026-12-10 に依頼者の iPad〈iPadOS 18.7.12〉で起きた)。そこで、iPhone・iPad のホーム画面のアプリだけ、画面ごと Google に移り、Google から直接アプリの URL へ戻してもらう方式にした(`js/sync/cloud.js` の startOwnRedirect)。そのために Google Cloud で次を登録する。
+
+1. https://console.cloud.google.com/apis/credentials?project=velocity-quest を開く(Firebase と同じ Google アカウントで)。画面が新しい形なら「Google Auth Platform」→「クライアント」。
+2. 「OAuth 2.0 クライアント ID」の「Web client (auto created by Google Service)」を開く。
+3. 「承認済みの JavaScript 生成元」に `https://futureguy3.github.io` がなければ追加する。
+4. 「承認済みのリダイレクト URI」に次の2つを追加する(もとからある `https://velocity-quest.firebaseapp.com/__/auth/handler` は消さない)。
+   - `https://futureguy3.github.io/velocity-quest/`
+   - `https://futureguy3.github.io/velocity-quest/preview/`
+5. 保存する(反映に数分かかることがある)。
+6. 画面の「クライアント ID」(`….apps.googleusercontent.com`)を `js/sync/cloud.js` の GOOGLE_WEB_CLIENT_ID に入れる(秘密の値ではない)。空のあいだは、今までのポップアップの方式のまま。
