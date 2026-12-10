@@ -45,7 +45,7 @@ const REDIRECT_FLAG = 'vq.auth.redirect';
  * それを Firebase に渡してログインする(ほかのサイトの記録を読まないので、Safari の制限に当たらない)。
  * Google Cloud の OAuth クライアント(Firebase が作った「Web client」)に、戻る先の URL の登録が要る。
  */
-export const GOOGLE_WEB_CLIENT_ID = '';
+export const GOOGLE_WEB_CLIENT_ID = '501498308507-gvhcmb2qs0c0c1fp4vlv6cjhu3k0tnsj.apps.googleusercontent.com';
 const OWN_STATE = 'vq.auth.own';
 
 /** アプリの入口の URL(本番・テスト版それぞれのフォルダ。Google に登録する戻る先) */
