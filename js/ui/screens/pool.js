@@ -12,7 +12,7 @@ import {
   listSwimRoutines, saveSwimRoutine, createSwimRoutineFromPractice, applyPracticeToRoutine, getSwimRoutineLastDates,
   getLastPracticeWithBlocks, getRoutine, deleteRoutine, startTimeRecordSession, createSwimRoutineFromPreset, applyRoutineListEdit,
   listSwimPartRoutines, getSwimPartWorkout, getSwimPartRoutine, startSwimPart, setSwimPartRoutine, listSets, deleteWorkout,
-  listSwimTimeDupKeys, importSwimTimes,
+  listSwimTimeDupKeys, importSwimTimes, patchSwimTimes,
 } from '../../db/repo.js';
 import { parseTimeTable, groupImportRows, timeDupKey } from '../../domain/timeImport.js';
 import { formatSeconds } from '../../domain/calc.js';
@@ -22,6 +22,7 @@ import {
 } from '../../domain/swim.js';
 import { conditionFields, conditionProblem, tempoField } from '../components/swimConditions.js';
 import { openTimeEditor } from './timeRecord.js';
+import { practiceTimeRows } from '../components/timeLine.js';
 import {
   CATEGORIES, INTENSITIES, LEVELS, INTERVALS, categoryLabel, newBlock, blockMain, blockDetail, clockText, TEMPO_DEFAULT, tempoText,
   practiceTotals, practiceDistance, blockConditions, blockSeconds,
@@ -419,7 +420,6 @@ export async function renderPool({ params }) {
   session = { blocks: [], pool: 'short', durationMin: null, distanceManual: null, face: null, ...session };
   const live = session.status === 'active';
   let times = await listSwimTimes(session.id);
-  const seriesMap = new Map((await listSeries()).map((s) => [s.id, s]));
   const timesOf = (key) => times.filter((t) => t.blockKey === key);
   const save = async (patch) => { session = await savePoolSession({ ...session, ...patch }); };
   let memoT = null; // メモの保存を待つタイマー(打つたびに保存しない)
@@ -485,9 +485,63 @@ export async function renderPool({ params }) {
   function editBlock(b) {
     openBlockEditor({
       block: b, isNew: false,
-      onSave: async (nb) => { await save({ blocks: session.blocks.map((x) => (x.key === b.key ? nb : x)) }); draw(true); },
+      onSave: async (nb) => {
+        await save({ blocks: session.blocks.map((x) => (x.key === b.key ? nb : x)) });
+        draw(true);
+        offerFixTimes(b, nb);
+      },
       onDelete: () => removeBlock(b),
     });
+  }
+
+  /** 入れたタイムを押す:タイムを直す画面(タイム記録と同じ。0.54.0) */
+  function openTime(t) {
+    openTimeEditor({ time: t, session, onChanged: async () => { times = await listSwimTimes(session.id); draw(true); } });
+  }
+
+  /** まとめて直すかを聞いて、直す(0.54.0)。list:直す候補のタイム、patch:条件、tempo:テンポも直すとき { tempo } */
+  function askFixTimes(list, patch, what, tempo = null) {
+    if (!list.length) return;
+    actionSheet({
+      title: `測ったタイム ${list.length}本の${what}も、合わせて直しますか?`,
+      actions: [
+        { label: 'タイムも直す', onSelect: async () => {
+          await patchSwimTimes(list, patch, tempo ? { withTempo: true, tempo: tempo.tempo } : {});
+          times = await listSwimTimes(session.id);
+          toast(`タイム ${list.length}本を直しました`);
+          draw(true);
+        } },
+        { label: what === 'プール' ? 'プールだけ変える' : 'ブロックだけ変える', onSelect: () => {} },
+      ],
+    });
+  }
+
+  /** ブロックの条件(距離・泳法・スタート・器具・水着・テンポ)を変えたとき、条件の違う測ったタイムがあれば、まとめて直すか聞く */
+  function offerFixTimes(oldB, newB) {
+    const mine = timesOf(newB.key);
+    if (!mine.length) return;
+    const oc = blockConditions(oldB, session.pool, null);
+    const nc = blockConditions(newB, session.pool, null);
+    const patch = {};
+    if (newB.distance != null && newB.distance !== '' && oc.distance !== nc.distance) patch.distance = nc.distance;
+    if (oc.stroke !== nc.stroke || oc.strokeOther !== nc.strokeOther) { patch.stroke = nc.stroke; patch.strokeOther = nc.strokeOther; }
+    if (oc.start !== nc.start) patch.start = nc.start;
+    if (oc.gear !== nc.gear || oc.gearOther !== nc.gearOther) { patch.gear = nc.gear; patch.gearOther = nc.gearOther; }
+    if (oc.suit !== nc.suit) patch.suit = nc.suit;
+    const tOld = oldB.tempo ?? null, tNew = newB.tempo ?? null;
+    const tempoChanged = Number(tOld ?? -1) !== Number(tNew ?? -1);
+    if (!Object.keys(patch).length && !tempoChanged) return;
+    const differs = (t) => Object.entries(patch).some(([k, v]) => normalizeConditions(t.conditions)[k] !== v)
+      || (tempoChanged && Number(t.tempo ?? -1) !== Number(tNew ?? -1));
+    askFixTimes(mine.filter(differs), patch, '条件', tempoChanged ? { tempo: tNew } : null);
+  }
+
+  /** 練習のプールを変えたとき、プールの違う測ったタイムがあれば、まとめて直すか聞く */
+  async function changePool(v) {
+    if (session.pool === v) return;
+    await save({ pool: v });
+    draw(true);
+    askFixTimes(times.filter((t) => normalizeConditions(t.conditions).pool !== v), { pool: v }, 'プール');
   }
   async function removeBlock(b) {
     const n = timesOf(b.key).length;
@@ -592,20 +646,15 @@ export async function renderPool({ params }) {
 
       // ブロックに入っていないタイム(今までの記録など)
       free.length ? h('section', { class: 'card', style: { margin: '12px var(--gutter) 0' }, 'aria-label': 'ブロックに入っていないタイム' },
-        h('h2', { style: { fontSize: '15px', marginBottom: '6px' } }, 'ブロックに入っていないタイム'),
-        h('div', { class: 'trial-past' }, [...new Set(free.map((t) => t.seriesId))].map((id) => {
-          const list = free.filter((t) => t.seriesId === id);
-          const inf = timesSummary(list);
-          return h('a', { href: `#/pool/${session.id}/time?series=${encodeURIComponent(id)}` },
-            h('span', {}, seriesMap.get(id)?.name ?? seriesAutoName(list[0].conditions)),
-            h('span', { class: 'num' }, `${list.length}本 · 最高 ${formatSeconds(inf.best)}`));
-        }))) : null,
+        h('h2', { style: { fontSize: '15px', marginBottom: '2px' } }, 'ブロックに入っていないタイム'),
+        // 1本ずつ簡略表記で。押すとタイムを直す(0.54.0)
+        practiceTimeRows(free, null, openTime)) : null,
 
       h('div', { class: 'form-actions' },
         h('div', { class: 'field' }, h('span', { class: 'label' }, 'プール'),
           h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'プール' },
             CONDITIONS.find((c) => c.key === 'pool').options.map(([v, l]) => h('button', {
-              type: 'button', role: 'radio', 'aria-checked': String(session.pool === v), onclick: async () => { await save({ pool: v }); draw(true); },
+              type: 'button', role: 'radio', 'aria-checked': String(session.pool === v), onclick: () => changePool(v),
             }, l)))),
         h('div', { class: 'field' }, h('label', { for: 'pool-date' }, '泳いだ日'), dateField('pool-date')),
         h('div', { class: 'field' }, h('span', { class: 'label' }, '感触'),
@@ -639,9 +688,11 @@ export async function renderPool({ params }) {
           h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'ブロックのメニュー', onclick: () => blockMenu(b, i) }, icon('more')))),
       h('button', { type: 'button', class: 'block-detail', onclick: () => editBlock(b), tabindex: '-1', 'aria-hidden': 'true' }, blockDetail(b)),
       b.memo ? h('p', { class: 'detail-memo' }, b.memo) : null,
-      mine.length ? h('p', { class: 'block-times' },
-        h('span', { class: 'num' }, mine.map((t) => (t.valid === false ? `(${formatSeconds(t.seconds)})` : formatSeconds(t.seconds))).join(' · ')),
-        h('span', { class: 'hint' }, ` ${mine.length}本 · 最高 ${formatSeconds(inf.best)}${secs?.seconds != null ? ` · AO ${secs.estimated ? '≈' : ''}${Math.round(secs.seconds)}秒` : ''}`)) : null);
+      // 測ったタイム:1本ずつ簡略表記で(条件はすべて。ブロックの設定と違うところはオレンジ)。押すとタイムを直す(0.54.0)
+      mine.length ? practiceTimeRows(mine, { conditions: blockConditions(b, session.pool, null), tempo: b.tempo ?? null }, openTime) : null,
+      mine.length ? h('p', { class: 'block-sum' },
+        `${mine.length}本 · 最高 ${formatSeconds(inf.best)}${secs?.seconds != null ? ` · AO ${secs.estimated ? '≈' : ''}${Math.round(secs.seconds)}秒` : ''}`,
+        mine.some((t) => t.valid === false) ? '(取り消し線は無効)' : '') : null);
   }
 
   draw();
@@ -886,7 +937,7 @@ export async function renderPoolTime({ params, query = {} }) {
     const problem = conditionProblem(cond);
     if (problem) { toast(problem); return; }
     await addSwimTime(session, cond, sec, { blockKey, tempo });
-    condOpen = false;
+    // 条件の欄は、入れたあとも開いたまま(たたむと数字のボタンが上に動き、続けて押す場所がずれるため。0.54.0)
     times = await listSwimTimes(session.id);
     seriesMap = new Map((await listSeries()).map((s) => [s.id, s]));
     digits = '';
@@ -925,6 +976,8 @@ export async function renderPoolTime({ params, query = {} }) {
   /* ---------- 画面 ---------- */
   let first = true;
   function draw(keepScroll = false) {
+    // 描き直しても、タイムを入れる欄(数字のボタン)の画面の上の位置を動かさない(上の条件の欄の高さが変わっても、押す場所がずれないように。0.54.0)
+    const anchorTop = first ? null : document.querySelector('.time-entry')?.getBoundingClientRect().top;
     const sid = curSeriesId();
     const known = seriesMap.get(sid);
     const mine = seriesTimes(sid);
@@ -932,7 +985,8 @@ export async function renderPoolTime({ params, query = {} }) {
     const all = scope();
     const display = h('span', { class: `time-display num${digits ? '' : ' empty'}` }, digits ? formatSeconds(digitsToSeconds(digits)) : '--.--');
     const note = h('span', { class: 'hint key-note' }, ' ');
-    const others = [...new Set(all.map((t) => t.seriesId))].filter((id) => id !== sid);
+    // ほかの系統への切り替えは、タイム記録だけに残す(スイム練習では、押しても直す画面にならず間違いの元だったため。0.54.0)
+    const others = isRecord ? [...new Set(all.map((t) => t.seriesId))].filter((id) => id !== sid) : [];
     const goBack = async () => {
       if (isRecord) {
         const fromRecord = query.from === 'record';
@@ -966,8 +1020,11 @@ export async function renderPoolTime({ params, query = {} }) {
           h('span', { class: 'hint' }, conditionsText(cond)),
           h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { condOpen = true; draw(true); } }, '条件を変える')),
         // 条件を変えても、入れたタイムは変わらない(直すのは下の一覧から)
-        all.length ? h('p', { class: 'hint cond-note' }, 'ここで変えるのは、これから入れるタイムの条件です。入れたタイムを直すときは、下の一覧のタイムを押してください。') : null,
-        condOpen && (all.length || block) ? h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => { condOpen = false; draw(true); } }, '条件をたたむ') : null,
+        // 1本目を入れても高さが変わらないよう、いつも出しておく(0.54.0)
+        h('p', { class: 'hint cond-note' }, isRecord
+          ? 'ここで変えるのは、これから入れるタイムの条件です。入れたタイムを直すときは、下の一覧のタイムを押してください。'
+          : 'ここで変えるのは、これから入れるタイムの条件です。入れたタイムは、練習の画面でタイムを押すと直せます(入れてすぐなら下の一覧からも)。'),
+        condOpen ? h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => { condOpen = false; draw(true); } }, '条件をたたむ') : null,
         // テンポは系統を分けない参考の記録。条件をたたんでいても変えられるようにする
         tempoField(tempo, (v) => { tempo = v; draw(true); })),
 
@@ -1010,6 +1067,10 @@ export async function renderPoolTime({ params, query = {} }) {
       // タイム記録:日付・大会名の直しと削除は、確認の画面(#/pool/:id/record)で行う
       isRecord ? h('p', { class: 'hint', style: { padding: '12px calc(var(--gutter) + 4px) 0' } }, '「完了」で、この日のタイム記録の一覧に移ります。日付・大会名の直しや削除はそこでできます。') : null,
     ), { showNav: false, keepScroll: keepScroll && !first, redraw: !first });
+    if (anchorTop != null) {
+      const now = document.querySelector('.time-entry')?.getBoundingClientRect().top;
+      if (now != null && Math.abs(now - anchorTop) > 1) window.scrollBy(0, now - anchorTop);
+    }
     first = false;
   }
 

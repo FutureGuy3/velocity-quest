@@ -14,6 +14,7 @@
   --muted: #A1A1AA;
   --faint: #52525B;
   --warm: #FFB020;          /* ウォームアップの印 */
+  --diff: #FF8A3D;          /* スイム練習のタイムで、ブロックの設定と違う条件(テーマの色に左右されない) */
   --accent: #FF6A1A;
   --on-accent: #0B0B0C;
 

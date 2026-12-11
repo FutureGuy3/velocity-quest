@@ -119,7 +119,7 @@ eq('系統:レース水着は別の系統', sw.seriesKey({ suit: 'race' }) !== s
 eq('系統:レース水着とゼロポジも別', sw.seriesKey({ suit: 'race' }) !== sw.seriesKey({ suit: 'zeropos' }), true);
 eq('系統:レース水着の名前', sw.seriesAutoName({ pool: 'long', distance: 50, start: 'dive', timing: 'official', suit: 'race' }), '長水路50m 自由形・飛び込み・大会公式・レース水着');
 eq('系統:泳法その他は名前まで区別', sw.seriesKey({ stroke: 'other', strokeOther: '平バタ' }) !== sw.seriesKey({ stroke: 'other', strokeOther: 'IMスライド' }), true);
-eq('系統:泳法その他の名前', sw.seriesAutoName({ distance: 25, stroke: 'other', strokeOther: '平バタ' }), '短水路25m 平バタ・壁・自分(手動)');
+eq('系統:泳法その他の名前', sw.seriesAutoName({ distance: 25, stroke: 'other', strokeOther: '平バタ' }), '短水路25m 平バタ・壁・手動(指)');
 eq('系統:泳法その他以外では名前を持たない', sw.normalizeConditions({ stroke: 'free', strokeOther: 'x' }).strokeOther, '');
 eq('代表値:最高', sw.sessionValue(ts([13.08, 13.15, 13.12])), 13.08);
 eq('代表値:平均', sw.sessionValue(ts([13.08, 13.15, 13.12]), 'average'), 13.117);
@@ -163,7 +163,7 @@ eq('合計:総挙上重量 60×8(W) + 80×5×2 + 40×8 + 40×7 + (加重10だけ
 eq('合計:総セット数(ウォームアップを含め、未完了を除く)', tw.sets, 6);
 eq('合計:総種目数', tw.exercises, 3);
 eq('合計:総レップ数(ウォームアップを含め、片側は左右を足す)', tw.reps, 36);
-eq('系統:個人メドレーの名前', sw.seriesAutoName({ distance: 100, stroke: 'im', timing: 'hand' }), '短水路100m 個人メドレー・壁・自分(手動)');
+eq('系統:個人メドレーの名前', sw.seriesAutoName({ distance: 100, stroke: 'im', timing: 'hand' }), '短水路100m 個人メドレー・壁・手動(指)');
 eq('系統:任意の距離', sw.seriesKey({ distance: 35 }).includes('35m'), true);
 eq('種目:長水路と短水路は同じ種目', sw.eventKey({ pool: 'long', distance: 50, stroke: 'free' }), sw.eventKey({ pool: 'short', distance: 50, stroke: 'free', timing: 'official' }));
 eq('重さ×秒数:良さは重さ', c.setScore('weight_time', { weight: 12, seconds: 30 }), 12);
@@ -221,11 +221,20 @@ eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由�
 {
   const base = { start: 'dive', timing: 'official', suit: 'race', gear: 'none' };
   eq('簡略表記:既定だけ', sw.shortTimeParts({ ...base, pool: 'long', distance: 50, stroke: 'free' }), { event: '長50 Fr', extras: '' });
-  eq('簡略表記:壁・仲間手動', sw.shortTimeParts({ ...base, pool: 'short', distance: 25, stroke: 'fly', start: 'push', timing: 'buddy' }), { event: '短25 Fly', extras: '壁・仲間手動' });
+  eq('簡略表記:壁・手動(SW)', sw.shortTimeParts({ ...base, pool: 'short', distance: 25, stroke: 'fly', start: 'push', timing: 'buddy' }), { event: '短25 Fly', extras: '壁・手動(SW)' });
   eq('簡略表記:練習水着', sw.shortTimeParts({ ...base, pool: 'long', distance: 50, stroke: 'breast', suit: 'practice' }), { event: '長50 Br', extras: '練習水着' });
-  eq('簡略表記:自分手動・ゼロポジ・テンポ', sw.shortTimeParts({ ...base, pool: 'short', distance: 50, stroke: 'back', timing: 'hand', suit: 'zeropos' }, 0.5), { event: '短50 Ba', extras: '自分手動・ゼロポジ・テンポ0.50' });
+  eq('簡略表記:手動(指)・ゼロポジ・テンポ', sw.shortTimeParts({ ...base, pool: 'short', distance: 50, stroke: 'back', timing: 'hand', suit: 'zeropos' }, 0.5), { event: '短50 Ba', extras: '手動(指)・ゼロポジ・テンポ0.50' });
   eq('簡略表記:その他の泳法と器具は名前', sw.shortTimeParts({ ...base, pool: 'short', distance: 25, stroke: 'other', strokeOther: '平バタ', gear: 'other', gearOther: 'シュノーケル' }), { event: '短25 平バタ', extras: 'シュノーケル' });
   eq('簡略表記:IM・フィン', sw.shortTimeParts({ ...base, pool: 'long', distance: 100, stroke: 'im', gear: 'fins' }), { event: '長100 IM', extras: 'フィン' });
+  // 0.54.0 スイム練習の簡略表記(条件はすべて。ブロックと違うところに diff)
+  const pt = (c, tempo, ref) => { const p = sw.practiceTimeParts(c, tempo, ref); return [p.event.map((x) => x.text).join(' '), p.extras.map((x) => x.text).join('・'), [...p.event, ...p.extras].filter((x) => x.diff).map((x) => x.text).join(',')]; };
+  const blk = { pool: 'short', distance: 15, stroke: 'free', start: 'push', gear: 'none', suit: 'practice' };
+  eq('練習の簡略表記:すべて出す', pt({ ...blk, timing: 'hand' }, null, null), ['短15 Fr', '手動(指)・壁・練習水着・テンポなし・器具なし', '']);
+  eq('練習の簡略表記:ブロックと同じなら印なし', pt({ ...blk, timing: 'buddy' }, 0.5, { conditions: blk, tempo: 0.5 }), ['短15 Fr', '手動(SW)・壁・練習水着・テンポ0.50・器具なし', '']);
+  eq('練習の簡略表記:違うところに印', pt({ ...blk, stroke: 'fly', start: 'dive', suit: 'race', gear: 'fins', timing: 'video' }, null, { conditions: blk, tempo: 0.5 }), ['短15 Fly', '動画・飛び込み・レース水着・テンポなし・フィン', 'Fly,飛び込み,レース水着,テンポなし,フィン']);
+  eq('練習の簡略表記:距離とプールの違い', pt({ ...blk, pool: 'long', distance: 25 }, null, { conditions: blk, tempo: null }), ['長25 Fr', '手動(指)・壁・練習水着・テンポなし・器具なし', '長25']);
+  eq('系統の名前の直し:前の表記', sw.seriesAutoNameV053({ distance: 25, stroke: 'free', timing: 'buddy' }), '短水路25m 自由形・壁・仲間(手動)');
+  eq('系統の名前の直し:手動でなければなし', sw.seriesAutoNameV053({ distance: 25, stroke: 'free', timing: 'video' }), null);
 }
 eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 50, stroke: 'free', start: 'dive', timing: 'official' }), '長水路・飛び込み・大会公式');
 eq('水泳の目標:大会公式は数える', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), true);
@@ -263,6 +272,7 @@ eq('水泳の目標:名前', sw.swimGoalName({ distance: 50, stroke: 'free', poo
   eq('一括:ない日付', ti.parseDate('2026/2/30'), null);
   eq('一括:年月日の日付', ti.parseDate('2026年1月5日'), '2026-01-05');
   eq('一括:全角の数字と記号', ti.parseTimeTable('２０２６／１１／２３\t\t長水路\t５０\t自由形\t２６．８５\t\t自分（手動）').rows[0].conditions.timing, 'hand');
+eq('一括:新しい計測の表記', ['手動(指)', '手動(SW)', '手動（ＳＷ）', '仲間(手動)'].map((x) => ti.parseTimeTable(`2026/11/23\t\t長水路\t50\t自由形\t26.85\t\t${x}`).rows[0].conditions.timing), ['hand', 'buddy', 'buddy', 'buddy']);
   eq('一括:同じ記録の key', ti.timeDupKey(r.rows[0]), ti.timeDupKey({ date: '2026-11-23', conditions: { pool: 'long', distance: 50, stroke: 'free', timing: 'hand' }, seconds: 26.85 }));
 }
 // 表示

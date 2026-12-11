@@ -5,7 +5,7 @@ import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal, migrateBacku
 import { setEstimate1RM, trialStats, betterBest, bestSet, goalProgress } from '../domain/calc.js';
 import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
 import {
-  normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
+  normalizeConditions, seriesKey, seriesAutoName, seriesAutoNameV053, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
 } from '../domain/swim.js';
 import { practiceTotals, practiceDistance, weeklySums } from '../domain/swimPractice.js';
 import { timeDupKey } from '../domain/timeImport.js';
@@ -1327,6 +1327,25 @@ export async function updateSwimTime(t, { seconds = t.seconds, conditions = t.co
   const s = await ensureSeries(c);
   return put('swimTimes', { ...t, seconds, conditions: c, seriesId: s.id, tempo: tempo ?? null, valid });
 }
+/**
+ * 測ったタイムの条件をまとめて直す(0.54.0。ブロックやプールを直したときに「タイムも直す」を選んだら)。
+ * patch:直す条件(pool・distance・stroke など)。tempo を変えるときは withTempo: true と tempo。系統も付け替える
+ */
+export async function patchSwimTimes(times, patch, { withTempo = false, tempo = null } = {}) {
+  for (const t of times) {
+    await updateSwimTime(t, { conditions: { ...t.conditions, ...patch }, ...(withTempo ? { tempo } : {}) });
+  }
+}
+
+/** 0.54.0:計測の表記を「手動(指)」「手動(SW)」に変えたので、自動で付いた系統の名前を直す(利用者が付けた名前はそのまま) */
+export async function renameSeriesTimingLabels() {
+  for (const x of await db.series.toArray()) {
+    if (!x.conditions || x.deleted) continue;
+    const old = seriesAutoNameV053(x.conditions);
+    if (old && x.name === old) await put('series', { ...x, name: seriesAutoName(x.conditions) });
+  }
+}
+
 /** すべてのスイム記録のタイム(削除・無効を除く。目標の画面で、数えるタイムを見せるのに使う) */
 export async function listAllSwimTimes() {
   return (await db.swimTimes.toArray()).filter((t) => alive(t) && t.valid !== false && t.seconds > 0);

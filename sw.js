@@ -41,6 +41,7 @@ const PRECACHE = [
   './js/ui/screens/history.js',
   './js/ui/screens/trialEdit.js',
   './js/ui/components/overlay.js',
+  './js/ui/components/timeLine.js',
   './js/ui/components/picker.js',
   './js/ui/components/exerciseForm.js',
   './js/ui/components/restTimer.js',

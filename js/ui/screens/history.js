@@ -5,6 +5,7 @@ import {
   exportSelected, localDate, listDeletedTimeRecords, restoreTimeRecord, purgeDeletedTimeRecords,
 } from '../../db/repo.js';
 import { openOverlay } from '../components/overlay.js';
+import { practiceTimeLines } from '../components/timeLine.js';
 import { formatSeconds } from '../../domain/calc.js';
 import { eventName, shortTimeParts } from '../../domain/swim.js';
 import { trialStats, fmt, workoutTotals, fmtTrial } from '../../domain/calc.js';
@@ -30,7 +31,7 @@ const pick = { on: false, mode: 'export', ids: new Set(), extras: true };
 let kindFilter = 'all';
 const KIND_FILTERS = [['all', 'すべて'], ['gym', 'ジム'], ['pool', 'スイム']];
 
-/** タイム記録の行の中身:1本ずつ「長50 Fly  15.20  壁・仲間手動」(既定と違うところだけ) */
+/** タイム記録の行の中身:1本ずつ「長50 Fly  15.20  壁・手動(SW)」(既定と違うところだけ) */
 const TIME_LINES_MAX = 8;
 function timeLines(times) {
   if (!times.length) return h('span', { class: 'meta' }, 'タイムなし');
@@ -118,8 +119,12 @@ export async function renderHistory() {
     if ((s.blocks || []).length || s.distanceManual != null) {
       const t = practiceTotals(s.blocks || [], (k) => times.filter((x) => x.blockKey === k));
       const dist = practiceDistance(s, t);
-      return [`総距離 ${dist.toLocaleString('ja-JP')}m`, t.aoDistance || t.aoSeconds ? `AO ${t.aoDistance}m/${t.aoEstimated ? '≈' : ''}${Math.round(t.aoSeconds)}秒` : null,
+      const text = [`総距離 ${dist.toLocaleString('ja-JP')}m`, t.aoDistance || t.aoSeconds ? `AO ${t.aoDistance}m/${t.aoEstimated ? '≈' : ''}${Math.round(t.aoSeconds)}秒` : null,
         times.length ? `タイム ${times.length}本` : null].filter(Boolean).join(' · ');
+      // 測ったタイムを1本ずつ簡略表記で(条件はすべて。0.54.0)。並びはブロックの順 → ブロックに入れないタイム
+      const order = new Map((s.blocks || []).map((b, i) => [b.key, i]));
+      const sorted = times.slice().sort((a, b) => (order.get(a.blockKey) ?? 1e9) - (order.get(b.blockKey) ?? 1e9) || a.order - b.order);
+      return { text, practiceTimes: sorted };
     }
     const series = new Set(times.map((t) => t.seriesId));
     return `${times.length}本 · ${series.size}系統`;
@@ -178,7 +183,9 @@ export async function renderHistory() {
       h('div', { class: 'hist-date' }, h('span', { class: 'd' }, String(d)), h('span', { class: 'w' }, `${m}月 ${wd}`)),
       h('div', { class: 'info' },
         h('span', { class: 'name' }, h('span', { class: `kind ${r.kind}` }, gym ? 'ジム' : 'スイム'), gym ? (r.item.title || 'ジム') : r.item.kind === 'times' ? `タイム記録${r.item.memo ? ` · ${r.item.memo}` : ''}` : 'スイム練習'),
-        meta && meta.times ? timeLines(meta.times) : h('span', { class: 'meta' }, meta)),
+        meta && meta.times ? timeLines(meta.times)
+          : meta && meta.practiceTimes ? [h('span', { class: 'meta' }, meta.text), meta.practiceTimes.length ? practiceTimeLines(meta.practiceTimes, TIME_LINES_MAX) : null]
+          : h('span', { class: 'meta' }, meta)),
     ];
     if (pick.on) {
       // 選ぶたびに画面を描き直さない(描き直すと一番上に戻り、どこまで選んだか分からなくなる)。この行と下のボタンだけ変える

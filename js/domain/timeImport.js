@@ -35,7 +35,7 @@ const WORDS = {
     breast: ['平泳ぎ', '平', 'br', 'breast'], im: ['個人メドレー', '個メ', 'メドレー', 'im'],
   },
   start: { dive: ['飛び込み', '飛込み', '飛込', '飛び込', 'dive'], push: ['壁を蹴って', '壁', '壁蹴り', 'push'] },
-  timing: { official: ['大会公式', '公式', 'official'], video: ['動画', 'ビデオ', 'video'], hand: ['自分(手動)', '自分', '手動', 'hand'], buddy: ['仲間(手動)', '仲間', 'buddy'] },
+  timing: { official: ['大会公式', '公式', 'official'], video: ['動画', 'ビデオ', 'video'], hand: ['手動(指)', '指', '自分(手動)', '自分', '手動', 'hand'], buddy: ['手動(SW)', 'SW', 'ストップウォッチ', '仲間(手動)', '仲間', 'buddy'] }, // 0.54.0 で表記を変えた。前の表記も読む
   gear: { none: ['なし', '無し', 'none', '-'], fins: ['フィン', 'fins'], paddles: ['パドル', 'paddles'], both: ['フィン+パドル', 'フィンとパドル', 'パドル+フィン', 'both'] },
   suit: { race: ['レース水着', 'レース', 'race'], practice: ['練習用', '練習', '練習水着', 'practice'], zeropos: ['ゼロポジ', 'ゼロポジション', 'zeropos'] },
 };

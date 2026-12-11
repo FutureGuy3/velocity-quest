@@ -2,7 +2,7 @@
 // すでにある id は上書きしない(利用者の編集・非表示を壊さないため)。
 // 最初から入っている種目は exercises.json の id をそのまま使う
 // (どの端末で投入しても同じ id になり、段階3の同期で二重にならない)。
-import { getMeta, setMeta, _seedInternals } from './repo.js';
+import { getMeta, setMeta, _seedInternals, renameSeriesTimingLabels } from './repo.js';
 
 export const DEFAULT_GEAR = [
   { id: 'gear-smith', name: 'スミスマシン', barWeight: 15 },
@@ -106,6 +106,8 @@ export async function seedIfNeeded() {
       if (changed) await s.putRoutine({ ...r, items });
     }
   }
+  // 版21(0.54.0):計測の表記を「手動(指)」「手動(SW)」に変えたので、自動で付いた系統の名前を直す
+  if (done > 0 && done < 21) await renameSeriesTimingLabels();
   await setMeta('seedVersion', data.version);
   return { added };
 }
