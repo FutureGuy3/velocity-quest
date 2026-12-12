@@ -1,0 +1,39 @@
+rules_version = '2';
+// Velocity Quest の Firestore のルール(段階4)。
+// Firebase の画面の「Firestore Database → ルール」に、このファイルの中身をそのまま貼り付けて「公開」する。
+// ・使えるのは、allowlist/{メールアドレス} に文書がある Google アカウントだけ
+// ・管理者は allowlist の文書に admin: true があるアカウント(最初の1人は Firebase の画面で作る)
+// ・記録は本人だけが書ける。読めるのは本人と管理者
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email is string && request.auth.token.email_verified == true;
+    }
+    function mail() { return request.auth.token.email.lower(); }
+    function entryPath() { return /databases/$(database)/documents/allowlist/$(mail()); }
+    function allowed() { return signedIn() && exists(entryPath()); }
+    function isAdmin() { return allowed() && get(entryPath()).data.get('admin', false) == true; }
+    function validEnv(env) { return env == 'prod' || env == 'preview'; }
+    function own(uid) { return allowed() && request.auth.uid == uid; }
+
+    // 許可の一覧
+    match /allowlist/{email} {
+      allow get: if signedIn() && (mail() == email || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && email == email.lower() && request.resource.data.get('admin', false) == false;
+      // 管理者の印は変えられない(自分の管理者の印を外してしまわないように)
+      allow update: if isAdmin() && request.resource.data.get('admin', false) == resource.data.get('admin', false);
+      allow delete: if isAdmin() && email != mail();
+    }
+
+    // 利用者の情報と記録(prod = 本番、preview = テスト版)
+    match /envs/{env}/users/{uid} {
+      allow read: if validEnv(env) && (own(uid) || isAdmin());
+      allow write: if validEnv(env) && own(uid);
+      match /{table}/{id} {
+        allow read: if validEnv(env) && (own(uid) || isAdmin());
+        allow write: if validEnv(env) && own(uid);
+      }
+    }
+  }
+}

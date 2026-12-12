@@ -1,17 +1,20 @@
 // 指標と目標:目標の一覧、選んだ種目のベストの推移、試技(飛び込み水平速度・立ち幅跳び・垂直跳び)
-import { h, icon, mount, toast } from '../dom.js';
+import { h, icon, foldToggle, mount, toast } from '../dom.js';
 import {
   listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials,
   getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights,
 } from '../../db/repo.js';
 import { openReorder } from '../components/reorder.js';
-import { compareSection } from './compare.js';
+import { compareSection, seriesSection } from './compare.js';
 import { openPicker } from '../components/picker.js';
 import { actionSheet } from '../components/overlay.js';
 import { formatSet } from '../setFormat.js';
 import { trialStats, fmt, fmtTrial } from '../../domain/calc.js';
 import { formatDateShort } from '../dom.js';
 import { goalTexts } from '../goalFormat.js';
+
+/** 「タイム系統の管理」(名前・色・まとめる・削除。0.55.0 で「配色変更」から改名)を出すか(普段は使わないので既定は隠す。アプリを開いている間は覚えておく。スイムタブ・ジムタブの ∨ と同じ) */
+let seriesColorsOpen = false;
 
 export async function renderMetrics() {
   const today = localDate();
@@ -28,6 +31,9 @@ export async function renderMetrics() {
       h('span', { class: 'sub' }, lastBw ? `${formatDateShort(lastBw.date)} · 記録 ${bws.length}日分` : 'ホームか、ここから記録できます')),
     h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)));
   const compare = await compareSection(renderMetrics);
+  // 系統があれば一覧(.stack)、なければ説明の文。説明の文だけ、ほかの欄と同じ余白の中に入れる
+  let seriesColors = seriesColorsOpen ? await seriesSection(renderMetrics) : null;
+  if (seriesColors && !seriesColors.classList.contains('stack')) seriesColors = h('div', { class: 'stack' }, seriesColors);
   const settings = await getSettings();
   const exMap = await getExerciseMap();
   const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);
@@ -68,6 +74,10 @@ export async function renderMetrics() {
         ? goals.map((g, i) => goalRow(g, bests[i], today))
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '目標はまだありません。「+ 目標を作る」から作れます。')),
     h('div', { class: 'stack', style: { marginTop: '12px' } }, compare),
+    h('div', { class: 'section-head', style: { alignItems: 'center' } },
+      h('div', { class: 'topbar-title-row' }, h('h2', {}, 'タイム系統の管理'),
+        foldToggle({ open: seriesColorsOpen, label: 'タイム系統の管理', onToggle: () => { seriesColorsOpen = !seriesColorsOpen; renderMetrics(); } }))),
+    seriesColors,
     h('div', { class: 'section-head' },
       h('h2', {}, '種目のベストの推移'),
       h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加')),

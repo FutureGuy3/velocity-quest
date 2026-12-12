@@ -1,12 +1,14 @@
 // データ層。画面のコードはこのファイルの関数だけを使って読み書きする。
-// 段階3ではここ(特に put / remove)に同期の処理を足す。
+// 段階4:同期の対象の表は、書き換えるたびに _dirty: 1 が付く(Dexie の hook。クラウドから受け取った記録の書き込みでは付けない)。
+// 同期(js/sync/sync.js)は _dirty の記録を送り、送り終えたら _dirty: 0 にする。
 import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal, migrateBackupTables } from './schema.js';
 import { setEstimate1RM, trialStats, betterBest, bestSet, goalProgress } from '../domain/calc.js';
 import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
 import {
-  normalizeConditions, seriesKey, seriesAutoName, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
+  normalizeConditions, seriesKey, seriesAutoName, seriesAutoNameV053, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
 } from '../domain/swim.js';
 import { practiceTotals, practiceDistance, weeklySums } from '../domain/swimPractice.js';
+import { timeDupKey } from '../domain/timeImport.js';
 
 export { IS_PREVIEW };
 
@@ -37,6 +39,7 @@ export async function initRepo() {
     setTimeout(() => location.reload(), 300);
     return false;
   });
+  installDirtyHooks();
   try { await db.open(); } finally { clearTimeout(slow); }
   deviceId = await getMeta('deviceId');
   if (!deviceId) {
@@ -91,6 +94,7 @@ function stamp(obj, { touch = true } = {}) {
 async function put(table, obj) {
   const rec = stamp(obj);
   await db[table].put(rec);
+  notifyChange();
   return rec;
 }
 
@@ -564,16 +568,18 @@ export async function getRecentExerciseMemos(exerciseId, { excludeWorkoutId = nu
   return out.slice(0, limit);
 }
 
-/** 履歴の練習を、新しいルーティンとして保存する(完了したセットの重さ・回数・休憩を予定にする) */
+/** 練習を、新しいルーティンとして保存する(セットの重さ・回数・休憩を予定にする)
+ * 記録中の練習からも保存できるよう、完了していないセット(予定の値)も含める。終えた練習は完了していないセットが消えているので、完了したセットだけになる(0.50.0) */
 export async function createRoutineFromWorkout(workoutId, name) {
   const w = await getWorkout(workoutId);
   if (!w) return null;
   const sets = await listSets(workoutId);
   const keyMap = new Map(w.items.map((it) => [it.key, newId()]));
   const items = w.items.map((it) => {
-    const mine = sets.filter((x) => x.itemKey === it.key && x.done);
+    const mine = sets.filter((x) => x.itemKey === it.key);
     return {
       key: keyMap.get(it.key), exerciseId: it.exerciseId, restSec: it.restSec ?? DEFAULT_REST_SEC, pap: !!it.pap,
+      ...(Number(it.workSec) > 0 ? { workSec: Number(it.workSec) } : {}), // 時間で行う項目の秒数(前は落ちていた)
       link: it.link && keyMap.has(it.link.toKey) ? { ...it.link, toKey: keyMap.get(it.link.toKey) } : null,
       setPlans: mine.map((x) => {
         const src = x.sideMode === 'split' ? (x.left || {}) : x;
@@ -1122,11 +1128,11 @@ export async function getLastPracticeWithBlocks() {
 }
 
 /** タイム記録(練習の外:大会など)。ブロックを持たず、作った時点で「終えた」記録にする(記録中の練習と混ざらないように) */
-export async function startTimeRecordSession({ date = null, memo = '' } = {}) {
-  const last = await getLastConditions();
+export async function startTimeRecordSession({ date = null, memo = '', pool = null } = {}) {
+  const last = pool ? null : await getLastConditions();
   return put('poolSessions', {
     kind: 'times', date: date || localDate(), startedAt: nowIso(), endedAt: nowIso(), status: 'done', memo,
-    pool: last.pool || 'long', blocks: [], durationMin: null, distanceManual: null, face: null, routineId: null,
+    pool: pool || last.pool || 'long', blocks: [], durationMin: null, distanceManual: null, face: null, routineId: null,
   });
 }
 
@@ -1178,8 +1184,53 @@ export async function deletePoolSession(id) {
     const w = s ? await getSwimPartWorkout(s, part) : null;
     if (w) await deleteWorkout(w.id);
   }
-  for (const t of (await db.swimTimes.where('sessionId').equals(id).toArray()).filter(alive)) await remove('swimTimes', t.id);
-  return remove('poolSessions', id);
+  // deletedWith:記録ごと消したタイムの印(「削除したタイム記録を戻す」で、一緒に戻すタイムを見分ける)
+  const times = (await db.swimTimes.where('sessionId').equals(id).toArray()).filter(alive);
+  for (const t of times) await put('swimTimes', { ...t, deleted: true, deletedWith: id });
+  const rec = await remove('poolSessions', id);
+  await pruneEmptySeries(times.map((t) => t.seriesId));
+  return rec;
+}
+
+/** 記録ごと消したタイムか。印のない前の版で消した分は、記録と1分以内に消したタイムを一緒に消したものとみなす */
+function deletedWithSession(t, s) {
+  if (!t.deleted) return false;
+  if (t.deletedWith) return t.deletedWith === s.id;
+  return Math.abs(new Date(t.updatedAt) - new Date(s.updatedAt)) <= 60 * 1000;
+}
+
+/** 削除したタイム記録(大会など)と、一緒に消したタイム。消した時刻の新しい順。タイムのないものは出さない */
+export async function listDeletedTimeRecords() {
+  const out = [];
+  for (const s of (await db.poolSessions.toArray()).filter((x) => x.deleted && x.kind === 'times' && !x.purged)) {
+    const times = (await db.swimTimes.where('sessionId').equals(s.id).toArray()).filter((t) => deletedWithSession(t, s)).sort((a, b) => a.order - b.order);
+    if (times.length) out.push({ session: s, times });
+  }
+  return out.sort((a, b) => b.session.updatedAt.localeCompare(a.session.updatedAt));
+}
+
+/**
+ * 削除したタイム記録を「完全に消す」(ゴミ箱を空にする)。戻す一覧に出さず、戻せなくする。
+ * 記録は消さずに purged: true の印を付ける(同期のため、削除の印の付いた記録はどの端末にも残しておく必要がある)
+ */
+export async function purgeDeletedTimeRecords(sessionIds) {
+  for (const id of sessionIds) {
+    const s = await db.poolSessions.get(id);
+    if (s && s.deleted && !s.purged) await put('poolSessions', { ...s, purged: true });
+  }
+}
+
+/** 削除したタイム記録を戻す(記録と、一緒に消したタイム。系統が消えていれば作り直す) */
+export async function restoreTimeRecord(sessionId) {
+  const s = await db.poolSessions.get(sessionId);
+  if (!s || !s.deleted || s.purged) return null;
+  const times = (await db.swimTimes.where('sessionId').equals(s.id).toArray()).filter((t) => deletedWithSession(t, s));
+  for (const t of times) {
+    const series = await ensureSeries(t.conditions);
+    const { deletedWith, ...rest } = t;
+    await put('swimTimes', { ...rest, deleted: false, seriesId: series.id });
+  }
+  return put('poolSessions', { ...s, deleted: false });
 }
 
 /* ---------- スイム前・スイム後(スイム練習の中の、ジムと同じ種目の記録) ---------- */
@@ -1271,13 +1322,184 @@ export function saveSwimTime(t) { return put('swimTimes', t); }
 export async function changeSwimTimeConditions(t, conditions) {
   const c = normalizeConditions(conditions);
   const s = await ensureSeries(c);
-  return put('swimTimes', { ...t, conditions: c, seriesId: s.id });
+  const rec = await put('swimTimes', { ...t, conditions: c, seriesId: s.id });
+  if (t.seriesId && t.seriesId !== s.id) await pruneEmptySeries([t.seriesId]);
+  return rec;
 }
+/** 入れたタイムを直す(タイム・条件・テンポ・有効/無効)。条件が変われば系統も付け替える */
+export async function updateSwimTime(t, { seconds = t.seconds, conditions = t.conditions, tempo = t.tempo ?? null, valid = t.valid !== false } = {}) {
+  const c = normalizeConditions(conditions);
+  const s = await ensureSeries(c);
+  const rec = await put('swimTimes', { ...t, seconds, conditions: c, seriesId: s.id, tempo: tempo ?? null, valid });
+  if (t.seriesId && t.seriesId !== s.id) await pruneEmptySeries([t.seriesId]);
+  return rec;
+}
+/**
+ * 測ったタイムの条件をまとめて直す(0.54.0。ブロックやプールを直したときに「タイムも直す」を選んだら)。
+ * patch:直す条件(pool・distance・stroke など)。tempo を変えるときは withTempo: true と tempo。系統も付け替える
+ */
+export async function patchSwimTimes(times, patch, { withTempo = false, tempo = null } = {}) {
+  for (const t of times) {
+    await updateSwimTime(t, { conditions: { ...t.conditions, ...patch }, ...(withTempo ? { tempo } : {}) });
+  }
+  await pruneEmptySeries(times.map((t) => t.seriesId));
+}
+
+/** 0.54.0:計測の表記を「手動(指)」「手動(SW)」に変えたので、自動で付いた系統の名前を直す(利用者が付けた名前はそのまま) */
+export async function renameSeriesTimingLabels() {
+  for (const x of await db.series.toArray()) {
+    if (!x.conditions || x.deleted) continue;
+    const old = seriesAutoNameV053(x.conditions);
+    if (old && x.name === old) await put('series', { ...x, name: seriesAutoName(x.conditions) });
+  }
+}
+
 /** すべてのスイム記録のタイム(削除・無効を除く。目標の画面で、数えるタイムを見せるのに使う) */
 export async function listAllSwimTimes() {
   return (await db.swimTimes.toArray()).filter((t) => alive(t) && t.valid !== false && t.seconds > 0);
 }
-export function deleteSwimTime(id) { return remove('swimTimes', id); }
+export async function deleteSwimTime(id) {
+  const t = await db.swimTimes.get(id);
+  const rec = await remove('swimTimes', id);
+  if (t?.seriesId) await pruneEmptySeries([t.seriesId]);
+  return rec;
+}
+
+/* ---------- 系統の片付け(0.55.0) ---------- */
+
+/** 系統の生きているタイムの数 */
+async function seriesTimeCount(id) {
+  return (await db.swimTimes.where('seriesId').equals(id).toArray()).filter(alive).length;
+}
+
+/** 目標・重ねるグラフの系統の参照を from から to に付け替える(to が null なら外す) */
+async function moveSeriesRefs(fromId, toId) {
+  for (const g of (await db.goals.toArray()).filter(alive)) {
+    if (g.metric?.type === 'series' && g.metric.seriesId === fromId) {
+      await put('goals', { ...g, metric: { ...g.metric, seriesId: toId || '' } });
+    }
+  }
+  const st = await getSettings();
+  const items = st.overlay?.items;
+  if (Array.isArray(items) && items.some((it) => it?.type === 'series' && it.id === fromId)) {
+    const next = [];
+    for (const it of items) {
+      const x = it?.type === 'series' && it.id === fromId ? (toId ? { ...it, id: toId } : null) : it;
+      if (x && !next.some((y) => y.type === x.type && y.id === x.id)) next.push(x);
+    }
+    await saveSettings({ overlay: { ...st.overlay, items: next, hidden: [] } });
+  }
+}
+
+/**
+ * タイムが0本になった系統を消す(目標で使っている系統は残す)。ids を渡せばその系統だけ見る。
+ * 消した系統は、同じ条件のタイムをまた入れると作り直される
+ */
+export async function pruneEmptySeries(ids = null) {
+  const goalIds = new Set((await db.goals.toArray()).filter(alive)
+    .map((g) => (g.metric?.type === 'series' ? g.metric.seriesId : null)).filter(Boolean));
+  const list = ids ? (await db.series.bulkGet([...new Set(ids)].filter(Boolean))).filter(alive) : await listSeries();
+  let n = 0;
+  for (const s of list) {
+    if (goalIds.has(s.id) || (await seriesTimeCount(s.id))) continue;
+    await remove('series', s.id);
+    await moveSeriesRefs(s.id, null);
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * 系統の id を今の決まり(seriesKey)に合わせる。メモの表記の揺れ(全角半角・大文字小文字・スペース)で
+ * 分かれていた系統を1つにまとめる。名前と色は先に作った系統のもの。何度呼んでもよい(起動のたびに呼ぶ)
+ */
+export async function rekeySeries() {
+  const all = (await db.series.toArray()).filter((s) => alive(s) && s.conditions)
+    .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+  let n = 0;
+  for (const s of all) {
+    const id = seriesIdOf(s.conditions);
+    if (id === s.id) continue;
+    const cur = await db.series.get(id);
+    if (!alive(cur)) {
+      const { deleted, ...rest } = s;
+      await put('series', { ...(cur || {}), ...rest, id, key: seriesKey(s.conditions), deleted: false });
+    }
+    for (const t of (await db.swimTimes.where('seriesId').equals(s.id).toArray())) await put('swimTimes', { ...t, seriesId: id });
+    await moveSeriesRefs(s.id, id);
+    await remove('series', s.id);
+    n += 1;
+  }
+  return n;
+}
+
+/** 系統の片付け:表記の揺れで分かれた系統をまとめ、タイムが0本の系統を消す(起動のたびと、同期で受け取ったあと) */
+export async function tidySeries() {
+  try {
+    const a = await rekeySeries();
+    const b = await pruneEmptySeries();
+    return a + b;
+  } catch (e) {
+    console.warn('系統の片付けに失敗', e);
+    return 0;
+  }
+}
+
+/** 系統のタイムを、ほかの系統へまとめる。タイムの条件はまとめる先に合わせて直す(テンポはそのまま) */
+export async function mergeSeries(fromId, toId) {
+  const to = await getSeries(toId);
+  if (!to || fromId === toId) return 0;
+  const c = normalizeConditions(to.conditions);
+  const times = (await db.swimTimes.where('seriesId').equals(fromId).toArray()).filter(alive);
+  for (const t of times) await put('swimTimes', { ...t, conditions: { ...c }, seriesId: toId });
+  await moveSeriesRefs(fromId, toId);
+  await remove('series', fromId);
+  return times.length;
+}
+
+/** 系統を削除する。タイムも一緒に削除する(目標・重ねるグラフからは外す) */
+export async function deleteSeriesWithTimes(id) {
+  const times = (await db.swimTimes.where('seriesId').equals(id).toArray()).filter(alive);
+  for (const t of times) await put('swimTimes', { ...t, deleted: true });
+  await moveSeriesRefs(id, null);
+  await remove('series', id);
+  return times.length;
+}
+
+/** 系統で使っているところ(タイムの本数と、使っている目標の名前) */
+export async function seriesUsage(id) {
+  const goals = (await db.goals.toArray()).filter((g) => alive(g) && g.metric?.type === 'series' && g.metric.seriesId === id);
+  return { times: await seriesTimeCount(id), goals: goals.map((g) => g.title || '目標') };
+}
+
+
+/** 入っているタイムの見分け用の key の集まり(一括読み込みで、同じ記録を二重に入れないため。無効にしたタイムも含める) */
+export async function listSwimTimeDupKeys() {
+  return new Set((await db.swimTimes.toArray()).filter(alive).map(timeDupKey));
+}
+
+/**
+ * タイムをまとめて入れる(一括読み込み)。groups は groupImportRows の形。
+ * 日付と大会名のまとまりごとにタイム記録を1つ作る。入っている記録と同じものはとばす。
+ * 戻り値 { saved, skipped, sessions }
+ */
+export async function importSwimTimes(groups) {
+  const have = await listSwimTimeDupKeys();
+  let saved = 0, skipped = 0, sessions = 0;
+  for (const g of groups) {
+    const fresh = g.rows.filter((r) => !have.has(timeDupKey(r)));
+    skipped += g.rows.length - fresh.length;
+    if (!fresh.length) continue;
+    const s = await startTimeRecordSession({ date: g.date, memo: g.memo, pool: fresh[0].conditions.pool });
+    sessions++;
+    for (const r of fresh) {
+      await addSwimTime(s, r.conditions, r.seconds, { tempo: r.tempo });
+      have.add(timeDupKey(r));
+      saved++;
+    }
+  }
+  return { saved, skipped, sessions };
+}
 
 /** 前回記録したタイムの条件(なければ既定) */
 export async function getLastConditions() {
@@ -1358,9 +1580,12 @@ export async function saveSettings(patch) {
 
 export const BACKUP_FORMAT = 'velocity-quest-backup';
 
+/** 端末の保存場所の版(書き出しファイルに入れる) */
+export function schemaVersion() { return db.verno; }
+
 export async function exportAll() {
   const tables = {};
-  for (const t of SYNC_TABLES) tables[t] = await db[t].toArray(); // 論理削除済みも含める(同期と同じ)
+  for (const t of SYNC_TABLES) tables[t] = (await db[t].toArray()).map(clean); // 論理削除済みも含める(同期と同じ)
   return {
     format: BACKUP_FORMAT,
     schemaVersion: db.verno,
@@ -1404,7 +1629,8 @@ export async function exportSelected({ workoutIds = [], poolSessionIds = [], wit
     exportedAt: nowIso(),
     deviceId,
     summary: { workouts: workouts.length, poolSessions: poolSessions.length, dates: dates.sort() },
-    tables: { workouts, sets, trials, poolSessions, swimTimes, series, bodyweights, exercises },
+    tables: Object.fromEntries(Object.entries({ workouts, sets, trials, poolSessions, swimTimes, series, bodyweights, exercises })
+      .map(([k, v]) => [k, v.map(clean)])),
   };
 }
 
@@ -1431,6 +1657,7 @@ export async function importAll(data, { mode = 'merge' } = {}) {
       ...r, items: (r.items || []).map((it) => (Array.isArray(it.setPlans) ? it : migrateItem(it, exs.get(it.exerciseId)))),
     })) } };
   }
+  if (data.scope === 'admin-export') throw new Error('管理者が書き出した、ほかの人の記録のファイルです。読み込めません');
   if (data.scope === 'selected' && mode !== 'merge') throw new Error('選んだ記録のファイルは「統合」でだけ読み込めます');
   // 版6・版7より前のファイルは、片側の方式・種目のメモ・スイム練習の形を直してから読み込む
   if ((data.schemaVersion || 1) < 7) data = { ...data, tables: migrateBackupTables(data.tables, data.schemaVersion || 1) };
@@ -1440,8 +1667,9 @@ export async function importAll(data, { mode = 'merge' } = {}) {
       const rows = Array.isArray(data.tables[t]) ? data.tables[t] : [];
       const r = { added: 0, updated: 0, skipped: 0 };
       if (mode === 'replace') await db[t].clear();
-      for (const row of rows) {
-        if (!row || !row.id) { r.skipped++; continue; }
+      for (const raw of rows) {
+        if (!raw || !raw.id) { r.skipped++; continue; }
+        const row = clean(raw);
         const cur = mode === 'replace' ? null : await db[t].get(row.id);
         if (!cur) { await db[t].put(stamp(row, { touch: false })); r.added++; }
         else if ((row.updatedAt || '') > (cur.updatedAt || '')) { await db[t].put(stamp(row, { touch: false })); r.updated++; }
@@ -1450,7 +1678,99 @@ export async function importAll(data, { mode = 'merge' } = {}) {
       report[t] = r;
     }
   });
+  await tidySeries(); // 前の版の書き出しも、今の系統の決まりでまとめる
+  notifyChange();
   return report;
+}
+
+/* ===================== 同期(js/sync/sync.js から使う) ===================== */
+
+const REMOTE = '__vqRemote'; // クラウドから受け取った書き込みの印(この書き込みでは _dirty を付けない)
+
+/** 記録から同期の印を外す(書き出し・送信用) */
+function clean(r) {
+  if (!r || !('_dirty' in r)) return r;
+  const { _dirty, ...rest } = r;
+  return rest;
+}
+
+function installDirtyHooks() {
+  for (const t of SYNC_TABLES) {
+    db[t].hook('creating', function (pk, obj, trans) { if (!trans[REMOTE]) obj._dirty = 1; });
+    db[t].hook('updating', function (mods, pk, obj, trans) {
+      if (trans[REMOTE]) return undefined;
+      const keys = Object.keys(mods);
+      if (keys.length === 1 && keys[0] === '_dirty') return undefined;
+      return { _dirty: 1 };
+    });
+  }
+}
+
+let changeListener = null;
+let changeTimer = null;
+/** 端末の記録が変わったら呼ぶ関数(同期の予約に使う) */
+export function setChangeListener(fn) { changeListener = fn; }
+function notifyChange() {
+  if (!changeListener) return;
+  clearTimeout(changeTimer);
+  changeTimer = setTimeout(() => { try { changeListener(); } catch (e) { console.error(e); } }, 0);
+}
+
+/** 送っていない記録(同期の印を外して返す) */
+export async function listDirtyRows(table) {
+  return (await db[table].filter((r) => r._dirty === 1).toArray()).map(clean);
+}
+
+export async function countDirty() {
+  let n = 0;
+  for (const t of SYNC_TABLES) n += await db[t].filter((r) => r._dirty === 1).count();
+  return n;
+}
+
+/** 送り終えた記録の印を外す(送ったあとに書き換えられた記録は、印を残して次に送る) */
+export async function markClean(table, rows) {
+  await db.transaction('rw', db[table], async (tx) => {
+    tx[REMOTE] = true;
+    for (const r of rows) {
+      const cur = await db[table].get(r.id);
+      if (cur && cur._dirty === 1 && (cur.updatedAt || '') === (r.updatedAt || '')) await db[table].update(r.id, { _dirty: 0 });
+    }
+  });
+}
+
+/** 端末のすべての記録に「送っていない」の印を付ける(初めてクラウドとつなぐとき) */
+export async function markAllDirty() {
+  for (const t of SYNC_TABLES) await db[t].toCollection().modify({ _dirty: 1 });
+}
+
+/**
+ * クラウドから受け取った記録を入れる。同じ id は updatedAt が新しい方を残す。
+ * remoteWins = true(初めてつなぐ端末)は、クラウドの記録を優先する(最初から入っている種目などを、ほかの端末で直した形にそろえる)。
+ * 戻り値は書き換えた件数
+ */
+export async function applyRemoteRows(table, rows, { remoteWins = false } = {}) {
+  let n = 0;
+  await db.transaction('rw', db[table], async (tx) => {
+    tx[REMOTE] = true;
+    for (const raw of rows) {
+      if (!raw || !raw.id) continue;
+      const r = clean(raw);
+      const cur = await db[table].get(r.id);
+      if (!cur || (remoteWins ? cur._dirty === 1 || (r.updatedAt || '') !== (cur.updatedAt || '') : (r.updatedAt || '') > (cur.updatedAt || ''))) {
+        await db[table].put(r);
+        n++;
+      }
+    }
+  });
+  return n;
+}
+
+/** 別のアカウントに切り替えるとき:この端末の記録をすべて消す(端末の ID は残す) */
+export async function clearLocalRecords() {
+  await db.transaction('rw', [...SYNC_TABLES.map((t) => db[t]), db.meta], async () => {
+    for (const t of SYNC_TABLES) await db[t].clear();
+    for (const row of await db.meta.toArray()) if (row.key !== 'deviceId') await db.meta.delete(row.key);
+  });
 }
 
 /* ===================== 初期データ用(seed.js から使う) ===================== */

@@ -58,7 +58,7 @@ export const GUIDE = [
       { table: {
         head: ['目的', '重さの目安', '回数 × セット', '休憩', '動かし方'],
         rows: [
-          ['筋肥大', 'あと2〜3回できる重さ', '8〜12回 × 2〜4', '1〜2分', 'ゆっくり丁寧に'],
+          ['筋肥大', 'あと1〜3回できる重さ', '8〜12回 × 3〜4', '1〜2分', 'ゆっくり丁寧に'],
           ['最大筋力', 'あと1〜2回できる重さ', '3〜6回 × 3〜5', '2〜3分', 'しっかり力を込める'],
           ['パワー', '軽め〜中くらい', '3〜5回 × 3', '2〜3分', 'できるだけ速く'],
         ],
@@ -67,14 +67,23 @@ export const GUIDE = [
       { p: '重さは「その回数をやり終えたとき、あと何回できそうか」で決めます。たとえば「あと2回できる」なら、限界の2回手前で止める重さです。毎回限界まで追い込む必要はありません。フォームが崩れず、次の練習に疲れを残しにくいからです。' },
       { h: '少しずつ重くする' },
       { p: '同じ重さで決めた回数を楽にこなせるようになったら、次の回に少し(1〜2.5kg)重くします。この「少しずつ負荷を上げる」ことが、伸び続けるいちばんの決まりです。アプリの「前回」と「自己ベスト」の表示を目安にしてください。' },
-      { h: 'マスターズの人へ' },
+      // 0.51.0:「マスターズの人へ」を外し(依頼者)、「なぜ筋肥大が先か」を足した
+      { h: 'なぜ筋肥大が先か' },
+      { p: '筋肉が出せる力は、筋肉の太さ(断面積)におおよそ比例します。そこに、神経が筋線維をどれだけ一度に動かし、どれだけ速く信号を送れるかが掛かります。' },
       { ul: [
-        '始める前に軽い重さで1〜2セット、体を温めます(ウォームアップ)',
-        '回復には若いころより時間がかかります。同じ部位は2〜3日あけます',
-        '関節に痛みが出たら、その種目はやめ、重さを下げるか別の種目にします',
+        '筋トレを始めて最初の数週の伸びは、主に神経が慣れたことによるものです。筋肉が太くなるのはそのあとで、数か月かけて進みます',
+        '筋力の時期(② 最大筋力)の伸びの多くは神経の働きで、今ある筋肉をどこまで使い切れるかにかかっています。先に筋肉を太くしておくと、使い切れる「器」が大きくなります',
+        '重い重さでも筋肉は太くなるので、筋肥大の時期がないと筋力が伸びない、というわけではありません。順番に行うのは、限られた時間で両方を大きく伸ばすためです',
+        '年齢とともに速い筋線維は細くなりやすいので、マスターズには筋肥大の時期が特に役立ちます',
+        '筋肥大と最大筋力は、一度で終わりではありません。最大筋力を伸ばして今の筋肉を使い切ったら、また筋肉を太くし、もう一度最大筋力を伸ばす、とくり返して上限を上げていきます',
       ] },
       { refs: [
+        'Moritani T, deVries HA. Neural factors versus hypertrophy in the time course of muscle strength gain. Am J Phys Med. 1979;58(3):115-130.',
+        'Seynnes OR, de Boer M, Narici MV. Early skeletal muscle hypertrophy and architectural changes in response to high-intensity resistance training. J Appl Physiol. 2007;102(1):368-373.',
+        'Damas F, Phillips SM, Libardi CA, et al. Resistance training-induced changes in integrated myofibrillar protein synthesis are related to hypertrophy only after attenuation of muscle damage. J Physiol. 2016;594(18):5209-5222.',
+        'Schoenfeld BJ, Ogborn D, Krieger JW. Dose-response relationship between weekly resistance training volume and increases in muscle mass: a systematic review and meta-analysis. J Sports Sci. 2017;35(11):1073-1082.',
         'Schoenfeld BJ, Grgic J, Ogborn D, Krieger JW. Strength and hypertrophy adaptations between low- vs. high-load resistance training: a systematic review and meta-analysis. J Strength Cond Res. 2017;31(12):3508-3523.',
+        'Taber CB, Vigotsky A, Nuckols G, Haun CT. Exercise-induced myofibrillar hypertrophy is a contributory cause of gains in muscle strength. Sports Med. 2019;49(7):993-997.',
       ] },
     ],
   },
@@ -90,7 +99,7 @@ export const GUIDE = [
       { ul: [
         '出せる力の上限(最大筋力)が上がると、速く動くときに出せる力も上がりやすくなります',
         '筋力の低い人ほど、まず筋力を伸ばすことでパワーも伸びやすいとされています',
-        'そのためプリセットは ① 導入 → ② 筋力 → ③ パワー変換 の順にしています',
+        'そのためプリセットは ① 導入・筋肥大 → ② 最大筋力 → ③ パワー変換 の順にしています',
       ] },
       { h: '筋力をスピードに変える' },
       { ul: [
@@ -126,7 +135,7 @@ export const GUIDE = [
       } },
       { h: '注意' },
       { ul: [
-        '筋力がある人ほど効果が出やすく、筋力がまだ低い人では小さめです。そのため ③ パワー変換 は ② 筋力 のあとに置いています',
+        '筋力がある人ほど効果が出やすく、筋力がまだ低い人では小さめです。そのため ③ パワー変換 は ② 最大筋力 のあとに置いています',
         '疲れている日は、速い種目が遅くなります。そういう日は無理をしません',
       ] },
       { refs: [

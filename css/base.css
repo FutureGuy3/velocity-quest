@@ -13,6 +13,8 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+/* 素早く2回押してもズームしない(iPhone・iPad。タイムの数字のボタンを続けて押したときに画面がずれないように。0.54.0) */
+button, a, .key { touch-action: manipulation; }
 a { color: var(--accent); text-decoration: none; }
 h1, h2, h3, p { margin: 0; }
 .num { font-family: var(--font-num); font-weight: 700; font-variant-numeric: tabular-nums; }
