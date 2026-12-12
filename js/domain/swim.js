@@ -62,12 +62,18 @@ export function strokeText(c) {
 function suitText(n) { return n.suit === 'practice' ? null : optionLabel('suit', n.suit); }
 
 /**
+ * メモ(泳法・器具の「その他」に書いた名前)を比べるための文字(0.55.0)。
+ * 全角と半角、大文字と小文字(Bdk・BDK・bDK など)、スペース(前後も途中も)を区別しない
+ */
+export function memoKey(s) { return String(s || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase(); }
+
+/**
  * 系統の key:プール・距離・泳法・スタート・計測方法・器具が同じなら同じ key。
- * 長水路の25m と短水路の25m は別。器具「その他」は書いた名前まで含めて区別する
+ * 長水路の25m と短水路の25m は別。「その他」は書いた名前まで含めて区別する(表記の揺れは memoKey で吸収)
  */
 export function seriesKey(c) {
   const n = normalizeConditions(c);
-  return [n.pool, `${n.distance}m`, n.stroke === 'other' ? `other:${n.strokeOther}` : n.stroke, n.start, n.timing, n.gear === 'other' ? `other:${n.gearOther}` : n.gear,
+  return [n.pool, `${n.distance}m`, n.stroke === 'other' ? `other:${memoKey(n.strokeOther)}` : n.stroke, n.start, n.timing, n.gear === 'other' ? `other:${memoKey(n.gearOther)}` : n.gear,
     ...(n.suit === 'practice' ? [] : [`suit:${n.suit}`])].join('|');
 }
 
@@ -94,7 +100,7 @@ export function conditionsText(c) {
 /** 条件から種目のキー(例 "50|free")。プール・スタート・計測・器具は問わない */
 export function eventKey(c) {
   const n = normalizeConditions(c);
-  return `${n.distance}|${n.stroke === 'other' ? `other:${n.strokeOther}` : n.stroke}`;
+  return `${n.distance}|${n.stroke === 'other' ? `other:${memoKey(n.strokeOther)}` : n.stroke}`;
 }
 /** 種目の名前(例「50m 自由形」) */
 export function eventName(c) {
@@ -251,11 +257,11 @@ export function practiceTimeParts(conditions, tempo = null, ref = null) {
   const gear = n.gear === 'none' ? '器具なし' : n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear);
   const d = (cond) => !!r && cond;
   const tempoDiff = d(tp !== rt);
-  const gearDiff = d(n.gear !== r?.gear || n.gearOther !== r?.gearOther);
+  const gearDiff = d(n.gear !== r?.gear || memoKey(n.gearOther) !== memoKey(r?.gearOther));
   return {
     event: [
       { text: `${n.pool === 'long' ? '長' : '短'}${n.distance}`, diff: d(n.pool !== r?.pool || n.distance !== r?.distance) },
-      { text: stroke, diff: d(n.stroke !== r?.stroke || n.strokeOther !== r?.strokeOther) },
+      { text: stroke, diff: d(n.stroke !== r?.stroke || memoKey(n.strokeOther) !== memoKey(r?.strokeOther)) },
     ],
     // 0.54.1:計測はタイムのすぐ後ろ(1段目)。残りは2段目。テンポと器具は使ったときだけ(ブロックと違うときは「なし」も出す)
     timing: { text: SHORT_TIMING[n.timing] || optionLabel('timing', n.timing), diff: false },

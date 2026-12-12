@@ -13,7 +13,7 @@ import { trialStats, fmt, fmtTrial } from '../../domain/calc.js';
 import { formatDateShort } from '../dom.js';
 import { goalTexts } from '../goalFormat.js';
 
-/** 「タイム系統の配色変更」を出すか(普段は使わないので既定は隠す。アプリを開いている間は覚えておく。スイムタブ・ジムタブの ∨ と同じ) */
+/** 「タイム系統の管理」(名前・色・まとめる・削除。0.55.0 で「配色変更」から改名)を出すか(普段は使わないので既定は隠す。アプリを開いている間は覚えておく。スイムタブ・ジムタブの ∨ と同じ) */
 let seriesColorsOpen = false;
 
 export async function renderMetrics() {
@@ -75,8 +75,8 @@ export async function renderMetrics() {
         : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '目標はまだありません。「+ 目標を作る」から作れます。')),
     h('div', { class: 'stack', style: { marginTop: '12px' } }, compare),
     h('div', { class: 'section-head', style: { alignItems: 'center' } },
-      h('div', { class: 'topbar-title-row' }, h('h2', {}, 'タイム系統の配色変更'),
-        foldToggle({ open: seriesColorsOpen, label: 'タイム系統の配色変更', onToggle: () => { seriesColorsOpen = !seriesColorsOpen; renderMetrics(); } }))),
+      h('div', { class: 'topbar-title-row' }, h('h2', {}, 'タイム系統の管理'),
+        foldToggle({ open: seriesColorsOpen, label: 'タイム系統の管理', onToggle: () => { seriesColorsOpen = !seriesColorsOpen; renderMetrics(); } }))),
     seriesColors,
     h('div', { class: 'section-head' },
       h('h2', {}, '種目のベストの推移'),

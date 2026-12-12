@@ -2,7 +2,7 @@
 // 1回の同期 = 表ごとに「受け取る(前回より後にクラウドに届いた記録)」→「送る(_dirty の記録)」。
 // 同じ記録は updatedAt が新しい方を残す。削除は deleted: true の記録として伝わる。
 import {
-  getMeta, setMeta, listDirtyRows, markClean, markAllDirty, applyRemoteRows, countDirty, setChangeListener,
+  getMeta, setMeta, listDirtyRows, markClean, markAllDirty, applyRemoteRows, countDirty, setChangeListener, tidySeries,
 } from '../db/repo.js';
 import { SYNC_TABLES } from '../db/schema.js';
 import { currentUser, pullRows, pushRows, touchProfile, ENV } from './cloud.js';
@@ -83,6 +83,7 @@ async function run() {
       if (cursor !== since) await setMeta(META_CURSOR(t), cursor);
     }
     if (first) await setMeta(META_UID, user.uid);
+    if (changed) await tidySeries(); // 古い版の端末から来た系統も、今の決まりでまとめる
     for (const t of SYNC_TABLES) {
       const rows = await listDirtyRows(t);
       if (!rows.length) continue;

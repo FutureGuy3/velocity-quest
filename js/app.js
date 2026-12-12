@@ -1,5 +1,5 @@
 // 起動:データベースを開く → 初期データ → テーマ色 → ログインと許可の確かめ → ルーター開始 → 同期 → Service Worker 登録
-import { initRepo, getSettings, getActiveWorkout, IS_PREVIEW } from './db/repo.js';
+import { initRepo, getSettings, getActiveWorkout, IS_PREVIEW, tidySeries } from './db/repo.js';
 import { seedIfNeeded } from './db/seed.js';
 import { route, fallback, startRouter, navigate, currentRoute } from './router.js';
 import { authGate } from './ui/screens/account.js';
@@ -82,6 +82,7 @@ async function boot() {
     await initRepo();
     stage('初期データを確かめています');
     await seedIfNeeded();
+    await tidySeries();
     stage('設定を読み込んでいます');
     const settings = await getSettings();
     applyAccent(settings.accent);

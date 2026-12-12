@@ -233,6 +233,11 @@ eq('種目:名前', sw.eventName({ distance: 50, stroke: 'free' }), '50m 自由�
   eq('練習の簡略表記:ブロックと同じなら印なし', pt({ ...blk, timing: 'buddy' }, 0.5, { conditions: blk, tempo: 0.5 }), ['短15 Fr', '手動(SW)', '壁・練習水着・テンポ0.50', '']);
   eq('練習の簡略表記:違うところに印', pt({ ...blk, stroke: 'fly', start: 'dive', suit: 'race', gear: 'fins', timing: 'video' }, null, { conditions: blk, tempo: 0.5 }), ['短15 Fly', '動画', '飛び込み・レース水着・テンポなし・フィン', 'Fly,飛び込み,レース水着,テンポなし,フィン']);
   eq('練習の簡略表記:距離とプールの違い', pt({ ...blk, pool: 'long', distance: 25 }, null, { conditions: blk, tempo: null }), ['長25 Fr', '手動(指)', '壁・練習水着', '長25']);
+  eq('メモの揺れ:全角半角・大文字小文字・スペース', ['BDK', 'BDK ', ' bdk', 'Bdk', 'bDK', 'ＢＤＫ', 'B DK', 'ｂｄｋ　'].map(sw.memoKey), Array(8).fill('bdk'));
+  eq('メモの揺れ:同じ系統', sw.seriesKey({ ...blk, stroke: 'other', strokeOther: 'Bdk', timing: 'hand' }), sw.seriesKey({ ...blk, stroke: 'other', strokeOther: 'ＢＤＫ ', timing: 'hand' }));
+  eq('メモの揺れ:違う名前は別の系統', sw.seriesKey({ ...blk, stroke: 'other', strokeOther: 'BDK', timing: 'hand' }) === sw.seriesKey({ ...blk, stroke: 'other', strokeOther: 'BKD', timing: 'hand' }), false);
+  eq('メモの揺れ:器具も', sw.seriesKey({ ...blk, gear: 'other', gearOther: 'Snorkel', timing: 'hand' }), sw.seriesKey({ ...blk, gear: 'other', gearOther: 'snorkel', timing: 'hand' }));
+  eq('メモの揺れ:大文字小文字だけなら印なし', pt({ ...blk, stroke: 'other', strokeOther: 'bdk', timing: 'hand' }, null, { conditions: { ...blk, stroke: 'other', strokeOther: 'BDK' }, tempo: null })[3], '');
   eq('系統の名前の直し:前の表記', sw.seriesAutoNameV053({ distance: 25, stroke: 'free', timing: 'buddy' }), '短水路25m 自由形・壁・仲間(手動)');
   eq('系統の名前の直し:手動でなければなし', sw.seriesAutoNameV053({ distance: 25, stroke: 'free', timing: 'video' }), null);
 }

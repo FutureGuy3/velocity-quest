@@ -4,7 +4,7 @@
 // 1行目は既定値の行(*飛び込み など。* で始まるセルだけの行)、2行目が見出し。既定値の行は読まない
 // 空欄の既定:スタート=飛び込み、計測=大会公式、水着=レース水着、器具=なし、テンポトレーナー=使わない
 import { parseNumber, formatSeconds } from './calc.js';
-import { normalizeConditions } from './swim.js';
+import { normalizeConditions, memoKey } from './swim.js';
 
 export const IMPORT_COLUMNS = ['date', 'memo', 'pool', 'distance', 'stroke', 'time', 'start', 'timing', 'suit', 'gear', 'tempo'];
 export const IMPORT_DEFAULTS = { start: 'dive', timing: 'official', gear: 'none', suit: 'race' };
@@ -149,7 +149,7 @@ export function parseTimeTable(text, { today = null } = {}) {
 /** 同じ記録かを見分ける key(日付・プール・距離・泳法・タイムが同じなら同じとみなす) */
 export function timeDupKey({ date, conditions, seconds }) {
   const c = normalizeConditions(conditions);
-  return [date, c.pool, c.distance, c.stroke === 'other' ? `other:${c.strokeOther}` : c.stroke, formatSeconds(seconds)].join('|');
+  return [date, c.pool, c.distance, c.stroke === 'other' ? `other:${memoKey(c.strokeOther)}` : c.stroke, formatSeconds(seconds)].join('|');
 }
 
 /** 日付と大会名ごとにまとめる(日付の古い順)。[{ date, memo, rows }] */

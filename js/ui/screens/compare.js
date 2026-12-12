@@ -1,9 +1,10 @@
 // 指標:推移を重ねて見る(系統A・Bの2つまで)と、練習タイムの系統の一覧
 import { h, icon, toast } from '../dom.js';
-import { openOverlay } from '../components/overlay.js';
+import { openOverlay, actionSheet } from '../components/overlay.js';
 import { overlayChart, lineSwatch } from '../components/overlayChart.js';
 import {
   getSettings, saveSettings, listSeries, getSeriesProgress, getSeriesSummary, saveSeries, getExerciseMap,
+  seriesUsage, mergeSeries, deleteSeriesWithTimes,
   listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
@@ -318,7 +319,7 @@ export async function seriesSection(rerender) {
   const sums = await Promise.all(series.map((s) => getSeriesSummary(s.id)));
   return h('div', { class: 'stack' }, series.map((s, i) => h('button', {
     type: 'button', class: 'goal-row', style: { textAlign: 'left', width: '100%' }, onclick: () => editSeries(s, rerender),
-    'aria-label': `${s.name} の名前と色を変える`,
+    'aria-label': `${s.name} を開く(名前・色・まとめる・削除)`,
   },
   h('span', { class: 'series-dot', style: { background: s.color } }),
   h('div', { class: 'info' },
@@ -329,9 +330,10 @@ export async function seriesSection(rerender) {
     h('span', { class: 'num' }, sums[i].best ? formatSeconds(sums[i].best.value) : '—')))));
 }
 
-function editSeries(s, rerender) {
+async function editSeries(s, rerender) {
+  const usage = await seriesUsage(s.id);
   openOverlay({
-    title: '系統の名前と色',
+    title: 'タイム系統の管理',
     subtitle: conditionsText(s.conditions),
     render(api) {
       let color = s.color;
@@ -355,8 +357,53 @@ function editSeries(s, rerender) {
       h('div', { class: 'field' }, h('label', { for: 'series-name' }, '表示名(例:ホーム25m)'), nameIn),
       h('div', { class: 'field' }, h('span', { class: 'label' }, '色'), sw),
       h('p', { class: 'hint' }, '条件は変えられません。条件が違うタイムは別の系統になります。'),
-      h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, '保存'));
+      h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, '保存'),
+      h('div', { class: 'series-tools' },
+        h('p', { class: 'hint' }, `この系統のタイム:${usage.times}本${usage.goals.length ? ` · 目標「${usage.goals.join('」「')}」で使用中` : ''}`),
+        h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => chooseMergeTarget(s, usage, api, rerender) }, 'ほかの系統へまとめる'),
+        h('button', { class: 'btn btn-danger btn-block', type: 'button', onclick: () => askDeleteSeries(s, usage, api, rerender) }, '削除')));
     },
+  });
+}
+
+/** まとめる先を選ぶ(同じ距離・泳法の系統を上に) */
+async function chooseMergeTarget(s, usage, parentApi, rerender) {
+  const me = normalizeConditions(s.conditions);
+  const near = (x) => { const c = normalizeConditions(x.conditions); return c.distance === me.distance && c.stroke === me.stroke ? 0 : c.distance === me.distance ? 1 : 2; };
+  const list = (await listSeries()).filter((x) => x.id !== s.id).sort((a, b) => near(a) - near(b));
+  openOverlay({
+    title: 'まとめる先の系統',
+    subtitle: s.name,
+    render(api) {
+      if (!list.length) return h('p', { class: 'empty' }, 'まとめる先の系統がありません。');
+      return h('div', { class: 'stack' },
+        h('p', { class: 'hint' }, `「${s.name}」のタイム ${usage.times}本を、選んだ系統へ移します。タイムの条件も、選んだ系統の条件に直します。`),
+        list.map((x) => h('button', {
+          type: 'button', class: 'goal-row', style: { textAlign: 'left', width: '100%' },
+          onclick: () => actionSheet({
+            title: `「${s.name}」のタイム ${usage.times}本を「${x.name}」にまとめます。「${s.name}」の系統はなくなります。`,
+            actions: [{ label: 'まとめる', onSelect: async () => {
+              const n = await mergeSeries(s.id, x.id);
+              toast(`${n}本をまとめました`); api.close(); parentApi.close(); rerender();
+            } }],
+          }),
+        },
+        h('span', { class: 'series-dot', style: { background: x.color } }),
+        h('div', { class: 'info' }, h('span', { class: 'title' }, x.name), h('span', { class: 'sub' }, conditionsText(x.conditions))))));
+    },
+  });
+}
+
+function askDeleteSeries(s, usage, api, rerender) {
+  const parts = [`「${s.name}」を削除します。`];
+  if (usage.times) parts.push(`この系統のタイム ${usage.times}本も削除します。`);
+  if (usage.goals.length) parts.push(`目標「${usage.goals.join('」「')}」は系統が外れます。`);
+  actionSheet({
+    title: parts.join(''),
+    actions: [{ label: usage.times ? `タイム ${usage.times}本ごと削除する` : '削除する', danger: true, onSelect: async () => {
+      await deleteSeriesWithTimes(s.id);
+      toast('削除しました'); api.close(); rerender();
+    } }],
   });
 }
 
