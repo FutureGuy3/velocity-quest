@@ -250,17 +250,20 @@ export function practiceTimeParts(conditions, tempo = null, ref = null) {
   const stroke = n.stroke === 'other' ? (n.strokeOther || 'その他') : (SHORT_STROKE[n.stroke] || strokeText(n));
   const gear = n.gear === 'none' ? '器具なし' : n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear);
   const d = (cond) => !!r && cond;
+  const tempoDiff = d(tp !== rt);
+  const gearDiff = d(n.gear !== r?.gear || n.gearOther !== r?.gearOther);
   return {
     event: [
       { text: `${n.pool === 'long' ? '長' : '短'}${n.distance}`, diff: d(n.pool !== r?.pool || n.distance !== r?.distance) },
       { text: stroke, diff: d(n.stroke !== r?.stroke || n.strokeOther !== r?.strokeOther) },
     ],
+    // 0.54.1:計測はタイムのすぐ後ろ(1段目)。残りは2段目。テンポと器具は使ったときだけ(ブロックと違うときは「なし」も出す)
+    timing: { text: SHORT_TIMING[n.timing] || optionLabel('timing', n.timing), diff: false },
     extras: [
-      { text: SHORT_TIMING[n.timing] || optionLabel('timing', n.timing), diff: false },
       { text: n.start === 'push' ? '壁' : '飛び込み', diff: d(n.start !== r?.start) },
       { text: SHORT_SUIT[n.suit], diff: d(n.suit !== r?.suit) },
-      { text: tp != null ? `テンポ${tp.toFixed(2)}` : 'テンポなし', diff: d(tp !== rt) },
-      { text: gear, diff: d(n.gear !== r?.gear || n.gearOther !== r?.gearOther) },
+      ...(tp != null || tempoDiff ? [{ text: tp != null ? `テンポ${tp.toFixed(2)}` : 'テンポなし', diff: tempoDiff }] : []),
+      ...(n.gear !== 'none' || gearDiff ? [{ text: gear, diff: gearDiff }] : []),
     ],
   };
 }

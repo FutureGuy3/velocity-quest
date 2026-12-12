@@ -1,5 +1,5 @@
 // スイム練習のタイム1本の簡略表記の行(0.54.0)。練習の画面のブロックと、履歴の一覧のカードで使う。
-// 練習は大会と既定が違うので、条件はすべて出す。ブロックの設定と違うところはオレンジ(.diff)。
+// 1段目:種目・タイム・計測。2段目:スタート・水着(・テンポ・器具は使ったときだけ)。ブロックの設定と違うところはオレンジ(.diff)。
 import { h, icon } from '../dom.js';
 import { practiceTimeParts } from '../../domain/swim.js';
 import { formatSeconds } from '../../domain/calc.js';
@@ -11,10 +11,11 @@ function cells(t, ref, n) {
   const p = practiceTimeParts(t.conditions, t.tempo, ref);
   const bad = t.valid === false;
   return [
-    n != null ? h('span', { class: 'n' }, String(n)) : null,
+    h('span', { class: 'n' }, n != null ? String(n) : ''),
     h('span', { class: 'ev' }, p.event.map((x, i) => h('span', { class: x.diff ? 'diff' : '' }, i ? ` ${x.text}` : x.text))),
     h('span', { class: `num t${bad ? ' invalid' : ''}` }, formatSeconds(t.seconds)),
-    h('span', { class: 'ex' }, bad ? h('span', { class: 'nb' }, '無効・') : null, p.extras.map((x, i, a) => word(x, i === a.length - 1))),
+    h('span', { class: 'tm' }, bad ? '無効・' : null, p.timing.text),
+    h('span', { class: 'ex' }, p.extras.map((x, i, a) => word(x, i === a.length - 1))),
   ];
 }
 
