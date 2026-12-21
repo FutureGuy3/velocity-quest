@@ -218,7 +218,7 @@ body.overlay-open { overflow: hidden; }
   overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
 }
 .overlay > * { max-width: 480px; margin-left: auto; margin-right: auto; }
-.overlay-head { position: sticky; top: 0; z-index: 2; background: var(--bg); justify-content: flex-start; padding: 16px 16px 12px; }
+.overlay-head { position: sticky; top: 0; z-index: 2; background: var(--bg); justify-content: flex-start; padding: calc(16px + var(--sat)) 16px 12px; }
 .overlay-body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 
 .sheet-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-end; justify-content: center; }
@@ -284,7 +284,7 @@ body.overlay-open { overflow: hidden; }
 .textarea { padding: 10px 12px; min-height: 64px; resize: vertical; line-height: 1.5; }
 
 .rest-timer {
-  position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line);
+  position: sticky; top: var(--sat); z-index: 5; background: var(--card); border-bottom: 1px solid var(--line);
   padding: 10px 16px 12px; display: flex; flex-direction: column; gap: 8px;
 }
 .timer-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -573,7 +573,7 @@ button.target-row { width: 100%; background: transparent; border: none; border-t
 .cond-summary .btn { flex-shrink: 0; font-size: 13px; padding: 0 12px; }
 
 /* ---- テスト版の帯 ---- */
-.preview-banner { position: sticky; top: 0; z-index: 40; background: var(--warm); color: var(--bg); text-align: center; font-size: 12px; font-weight: 700; padding: 4px 8px; }
+.preview-banner { position: sticky; top: var(--sat); z-index: 40; background: var(--warm); color: var(--bg); text-align: center; font-size: 12px; font-weight: 700; padding: 4px 8px; }
 
 /* ---- 種目ごとのメモ ---- */
 .item-memo { display: flex; flex-direction: column; gap: 6px; }

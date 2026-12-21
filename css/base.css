@@ -8,6 +8,7 @@ body {
   font-size: 14px;
   line-height: 1.5;
   min-height: 100dvh;
+  padding-top: var(--sat);
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
 }
@@ -21,6 +22,14 @@ h1, h2, h3, p { margin: 0; }
 .muted { color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* iPhone の上の帯(時計・電池・ダイナミックアイランド)の高さ(0.55.1)。
+   ホーム画面のアプリは帯の下まで画面が伸びる(black-translucent + viewport-fit=cover)ので、
+   中身をこの分だけ下げ、帯の部分は背景の色で覆う。帯のない端末(Android など)は 0。 */
+:root { --sat: env(safe-area-inset-top, 0px); }
+body::before {
+  content: ''; position: fixed; left: 0; right: 0; top: 0; height: var(--sat);
+  background: var(--bg); z-index: 45; pointer-events: none;
+}
 #app {
   max-width: 480px;
   margin: 0 auto;
