@@ -1,5 +1,5 @@
 // トレーニング記録(記録中/過去の練習の編集)
-import { h, icon, foldToggle, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateShort, formatDateAuto, FACE_COLORS } from '../dom.js';
+import { h, icon, foldToggle, autoGrow, mount, toast, onUnmount, faceIcon, formatDateJa, formatDateShort, formatDateAuto, FACE_COLORS } from '../dom.js';
 import { openReorder } from '../components/reorder.js';
 import { openPicker } from '../components/picker.js';
 import { actionSheet, openOverlay } from '../components/overlay.js';
@@ -31,7 +31,7 @@ import {
   workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
   changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt,
-  applyRoutineListEdit, listBaarExerciseIds,
+  applyRoutineListEdit, listBaarExerciseIds, createRoutineFromWorkout,
 } from '../../db/repo.js';
 import {
   totalWeight, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
@@ -180,6 +180,8 @@ export async function renderWorkout({ params }) {
   async function flush() {
     const ids = [...timers.keys()];
     for (const id of ids) { clearTimeout(timers.get(id)); timers.delete(id); const s = sets.find((x) => x.id === id); if (s) await saveSet(s); }
+    // 書きかけのメモも保存する(終了のあとに古い練習で上書きしないよう、終了の前に済ませる)
+    if (memoT) { clearTimeout(memoT); memoT = null; await saveW(); }
   }
   const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
   document.addEventListener('visibilitychange', onHide);
@@ -901,8 +903,19 @@ export async function renderWorkout({ params }) {
     });
   }
 
+  /** この練習の種目・セットを、新しいルーティンとして保存する(履歴の詳しい画面と同じ。記録中は完了していないセットの予定も入る) */
+  async function saveAsRoutine() {
+    if (!w.items.length) { toast('種目がまだありません'); return; }
+    await flush();
+    const name = prompt('ルーティンの名前', w.title && w.title !== 'フリー' ? `${w.title}(${formatDateShort(w.date)})` : `${formatDateShort(w.date)} の練習`);
+    if (!name || !name.trim()) return;
+    const r = await createRoutineFromWorkout(w.id, name.trim());
+    toast(`ルーティン「${r.name}」を作りました`);
+  }
+
   async function onDiscard() {
     if (!confirm('この練習を削除しますか?入力したセットも消えます。')) return;
+    clearTimeout(memoT); memoT = null; // 消したあとに書きかけのメモの保存で戻らないように
     await deleteWorkout(w.id);
     toast('削除しました');
     navigate(poolHome || '/home', { replace: true });
@@ -1014,6 +1027,34 @@ export async function renderWorkout({ params }) {
       onchange: async (e) => { w.title = e.target.value.trim() || 'フリー'; await saveW(); },
     });
 
+    // 日付とメモは、上(休憩の下)と下(最後)の2か所に置く。中身は同じで、片方を変えるともう片方も変わる(0.50.0)
+    const memoEls = [];
+    const memoField = (id, top) => {
+      const ta = h('textarea', {
+        id, class: `input textarea${top ? ' textarea-auto' : ''}`, rows: top ? 1 : 2, placeholder: top ? 'メモ' : null,
+        oninput: (e) => {
+          w.memo = e.target.value;
+          for (const o of memoEls) if (o !== e.target) { o.value = w.memo; o.fit?.(); }
+          clearTimeout(memoT); memoT = setTimeout(saveW, 500);
+        },
+      }, w.memo || '');
+      memoEls.push(top ? autoGrow(ta) : ta);
+      return ta;
+    };
+    const dateField = (id) => h('input', {
+      id, class: 'input', type: 'date', value: w.date, max: localDate(),
+      onchange: async (e) => {
+        if (!e.target.value) return;
+        w = await setWorkoutDate(w.id, e.target.value);
+        sets = await listSets(w.id);
+        toast(`日付を ${formatDateJa(w.date)} にしました`);
+        draw(true);
+      },
+    });
+    const finishBtn = (cls) => (live
+      ? h('button', { class: `btn ${cls}`, onclick: onFinish }, '終了')
+      : h('button', { class: `btn ${cls}`, onclick: async () => { await flush(); navigate(poolHome || `/history/${w.id}`, { replace: true }); } }, '完了'));
+
     mount(h('div', { class: 'workout' },
       h('header', { class: 'topbar workout-top' },
         h('button', {
@@ -1021,10 +1062,12 @@ export async function renderWorkout({ params }) {
           onclick: async () => { await flush(); poolHome ? navigate(poolHome) : live ? navigate('/home') : back(`/history/${w.id}`); },
         }, icon('back')),
         h('div', { class: 'topbar-title' }, poolHome ? h('span', { class: 'topbar-sub' }, `スイム練習の${partLabel}`) : null, titleInput, sub),
-        live
-          ? h('button', { class: 'btn btn-light', onclick: onFinish }, '終了')
-          : h('button', { class: 'btn btn-light', onclick: async () => { await flush(); navigate(poolHome || `/history/${w.id}`, { replace: true }); } }, '完了')),
+        finishBtn('btn-light')),
       timer ? timer.el : null,
+      // 上の日付とメモ(あとから直すときに、下までスクロールしなくてよいように)。スイム前・スイム後の日付はスイム練習に合わせる
+      h('div', { class: 'top-fields' },
+        poolHome ? null : h('div', { class: 'field top-date' }, h('label', { for: 'w-date-top' }, '練習した日'), dateField('w-date-top')),
+        h('div', { class: 'field top-memo' }, h('label', { for: 'w-memo-top' }, 'この練習のメモ'), memoField('w-memo-top', true))),
       // 種目の見出し:並べ替え・削除はルーティンの編集と同じ位置に(0.38.0)
       w.items.length ? h('div', { class: 'section-head' },
         h('h2', {}, `種目(${w.items.length})`),
@@ -1051,22 +1094,12 @@ export async function renderWorkout({ params }) {
           }),
         }, '+ 種目を追加'),
         // スイム前・スイム後の日付はスイム練習に合わせる(スイム練習の画面で変える)
-        poolHome ? null : h('div', { class: 'field' },
-          h('label', { for: 'w-date' }, '練習した日'),
-          h('input', {
-            id: 'w-date', class: 'input', type: 'date', value: w.date, max: localDate(),
-            onchange: async (e) => {
-              if (!e.target.value) return;
-              w = await setWorkoutDate(w.id, e.target.value);
-              sets = await listSets(w.id);
-              toast(`日付を ${formatDateJa(w.date)} にしました`);
-              draw(true);
-            },
-          })),
-        h('div', { class: 'field' },
-          h('label', { for: 'w-memo' }, 'この練習のメモ'),
-          h('textarea', { id: 'w-memo', class: 'input textarea', rows: 2, oninput: (e) => { w.memo = e.target.value; clearTimeout(memoT); memoT = setTimeout(saveW, 500); } }, w.memo || '')),
-        h('button', { class: 'btn btn-danger btn-block', onclick: onDiscard }, live ? 'この練習を破棄' : 'この練習を削除')),
+        poolHome ? null : h('div', { class: 'field' }, h('label', { for: 'w-date' }, '練習した日'), dateField('w-date')),
+        h('div', { class: 'field' }, h('label', { for: 'w-memo' }, 'この練習のメモ'), memoField('w-memo', false)),
+        // スイム前・スイム後は、スイムのルーティンの「つなぐ」で作るので、ここからは保存しない
+        poolHome ? null : h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: saveAsRoutine }, 'このトレーニングをルーティンとして保存'),
+        finishBtn('btn-primary btn-block'),
+        h('button', { class: 'btn btn-danger btn-block discard-btn', onclick: onDiscard }, live ? 'この練習を破棄' : 'この練習を削除')),
     ), { showNav: false, keepScroll: keepScroll && !first, redraw: !first });
     first = false;
   }

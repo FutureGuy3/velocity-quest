@@ -9,7 +9,7 @@ export const CONDITIONS = [
   // 泳法の「その他」は名前を書く(平バタ・IMスライドなど)。書いた名前ごとに別の系統
   { key: 'stroke', label: '泳法', options: [['free', '自由形'], ['fly', 'バタフライ'], ['back', '背泳ぎ'], ['breast', '平泳ぎ'], ['im', '個人メドレー'], ['other', 'その他']] },
   { key: 'start', label: 'スタート', options: [['push', '壁を蹴って'], ['dive', '飛び込み']] },
-  { key: 'timing', label: '計測', options: [['hand', '自分(手動)'], ['buddy', '仲間(手動)'], ['video', '動画'], ['official', '大会公式']] },
+  { key: 'timing', label: '計測', options: [['hand', '手動(指)'], ['buddy', '手動(SW)'], ['video', '動画'], ['official', '大会公式']] }, // 0.54.0:自分(手動)→手動(指)、仲間(手動)→手動(SW)(依頼者)
   { key: 'gear', label: '器具', options: [['none', 'なし'], ['fins', 'フィン'], ['paddles', 'パドル'], ['both', 'フィン+パドル'], ['other', 'その他']] },
   // 水着も系統を分ける(レース水着は練習用より速いため)。練習用のときは、系統の key と名前を水着を足す前と同じにする
   { key: 'suit', label: '水着', options: [['practice', '練習用'], ['race', 'レース水着'], ['zeropos', 'ゼロポジ']] },
@@ -26,6 +26,15 @@ export function seriesAutoNameV5(c) {
   const old = { hand: '指ウォッチ', buddy: '仲間', video: '動画', official: '大会公式' };
   const gear = n.gear === 'none' ? '' : `・${n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear)}`;
   return `${optionLabel('pool', n.pool)}${n.distance}m ${optionLabel('stroke', n.stroke)}・${n.start === 'dive' ? '飛び込み' : '壁'}・${old[n.timing] || n.timing}${gear}`;
+}
+
+/** 0.54.0 より前の系統の自動の名前(計測が「自分(手動)」「仲間(手動)」だったころ)。名前の直しに使う */
+export function seriesAutoNameV053(c) {
+  const old = { hand: '自分(手動)', buddy: '仲間(手動)' };
+  const n = normalizeConditions(c);
+  const name = seriesAutoName(n);
+  if (!old[n.timing]) return null;
+  return name.replace(`・${optionLabel('timing', n.timing)}`, `・${old[n.timing]}`);
 }
 
 export function optionLabel(key, value) {
@@ -53,12 +62,18 @@ export function strokeText(c) {
 function suitText(n) { return n.suit === 'practice' ? null : optionLabel('suit', n.suit); }
 
 /**
+ * メモ(泳法・器具の「その他」に書いた名前)を比べるための文字(0.55.0)。
+ * 全角と半角、大文字と小文字(Bdk・BDK・bDK など)、スペース(前後も途中も)を区別しない
+ */
+export function memoKey(s) { return String(s || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase(); }
+
+/**
  * 系統の key:プール・距離・泳法・スタート・計測方法・器具が同じなら同じ key。
- * 長水路の25m と短水路の25m は別。器具「その他」は書いた名前まで含めて区別する
+ * 長水路の25m と短水路の25m は別。「その他」は書いた名前まで含めて区別する(表記の揺れは memoKey で吸収)
  */
 export function seriesKey(c) {
   const n = normalizeConditions(c);
-  return [n.pool, `${n.distance}m`, n.stroke === 'other' ? `other:${n.strokeOther}` : n.stroke, n.start, n.timing, n.gear === 'other' ? `other:${n.gearOther}` : n.gear,
+  return [n.pool, `${n.distance}m`, n.stroke === 'other' ? `other:${memoKey(n.strokeOther)}` : n.stroke, n.start, n.timing, n.gear === 'other' ? `other:${memoKey(n.gearOther)}` : n.gear,
     ...(n.suit === 'practice' ? [] : [`suit:${n.suit}`])].join('|');
 }
 
@@ -85,7 +100,7 @@ export function conditionsText(c) {
 /** 条件から種目のキー(例 "50|free")。プール・スタート・計測・器具は問わない */
 export function eventKey(c) {
   const n = normalizeConditions(c);
-  return `${n.distance}|${n.stroke === 'other' ? `other:${n.strokeOther}` : n.stroke}`;
+  return `${n.distance}|${n.stroke === 'other' ? `other:${memoKey(n.strokeOther)}` : n.stroke}`;
 }
 /** 種目の名前(例「50m 自由形」) */
 export function eventName(c) {
@@ -177,4 +192,84 @@ export function isSparse(points) {
   const gaps = [];
   for (let i = 1; i < points.length; i++) gaps.push(day(points[i].date) - day(points[i - 1].date));
   return gaps.reduce((a, b) => a + b, 0) / gaps.length >= 20;
+}
+
+/**
+ * 数字キーの入力 → 秒。小数点がないときはストップウォッチの表示どおりに読む:
+ *   3〜4桁は 秒・1/100秒(1308 → 13.08)
+ *   5〜6桁は 分・秒・1/100秒(10234 → 1:02.34 = 62.34秒)
+ * 小数点を打ったときは秒として読む(62.34 → 62.34)
+ */
+export function digitsToSeconds(d) {
+  if (!d) return null;
+  let v;
+  if (!d.includes('.') && d.length >= 5) {
+    const mm = Number(d.slice(0, -4)), sec = Number(d.slice(-4, -2)), cs = Number(d.slice(-2));
+    if (sec >= 60) return null;
+    v = mm * 60 + sec + cs / 100;
+  } else if (!d.includes('.') && d.length >= 3) {
+    v = Number(`${d.slice(0, -2)}.${d.slice(-2)}`);
+  } else {
+    v = Number(d);
+  }
+  return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
+}
+
+/* ---------- 履歴の一覧のタイムの簡略表記(0.45.0) ---------- */
+
+/** 簡略表記の既定:まとめて貼り付けの空欄の既定と同じ(飛び込み・大会公式・レース水着・器具なし・テンポトレーナーなし) */
+export const SHORT_DEFAULTS = { start: 'dive', timing: 'official', suit: 'race', gear: 'none' };
+const SHORT_STROKE = { free: 'Fr', fly: 'Fly', back: 'Ba', breast: 'Br', im: 'IM' };
+const SHORT_TIMING = { hand: '手動(指)', buddy: '手動(SW)', video: '動画', official: '大会公式' };
+const SHORT_SUIT = { practice: '練習水着', race: 'レース水着', zeropos: 'ゼロポジ' };
+
+/**
+ * タイム1本の簡略表記。event は「長50 Fly」、extras は既定と違うところだけ(並びはスタート・計測・水着・器具・テンポ)。
+ * 例:{ event: '短25 Fly', extras: '壁・手動(SW)' }
+ */
+export function shortTimeParts(conditions, tempo = null) {
+  const n = normalizeConditions(conditions);
+  const stroke = n.stroke === 'other' ? (n.strokeOther || 'その他') : (SHORT_STROKE[n.stroke] || strokeText(n));
+  const extras = [
+    n.start !== SHORT_DEFAULTS.start ? (n.start === 'push' ? '壁' : optionLabel('start', n.start)) : null,
+    n.timing !== SHORT_DEFAULTS.timing ? (SHORT_TIMING[n.timing] || optionLabel('timing', n.timing)) : null,
+    n.suit !== SHORT_DEFAULTS.suit ? SHORT_SUIT[n.suit] : null,
+    n.gear !== SHORT_DEFAULTS.gear ? (n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear)) : null,
+    tempo != null && tempo !== '' ? `テンポ${Number(tempo).toFixed(2)}` : null,
+  ].filter(Boolean);
+  return { event: `${n.pool === 'long' ? '長' : '短'}${n.distance} ${stroke}`, extras: extras.join('・') };
+}
+
+/* ---------- スイム練習のタイムの簡略表記(0.54.0) ---------- */
+
+/**
+ * スイム練習のタイム1本の簡略表記。練習は大会と既定が大きく違うので、条件はすべて出す
+ * (並びは、依頼者が挙げた入れ間違いの多い順:計測・スタート・水着・テンポ・器具)。
+ * ref(ブロックの条件とテンポ { conditions, tempo })を渡すと、違うところに diff: true を付ける(計測はブロックで決めないので比べない)。
+ * 戻り値 { event: [{ text, diff }...](プール+距離・泳法), extras: [{ text, diff }...] }
+ */
+export function practiceTimeParts(conditions, tempo = null, ref = null) {
+  const n = normalizeConditions(conditions);
+  const r = ref ? normalizeConditions(ref.conditions) : null;
+  const tp = tempo != null && tempo !== '' ? Number(tempo) : null;
+  const rt = ref && ref.tempo != null && ref.tempo !== '' ? Number(ref.tempo) : null;
+  const stroke = n.stroke === 'other' ? (n.strokeOther || 'その他') : (SHORT_STROKE[n.stroke] || strokeText(n));
+  const gear = n.gear === 'none' ? '器具なし' : n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear);
+  const d = (cond) => !!r && cond;
+  const tempoDiff = d(tp !== rt);
+  const gearDiff = d(n.gear !== r?.gear || memoKey(n.gearOther) !== memoKey(r?.gearOther));
+  return {
+    event: [
+      { text: `${n.pool === 'long' ? '長' : '短'}${n.distance}`, diff: d(n.pool !== r?.pool || n.distance !== r?.distance) },
+      { text: stroke, diff: d(n.stroke !== r?.stroke || memoKey(n.strokeOther) !== memoKey(r?.strokeOther)) },
+    ],
+    // 0.54.1:計測はタイムのすぐ後ろ(1段目)。残りは2段目。テンポと器具は使ったときだけ(ブロックと違うときは「なし」も出す)
+    timing: { text: SHORT_TIMING[n.timing] || optionLabel('timing', n.timing), diff: false },
+    extras: [
+      { text: n.start === 'push' ? '壁' : '飛び込み', diff: d(n.start !== r?.start) },
+      { text: SHORT_SUIT[n.suit], diff: d(n.suit !== r?.suit) },
+      ...(tp != null || tempoDiff ? [{ text: tp != null ? `テンポ${tp.toFixed(2)}` : 'テンポなし', diff: tempoDiff }] : []),
+      ...(n.gear !== 'none' || gearDiff ? [{ text: gear, diff: gearDiff }] : []),
+    ],
+  };
 }

@@ -1,5 +1,5 @@
 {
-  "version": 18,
+  "version": 21,
   "note": "最初から入れる種目。bodyPart と equipment は画面表示用の日本語。recordType は docs/design.md の記録の型のキー。unilateral=片側で行えるか。increment=重さの刻み(kg)。restSec=休憩の初期値(秒)。 swim=水泳の目的(start=スタート強化, turn=ターン強化, pull=プル強化, kick=キック強化)。",
   "exercises": [
     {"id":"chest-bb-bench","name":"バーベル・ベンチプレス","bodyPart":"胸","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
@@ -12,7 +12,8 @@
     {"id":"chest-machine-fly","name":"マシン・ペックフライ","bodyPart":"胸","equipment":"マシン","recordType":"weight_reps","unilateral":false,"increment":5,"restSec":60},
     {"id":"chest-cable-cross","name":"ケーブル・クロスオーバー","bodyPart":"胸","equipment":"ケーブル","recordType":"weight_reps","unilateral":true,"increment":2.5,"restSec":60},
     {"id":"chest-db-fly","name":"ダンベル・フライ","bodyPart":"胸","equipment":"ダンベル","recordType":"weight_reps","unilateral":false,"increment":1,"restSec":60},
-    {"id":"chest-dips","name":"ディップス","bodyPart":"胸","equipment":"自重","recordType":"bw_plus","unilateral":false,"increment":2.5,"restSec":120,"swim":["pull"]},
+    {"id":"chest-dips-assist","name":"ディップス(アシスト)","bodyPart":"胸","equipment":"マシン","recordType":"bw_minus","unilateral":false,"increment":5,"restSec":120,"swim":["pull"]},
+    {"id":"chest-dips","name":"ディップス(加重)","bodyPart":"胸","equipment":"自重","recordType":"bw_plus","unilateral":false,"increment":2.5,"restSec":120,"swim":["pull"]},
     {"id":"chest-pushup","name":"腕立て伏せ","bodyPart":"胸","equipment":"自重","recordType":"reps","unilateral":false,"restSec":60},
 
     {"id":"back-pullup-weighted","name":"懸垂(加重)","bodyPart":"背中","equipment":"自重","recordType":"bw_plus","unilateral":false,"increment":2.5,"restSec":180,"swim":["pull"]},
@@ -96,6 +97,7 @@
     {"id":"leg-nordic","name":"ノルディックハムストリング","bodyPart":"脚","equipment":"自重","recordType":"reps","unilateral":false,"restSec":120,"swim":["kick"]},
 
     {"id":"glute-smith-hip-thrust","name":"スミス・ヒップスラスト","bodyPart":"臀部","equipment":"スミス","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120,"swim":["start"]},
+    {"id":"glute-db-hip-thrust","name":"ダンベル・ヒップスラスト","bodyPart":"臀部","equipment":"ダンベル","recordType":"weight_reps","unilateral":false,"increment":1,"restSec":90,"swim":["start"]},
     {"id":"glute-bb-hip-thrust","name":"バーベル・ヒップスラスト","bodyPart":"臀部","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120,"swim":["start"]},
     {"id":"glute-machine-press","name":"グルートプレス","bodyPart":"臀部","equipment":"マシン","recordType":"weight_reps","unilateral":true,"increment":5,"restSec":90,"swim":["start","kick"]},
     {"id":"glute-hip-abduction","name":"ヒップアブダクション","bodyPart":"臀部","equipment":"マシン","recordType":"weight_reps","unilateral":false,"increment":5,"restSec":60,"swim":["kick"]},

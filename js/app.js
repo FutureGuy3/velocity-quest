@@ -1,7 +1,9 @@
-// 起動:データベースを開く → 初期データ → テーマ色 → ルーター開始 → Service Worker 登録
-import { initRepo, getSettings, getActiveWorkout, IS_PREVIEW } from './db/repo.js';
+// 起動:データベースを開く → 初期データ → テーマ色 → ログインと許可の確かめ → ルーター開始 → 同期 → Service Worker 登録
+import { initRepo, getSettings, getActiveWorkout, IS_PREVIEW, tidySeries } from './db/repo.js';
 import { seedIfNeeded } from './db/seed.js';
-import { route, fallback, startRouter } from './router.js';
+import { route, fallback, startRouter, navigate, currentRoute } from './router.js';
+import { authGate } from './ui/screens/account.js';
+import { startSync, onSyncChange } from './sync/sync.js';
 import { h, icon, mount, toast, applyAccent } from './ui/dom.js';
 import { renderHome } from './ui/screens/home.js';
 import { renderPlaceholder } from './ui/screens/placeholder.js';
@@ -14,6 +16,7 @@ import { renderHistory, renderHistoryDetail } from './ui/screens/history.js';
 import { renderTrialEdit } from './ui/screens/trialEdit.js';
 import { renderBodyweight } from './ui/screens/bodyweight.js';
 import { renderPool, renderPoolTime, renderSwimTab, renderSwimRoutineEdit } from './ui/screens/pool.js';
+import { renderTimeRecord } from './ui/screens/timeRecord.js';
 import { renderGuideIndex, renderGuideArticle } from './ui/screens/guide.js';
 
 /** テスト版だけ、画面の上に目立つ帯を出す(本番と見間違えないように) */
@@ -46,6 +49,7 @@ function registerRoutes() {
   route('/bodyweight', () => renderBodyweight());
   route('/pool/:id', (r) => renderPool(r));
   route('/pool/:id/time', (r) => renderPoolTime(r));
+  route('/pool/:id/record', (r) => renderTimeRecord(r));
   route('/swim', () => renderSwimTab());
   route('/guide', () => renderGuideIndex());
   route('/guide/:id', (r) => renderGuideArticle(r));
@@ -78,19 +82,35 @@ async function boot() {
     await initRepo();
     stage('初期データを確かめています');
     await seedIfNeeded();
+    await tidySeries();
     stage('設定を読み込んでいます');
     const settings = await getSettings();
     applyAccent(settings.accent);
-    stage('画面を出しています');
   } catch (err) {
     showFatal(err);
     return;
   }
+  // ログイン待ちの間も、新しい版を受け取れるようにする
+  registerServiceWorker();
+  let user;
+  try { user = await authGate(); } catch (err) { showFatal(err); return; }
+  if (!user) return;
+  stage('画面を出しています');
   registerRoutes();
   startRouter();
   window.__vqBooted = true; // index.html の起動の見張りに、起動できたことを知らせる
+  onSyncChange(refreshAfterSync);
+  startSync();
+}
 
-  registerServiceWorker();
+/** ほかの端末の記録を受け取ったら、見ているだけの画面を描き直す(入力中の画面・パネルを開いているときはそのまま) */
+const VIEW_ONLY = ['/home', '/workout', '/swim', '/metrics', '/history', '/bodyweight'];
+function refreshAfterSync(st) {
+  if (!st.changed) return;
+  const r = currentRoute();
+  if (!r || !VIEW_ONLY.includes(r.path)) return;
+  if (document.querySelector('.overlay, .sheet-backdrop') || document.activeElement?.matches?.('input, textarea, select')) return;
+  navigate(location.hash || '#/home', { replace: true });
 }
 
 // 新しい版が届いたら読み込み直す(1回目に開いたときから新しい版を見られるように)。

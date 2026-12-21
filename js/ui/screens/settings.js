@@ -8,6 +8,8 @@ import {
 } from '../../db/repo.js';
 import { parseNumber, fmt } from '../../domain/calc.js';
 import { back } from '../../router.js';
+import { accountSection, adminSection } from './account.js';
+import { currentUser } from '../../sync/cloud.js';
 
 const ACCENTS = [
   ['#FF6A1A', 'オレンジ'], ['#FFB020', 'イエロー'], ['#3DDC97', 'グリーン'], ['#4DA3FF', 'ブルー'],
@@ -98,20 +100,25 @@ export async function renderSettings() {
         run('merge');
         return;
       }
+      // ログインして同期しているときは「統合」だけ(置き換えても、クラウドの記録が戻ってくるため)
       actionSheet({
         title: '読み込み方を選んでください',
         actions: [
           { label: '統合(同じデータは新しい方を残す)', onSelect: () => run('merge') },
-          { label: '置き換え(この端末のデータを消す)', danger: true, onSelect: () => run('replace') },
+          currentUser() ? null : { label: '置き換え(この端末のデータを消す)', danger: true, onSelect: () => run('replace') },
         ],
       });
     },
   });
 
+  const adm = adminSection();
   mount(h('div', {},
     h('header', { class: 'topbar' },
       h('button', { class: 'icon-btn', 'aria-label': '戻る', onclick: () => back('/home') }, icon('back')),
       h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-h' }, '設定'))),
+
+    section('アカウントと同期', accountSection()),
+    adm ? section('管理者', adm) : null,
 
     section('テーマの色', h('div', { class: 'card' }, swatches)),
 
