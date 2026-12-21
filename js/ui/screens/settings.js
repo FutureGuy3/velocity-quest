@@ -4,12 +4,13 @@ import { openPicker } from '../components/picker.js';
 import { actionSheet } from '../components/overlay.js';
 import {
   counts, getDeviceId, IS_PREVIEW, getSettings, saveSettings, listGear, saveGear, deleteGear,
-  exportAll, importAll, localDate,
+  exportAll, importAll, overwriteAll, localDate,
 } from '../../db/repo.js';
 import { parseNumber, fmt } from '../../domain/calc.js';
 import { back } from '../../router.js';
 import { accountSection, adminSection } from './account.js';
 import { currentUser } from '../../sync/cloud.js';
+import { syncNow, syncState } from '../../sync/sync.js';
 
 const ACCENTS = [
   ['#FF6A1A', 'オレンジ'], ['#FFB020', 'イエロー'], ['#3DDC97', 'グリーン'], ['#4DA3FF', 'ブルー'],
@@ -100,12 +101,29 @@ export async function renderSettings() {
         run('merge');
         return;
       }
-      // ログインして同期しているときは「統合」だけ(置き換えても、クラウドの記録が戻ってくるため)
+      // ログインして同期しているときは「置き換え」の代わりに「上書き」(表を空にしても、クラウドの記録が戻ってくるため。0.56.0)
+      const overwrite = async () => {
+        if (!confirm('この端末とクラウドの記録を、ファイルの中身にそろえます。\nファイルにない記録は削除され、ほかの端末からも消えます。\n\n念のため、先に「書き出す」で今の記録を保存してください。続けますか?')) return;
+        if (!navigator.onLine) { toast('電波のある場所で行ってください'); return; }
+        try {
+          toast('クラウドの記録を受け取っています…');
+          await syncNow(); // クラウドにだけある記録も端末に入れてから、ファイルにそろえる
+          if (syncState().status !== 'done') { toast('同期できなかったので、上書きをやめました。電波のある場所でもう一度'); return; }
+          const rep = await overwriteAll(data);
+          const sum = (k) => Object.values(rep).reduce((s, r) => s + r[k], 0);
+          await syncNow();
+          toast(`上書きしました(追加 ${sum('added')}・更新 ${sum('updated')}・削除 ${sum('removed')}件)${syncState().status === 'done' ? '' : '。クラウドへは電波のあるときに送ります'}`);
+          const st = await getSettings(); applyAccent(st.accent);
+          renderSettings();
+        } catch (err) { toast(err.message); }
+      };
       actionSheet({
         title: '読み込み方を選んでください',
         actions: [
           { label: '統合(同じデータは新しい方を残す)', onSelect: () => run('merge') },
-          currentUser() ? null : { label: '置き換え(この端末のデータを消す)', danger: true, onSelect: () => run('replace') },
+          currentUser()
+            ? { label: '上書き(この端末とクラウドをファイルにそろえる)', danger: true, onSelect: overwrite }
+            : { label: '置き換え(この端末のデータを消す)', danger: true, onSelect: () => run('replace') },
         ],
       });
     },
