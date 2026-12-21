@@ -1639,7 +1639,8 @@ export async function exportSelected({ workoutIds = [], poolSessionIds = [], wit
  * mode = 'replace': 端末のデータを全部消してから読み込む
  * 戻り値:テーブルごとの { added, updated, skipped }
  */
-export async function importAll(data, { mode = 'merge' } = {}) {
+/** 読み込む前の確かめと、古い版のファイルを今の形に直す(importAll・overwriteAll で共通) */
+async function prepareBackup(data, mode) {
   if (!data || data.format !== BACKUP_FORMAT || typeof data.tables !== 'object') {
     throw new Error('Velocity Quest の書き出しファイルではありません');
   }
@@ -1661,6 +1662,11 @@ export async function importAll(data, { mode = 'merge' } = {}) {
   if (data.scope === 'selected' && mode !== 'merge') throw new Error('選んだ記録のファイルは「統合」でだけ読み込めます');
   // 版6・版7より前のファイルは、片側の方式・種目のメモ・スイム練習の形を直してから読み込む
   if ((data.schemaVersion || 1) < 7) data = { ...data, tables: migrateBackupTables(data.tables, data.schemaVersion || 1) };
+  return data;
+}
+
+export async function importAll(data, { mode = 'merge' } = {}) {
+  data = await prepareBackup(data, mode);
   const report = {};
   await db.transaction('rw', SYNC_TABLES.map((t) => db[t]), async () => {
     for (const t of SYNC_TABLES) {
@@ -1679,6 +1685,65 @@ export async function importAll(data, { mode = 'merge' } = {}) {
     }
   });
   await tidySeries(); // 前の版の書き出しも、今の系統の決まりでまとめる
+  notifyChange();
+  return report;
+}
+
+/**
+ * 上書き(0.56.0。ログインして同期しているとき用):この端末とクラウドを、ファイルの中身にそろえる。
+ * 「置き換え」のように表を空にすると、クラウドに残った記録が次の同期で戻ってくる。そこで、
+ * ・ファイルにない記録は削除の印(deleted: true)を付ける(クラウドとほかの端末にも削除が伝わる)
+ * ・ファイルの記録で、端末の版(updatedAt)と違うものは、今の時刻を付けて書く(クラウドの新しい版にも勝つ)
+ * ・同じ版のものはそのまま
+ * 呼ぶ前に同期を済ませておくこと(クラウドにだけある記録も、端末に来ていれば削除の対象になる)。
+ * 戻り値:テーブルごとの { added, updated, removed, skipped }
+ */
+/** キーの順をそろえた JSON(中の入れ子も) */
+function stableJson(v) {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
+}
+
+/** 記録の中身が同じか(版の時刻・端末・同期の印は比べない) */
+function sameContent(a, b) {
+  const norm = (o) => {
+    const { updatedAt, deviceId: _d, _dirty, ...rest } = o;
+    rest.deleted = rest.deleted === true;
+    return stableJson(rest);
+  };
+  return norm(a) === norm(b);
+}
+
+export async function overwriteAll(data) {
+  data = await prepareBackup(data, 'overwrite');
+  const report = {};
+  const t0 = nowIso();
+  await db.transaction('rw', SYNC_TABLES.map((t) => db[t]), async () => {
+    for (const t of SYNC_TABLES) {
+      const rows = Array.isArray(data.tables[t]) ? data.tables[t] : [];
+      const r = { added: 0, updated: 0, removed: 0, skipped: 0 };
+      const ids = new Set();
+      for (const raw of rows) {
+        if (!raw || !raw.id) { r.skipped++; continue; }
+        const row = clean(raw);
+        ids.add(row.id);
+        const cur = await db[t].get(row.id);
+        if (!cur) { await db[t].put(stamp(row, { touch: false })); r.added++; }
+        else if (sameContent(row, cur) === false) {
+          await db[t].put({ ...stamp(row, { touch: false }), updatedAt: t0, deviceId });
+          r.updated++;
+        } else r.skipped++;
+      }
+      for (const cur of await db[t].toArray()) {
+        if (ids.has(cur.id) || cur.deleted === true) continue;
+        await db[t].update(cur.id, { deleted: true, updatedAt: t0, deviceId });
+        r.removed++;
+      }
+      report[t] = r;
+    }
+  });
+  await tidySeries();
   notifyChange();
   return report;
 }
