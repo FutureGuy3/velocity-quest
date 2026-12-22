@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 22,
   "note": "最初から入れる種目。bodyPart と equipment は画面表示用の日本語。recordType は docs/design.md の記録の型のキー。unilateral=片側で行えるか。increment=重さの刻み(kg)。restSec=休憩の初期値(秒)。 swim=水泳の目的(start=スタート強化, turn=ターン強化, pull=プル強化, kick=キック強化)。",
   "exercises": [
     {"id":"chest-bb-bench","name":"バーベル・ベンチプレス","bodyPart":"胸","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120},
@@ -79,6 +79,7 @@
     {"id":"leg-bb-jump-squat","name":"バーベル・ジャンプスクワット","bodyPart":"脚","equipment":"バーベル","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":120,"swim":["start"]},
     {"id":"leg-smith-rdl","name":"スミス・ルーマニアンデッドリフト","bodyPart":"脚","equipment":"スミス","recordType":"weight_reps","unilateral":false,"increment":2.5,"restSec":180,"swim":["start"]},
     {"id":"leg-db-rdl","name":"ダンベル・ルーマニアンデッドリフト","bodyPart":"脚","equipment":"ダンベル","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":120,"swim":["start"]},
+    {"id":"leg-db-deadlift","name":"ダンベル・デッドリフト","bodyPart":"脚","equipment":"ダンベル","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":120,"swim":["start"]},
     {"id":"leg-smith-bulgarian","name":"スミス・ブルガリアンスクワット","bodyPart":"脚","equipment":"スミス","recordType":"weight_reps","unilateral":true,"increment":2.5,"restSec":120,"swim":["start"]},
     {"id":"leg-db-bulgarian","name":"ダンベル・ブルガリアンスクワット","bodyPart":"脚","equipment":"ダンベル","recordType":"weight_reps","unilateral":true,"increment":1,"restSec":120,"swim":["start"]},
     {"id":"leg-press","name":"レッグプレス","bodyPart":"脚","equipment":"マシン","recordType":"weight_reps","unilateral":true,"increment":5,"restSec":120,"swim":["start","turn"]},

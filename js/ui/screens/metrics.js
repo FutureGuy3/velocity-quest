@@ -2,8 +2,9 @@
 import { h, icon, mount, toast } from '../dom.js';
 import {
   listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials, listSeries,
-  getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights,
+  getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights, listExerciseIdsWithRecords,
 } from '../../db/repo.js';
+import { openOverlay } from '../components/overlay.js';
 import { openReorder } from '../components/reorder.js';
 import { compareSection, seriesSection } from './compare.js';
 import { openPicker } from '../components/picker.js';
@@ -95,19 +96,7 @@ export async function renderMetrics() {
       const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);
       const open = isOpen('progress');
       const progress = open ? await Promise.all(tracked.map((ex) => getExerciseProgress(ex.id))) : [];
-      async function addTracked() {
-        openPicker({
-          context: '推移を見る種目',
-          onDone: async (ids) => {
-            const skipped = ids.filter((id) => exMap.get(id)?.recordType === 'trials');
-            const cur = settings.trackedExercises || [];
-            const next = [...cur, ...ids.filter((id) => !cur.includes(id) && !skipped.includes(id))];
-            await saveSettings({ trackedExercises: next });
-            if (skipped.length) toast('試技の種目は「試技」の欄に出ています');
-            renderMetrics();
-          },
-        });
-      }
+      const addTracked = () => openTrackedPicker(settings.trackedExercises || [], exMap);
       async function untrack(id) {
         await saveSettings({ trackedExercises: (settings.trackedExercises || []).filter((x) => x !== id) });
         renderMetrics();
@@ -160,6 +149,68 @@ export async function renderMetrics() {
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: reorderSections }, icon('sort', 16), ' 欄の並べ替え')),
     parts.map((p, i) => h('div', { class: 'metrics-sec', 'data-sec': layout.order[i] }, p)),
   ), { showNav: true, navKey: 'metrics' });
+}
+
+/*
+ * 推移を見る種目を選ぶ(0.61.0、2026-12-22 依頼者の案):上にプリセットのチェックの一覧、下に「ほかの種目から選ぶ」(今までの一覧。記録のある種目が上)。
+ * チェックを外すと推移から外れる。「完了」で保存する(並びは今の順を保ち、増えた種目を後ろに足す)
+ */
+const TRACK_PRESETS = [
+  { title: 'プル', ids: ['back-pullup-weighted', 'back-pullup-bw', 'back-pullup-assist', 'back-machine-pulldown'] },
+  { title: 'スタート', ids: ['leg-trapbar-deadlift', 'leg-db-deadlift', 'leg-press'] },
+];
+
+async function openTrackedPicker(current, exMap) {
+  const recorded = new Set(await listExerciseIdsWithRecords());
+  const sel = new Set(current);
+  const extra = current.filter((id) => !TRACK_PRESETS.some((g) => g.ids.includes(id))); // プリセットにない、今出している種目
+  openOverlay({
+    title: '推移を見る種目',
+    render(api) {
+      const body = h('div', { class: 'form' });
+      const row = (id) => {
+        const ex = exMap.get(id);
+        if (!ex) return null;
+        const on = sel.has(id);
+        const flip = () => { if (on) sel.delete(id); else sel.add(id); draw(); };
+        return h('li', { class: `ex-item${on ? ' selected' : ''}` },
+          h('button', { class: 'info', type: 'button', onclick: flip },
+            h('span', { class: 'name' }, ex.name),
+            h('span', { class: 'meta' }, `${ex.equipment}`, recorded.has(id) ? h('span', { class: 'tag-mini accent' }, '記録あり') : h('span', { class: 'tag-mini' }, '記録なし'))),
+          h('button', { class: 'check-btn', type: 'button', 'aria-pressed': String(on), 'aria-label': on ? `${ex.name}を外す` : `${ex.name}を選ぶ`, onclick: flip },
+            icon(on ? 'check' : 'plus', 18, 2.8)));
+      };
+      const group = (title, ids) => (ids.length ? [h('h2', { class: 'month-head', style: { padding: '4px 0 0' } }, title), h('ul', { class: 'ex-list', style: { padding: '0' } }, ids.map(row))] : null);
+      const done = h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: async () => {
+        const next = [...current.filter((id) => sel.has(id)), ...[...sel].filter((id) => !current.includes(id))];
+        await saveSettings({ trackedExercises: next });
+        api.close();
+        renderMetrics();
+      } }, '完了');
+      function draw() {
+        body.replaceChildren(...[
+          h('p', { class: 'hint' }, 'チェックを入れた種目のベストの推移を出します。チェックを外すと推移から外れます(記録は消えません)。'),
+          TRACK_PRESETS.map((g) => group(g.title, g.ids.filter((id) => exMap.has(id)))),
+          group('そのほか', extra),
+          h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => openPicker({
+            context: '推移を見る種目', recordedIds: recorded,
+            onDone: (ids) => {
+              const skipped = ids.filter((id) => exMap.get(id)?.recordType === 'trials');
+              for (const id of ids) {
+                if (skipped.includes(id)) continue;
+                sel.add(id);
+                if (!TRACK_PRESETS.some((g) => g.ids.includes(id)) && !extra.includes(id)) extra.push(id);
+              }
+              if (skipped.length) toast('試技の種目は「試技」の欄に出ています');
+              draw();
+            },
+          }) }, '+ ほかの種目から選ぶ'),
+          done].flat(Infinity).filter(Boolean));
+      }
+      draw();
+      return body;
+    },
+  });
 }
 
 function goalRow(g, best, today) {

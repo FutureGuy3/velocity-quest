@@ -12,7 +12,10 @@ const PART_KEY = 'vq.picker.part';
  * single = true:1つだけ選ぶ(押したらすぐ onDone([id]))。種目を変えるときに使う
  * onRoutine(routineId):渡すと一番上に「ほかのルーティンから入れる」を出す(全種目をそのまま入れる。excludeRoutineId は一覧から外す)
  */
-export function openPicker({ mode = 'select', single = false, title = null, context = '', onDone, onRoutine = null, excludeRoutineId = null }) {
+/**
+ * recordedIds:記録のある種目の id の Set。渡すと、記録のある種目を上に出し「記録あり」の印を付ける(指標の推移を見る種目を選ぶとき。0.61.0)
+ */
+export function openPicker({ mode = 'select', single = false, title = null, context = '', onDone, onRoutine = null, excludeRoutineId = null, recordedIds = null }) {
   const manage = mode === 'manage';
   const st = {
     q: '',
@@ -65,6 +68,7 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
           includeHidden: manage && st.showHidden,
         });
         if (my !== seq) return;
+        if (recordedIds) rows.sort((a, b) => Number(recordedIds.has(b.id)) - Number(recordedIds.has(a.id))); // 記録のある種目を上に(その中の順はそのまま)
         const emptyText = st.part === 'fav' && !st.q.trim()
           ? 'お気に入りはまだありません。各種目の右の ☆ を押すと、ここに入ります。'
           : st.part === 'mine' && !st.q.trim() ? '自分で登録した種目はまだありません。下の「自分で種目を登録」から足せます。'
@@ -79,6 +83,7 @@ export function openPicker({ mode = 'select', single = false, title = null, cont
         const sel = st.selected.includes(ex.id);
         const meta = h('span', { class: 'meta' },
           `${ex.equipment} · ${recordTypeLabel(ex.recordType)}`,
+          recordedIds?.has(ex.id) ? h('span', { class: 'tag-mini accent' }, '記録あり') : null,
           ex.unilateral ? h('span', { class: 'tag-mini' }, '片側可') : null,
           (ex.swim || []).map((t) => h('span', { class: 'tag-mini swim' }, SWIM_TAGS[t])),
           ex.hidden ? h('span', { class: 'tag-mini' }, '非表示') : null,
