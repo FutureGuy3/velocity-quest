@@ -8,7 +8,6 @@ import {
 } from '../../db/repo.js';
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
-import { syncNow, syncState } from '../../sync/sync.js';
 import { openOverlay } from '../components/overlay.js';
 import { PRESET_GROUPS } from '../../domain/presets.js';
 import { openGuide } from './guide.js';
@@ -77,7 +76,6 @@ export async function renderHome() {
       h('div', { class: 'topbar-title' },
         h('span', { class: 'brand' }, 'VELOCITY QUEST', IS_PREVIEW ? h('span', { class: 'badge-test' }, 'テスト版') : null),
         h('span', { class: 'topbar-sub' }, formatDateJa(today))),
-      syncButton(),
       h('button', { class: 'icon-btn', 'aria-label': '設定', onclick: () => navigate('/settings') }, icon('settings'))),
 
     // 記録中があれば一番上に「再開」を出す
@@ -282,17 +280,4 @@ async function discard(w) {
   await deleteWorkout(w.id);
   toast('破棄しました');
   renderHome();
-}
-
-/** 今すぐ同期(0.63.0)。同期は起動のときとこのボタンだけなので、押しやすいホームに置く */
-function syncButton() {
-  const btn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': '今すぐ同期', onclick: async () => {
-    btn.disabled = true;
-    toast('同期しています…');
-    await syncNow();
-    btn.disabled = false;
-    const st = syncState();
-    toast(st.status === 'done' ? '同期しました' : st.status === 'offline' ? '電波がありません。つながったら同期します' : st.error || '同期できませんでした');
-  } }, icon('sync'));
-  return btn;
 }

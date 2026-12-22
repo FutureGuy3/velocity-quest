@@ -199,7 +199,7 @@ export function accountSection() {
     h('p', { class: 'label' }, 'ログイン中のアカウント'),
     h('p', { class: 'auth-email' }, userEmail(u)),
     line, err,
-    h('p', { class: 'hint' }, '同期するのは、アプリを開いたときと、同期ボタン(ホームの右上と、この下)を押したときです。それまでの記録はこのスマホに残っています。'),
+    h('p', { class: 'hint' }, '同期するのは、アプリを開いたときと、下の「今すぐ同期する」を押したときです。それまでの記録はこのスマホに残っています。'),
     h('button', { class: 'btn btn-light btn-block', type: 'button', onclick: () => { syncNow(); } }, '今すぐ同期する'),
     h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: async () => {
       if (!confirm('ログアウトしますか?このスマホの記録は消えません。次に使うときは、同じアカウントでログインしてください。')) return;
