@@ -94,7 +94,6 @@ function stamp(obj, { touch = true } = {}) {
 async function put(table, obj) {
   const rec = stamp(obj);
   await db[table].put(rec);
-  notifyChange();
   return rec;
 }
 
@@ -1724,7 +1723,6 @@ export async function importAll(data, { mode = 'merge' } = {}) {
     }
   });
   await tidySeries(); // 前の版の書き出しも、今の系統の決まりでまとめる
-  notifyChange();
   return report;
 }
 
@@ -1783,7 +1781,6 @@ export async function overwriteAll(data) {
     }
   });
   await tidySeries();
-  notifyChange();
   return report;
 }
 
@@ -1808,16 +1805,6 @@ function installDirtyHooks() {
       return { _dirty: 1 };
     });
   }
-}
-
-let changeListener = null;
-let changeTimer = null;
-/** 端末の記録が変わったら呼ぶ関数(同期の予約に使う) */
-export function setChangeListener(fn) { changeListener = fn; }
-function notifyChange() {
-  if (!changeListener) return;
-  clearTimeout(changeTimer);
-  changeTimer = setTimeout(() => { try { changeListener(); } catch (e) { console.error(e); } }, 0);
 }
 
 /** 送っていない記録(同期の印を外して返す) */
