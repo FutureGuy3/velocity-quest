@@ -761,6 +761,11 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .metrics-sec + .metrics-sec { border-top: 1px solid #1F1F23; margin-top: 10px; }
 .metrics-sec > .stack:last-child, .metrics-sec > .trial-card:last-child { margin-bottom: 4px; }
 .trial-head:empty { display: none; }
+/* 系統A・Bを選ぶパネル:「条件ごと」をたたむ見出しと、種目の説明(0.65.0) */
+.ex-list[hidden] { display: none; }
+.pick-fold { width: 100%; padding: 10px 20px 0; }
+.pick-fold h3 { font-size: 13px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.pick-hint { padding: 0 20px; }
 /* タイム系統の管理:距離+泳法の見出しと、中の系統(0.62.0) */
 .series-filter { padding: 0; }
 .series-group { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }

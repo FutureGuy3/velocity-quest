@@ -29,7 +29,12 @@ const SWIM_WEEK = [
 
 /* ---------- 候補と、その値の読み込み ---------- */
 
-async function candidates() {
+const G_EVENT = '練習タイム:距離・泳法でまとめる';
+const G_SERIES = '練習タイム:条件ごと';
+const G_EX = '種目';
+
+/** 選べるものの一覧。種目は、指標の「種目のベストの推移」に入れたものだけ(0.65.0 依頼者)。今選んでいる種目は、外したあとも出す */
+async function candidates(ov) {
   const exMap = await getExerciseMap();
   const out = [];
   const series = await listSeries();
@@ -44,11 +49,16 @@ async function candidates() {
     const x = normalizeConditions(a.conditions), y = normalizeConditions(b.conditions);
     return x.distance - y.distance || x.stroke.localeCompare(y.stroke);
   });
-  for (const [k, e] of evOrder) out.push({ type: 'event', id: k, name: eventName(e.conditions), sub: `${e.n}つの条件をまとめて(プール・計測などの違いは色分け)`, group: '練習タイム:距離・泳法でまとめる' });
-  for (const s of series) out.push({ type: 'series', id: s.id, name: s.name, sub: conditionsText(s.conditions), group: '練習タイム:条件ごと' });
-  for (const id of await listExerciseIdsWithRecords()) {
+  for (const [k, e] of evOrder) out.push({ type: 'event', id: k, name: eventName(e.conditions), sub: `${e.n}つの条件をまとめて(プール・計測などの違いは色分け)`, group: G_EVENT });
+  const evIndex = new Map(evOrder.map(([k], i) => [k, i])); // 条件ごとの系統も、上のまとまりと同じ順に
+  for (const s of [...series].sort((a, b) => evIndex.get(eventKey(a.conditions)) - evIndex.get(eventKey(b.conditions)))) out.push({ type: 'series', id: s.id, name: s.name, sub: conditionsText(s.conditions), group: G_SERIES });
+  const recorded = new Set(await listExerciseIdsWithRecords());
+  const tracked = (await getSettings()).trackedExercises || [];
+  const chosen = ov.items.filter((it) => it.type === 'exercise').map((it) => it.id);
+  for (const id of new Set([...tracked, ...chosen])) {
+    if (!recorded.has(id)) continue;
     const ex = exMap.get(id);
-    if (ex && ex.recordType !== 'trials') out.push({ type: 'exercise', id, name: ex.name, sub: scoreLabel(ex.recordType), group: '種目' });
+    if (ex && ex.recordType !== 'trials') out.push({ type: 'exercise', id, name: ex.name, sub: scoreLabel(ex.recordType), group: G_EX });
   }
   for (const ex of [...exMap.values()].filter((e) => e.recordType === 'trials')) {
     if ((await listTrials(ex.id)).length) out.push({ type: 'trial', id: ex.id, name: ex.name, sub: '試技の最高', group: '試技' });
@@ -272,7 +282,8 @@ export async function compareSection(rerender, { title = true } = {}) {
 
 /** 枠(A・B)に入れる系統を1つ選ぶ。もう一方の枠のものを選ぶと、A と B を入れ替える */
 async function chooseItem(ov, slot, save) {
-  const list = await candidates();
+  const list = await candidates(ov);
+  let seriesOpen = (await getSettings()).overlaySeriesOpen === true; // 「条件ごと」は数が多いので、ふだんはたたむ(開いた状態は覚える)
   const S = SLOTS[slot];
   const other = 1 - slot;
   const cur = ov.items[slot] ? keyOf(ov.items[slot]) : null;
@@ -292,10 +303,31 @@ async function chooseItem(ov, slot, save) {
         save({ items: items.slice(0, MAX_LINES), hidden: [] });
       };
       const groups = [...new Set(list.map((c) => c.group))];
+      if (!groups.includes(G_EX)) groups.splice(groups.filter((g) => g === G_EVENT || g === G_SERIES).length, 0, G_EX); // 種目が1つもなくても、出し方の案内を出す
+      const head = (g, rows, ul) => {
+        if (g !== G_SERIES) {
+          return [h('h3', { class: 'month-head' }, g),
+            g === G_EX ? h('p', { class: 'hint pick-hint' }, '指標の「種目のベストの推移」に入れた種目のうち、記録のあるものが出ます。') : null];
+        }
+        const inside = rows.some((c) => keyOf(c) === cur);
+        const ic = h('span', { class: 'fold-icon', 'aria-hidden': 'true' });
+        const btn = h('button', { type: 'button', class: 'fold-head pick-fold', onclick: () => {
+          seriesOpen = !seriesOpen;
+          show();
+          saveSettings({ overlaySeriesOpen: seriesOpen });
+        } }, h('h3', {}, g), h('span', { class: 'fold-sum' }, `${rows.length}系統${inside ? ' · 選択中あり' : ''}`), ic);
+        const show = () => {
+          ul.hidden = !seriesOpen;
+          ic.replaceChildren(icon(seriesOpen ? 'up' : 'down', 20));
+          btn.setAttribute('aria-expanded', String(seriesOpen));
+        };
+        show();
+        return [btn];
+      };
       return h('div', {},
-        ...groups.flatMap((g) => [
-          h('h3', { class: 'month-head' }, g),
-          h('ul', { class: 'ex-list' }, list.filter((c) => c.group === g).map((c) => {
+        ...groups.flatMap((g) => {
+          const rows = list.filter((c) => c.group === g);
+          const ul = h('ul', { class: 'ex-list' }, rows.map((c) => {
             const k = keyOf(c);
             const on = k === cur;
             const inOther = k === otherKey;
@@ -304,8 +336,9 @@ async function chooseItem(ov, slot, save) {
                 h('span', { class: 'name' }, c.name),
                 h('span', { class: 'meta' }, [c.sub, inOther ? `系統${SLOTS[other].name}に選んでいます(押すと入れ替え)` : ''].filter(Boolean).join(' · ') || null)),
               h('span', { class: 'check-btn', 'aria-hidden': 'true', 'aria-pressed': String(on) }, on ? icon('check', 18, 2.8) : inOther ? h('span', { class: 'slot-badge' }, SLOTS[other].name) : icon('plus', 18, 2.8)));
-          })),
-        ]),
+          }));
+          return [...head(g, rows, ul), rows.length ? ul : null];
+        }),
         list.length ? null : h('p', { class: 'empty' }, 'まだ選べる記録がありません。'));
     },
   });
