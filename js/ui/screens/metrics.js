@@ -109,6 +109,30 @@ function goalRow(g, best, today) {
       h('span', { class: 'num' }, t.days)));
 }
 
+const TRIAL_PAST_SHOWN = 5;          // 過去の記録は、ふだんはこの回数まで出す
+const trialPastOpen = new Set();     // 「すべて見る」を開いている種目(画面を描き直しても開いたまま)
+
+/** 試技の過去の記録。5回を超える分は「すべて見る」で開く */
+function trialPast(ex, past, d) {
+  const rows = past.map((r, i) => {
+    const s = trialStats(r.attempts);
+    return h('a', { href: `#/trial/${r.id}`, hidden: i >= TRIAL_PAST_SHOWN && !trialPastOpen.has(ex.id) },
+      h('span', {}, formatDateShort(r.date)), h('span', { class: 'num' }, `最高 ${d(s.best)} · 平均 ${d(s.average)}`));
+  });
+  const more = past.length - TRIAL_PAST_SHOWN;
+  if (more <= 0) return h('div', { class: 'trial-past' }, rows);
+  const label = () => (trialPastOpen.has(ex.id) ? `${TRIAL_PAST_SHOWN}回までに戻す` : `すべて見る(あと${more}回)`);
+  const btn = h('button', { class: 'link-btn trial-more', type: 'button', 'aria-expanded': String(trialPastOpen.has(ex.id)) }, label());
+  btn.onclick = () => {
+    const open = !trialPastOpen.has(ex.id);
+    if (open) trialPastOpen.add(ex.id); else trialPastOpen.delete(ex.id);
+    rows.forEach((a, i) => { if (i >= TRIAL_PAST_SHOWN) a.hidden = !open; });
+    btn.textContent = label();
+    btn.setAttribute('aria-expanded', String(open));
+  };
+  return h('div', { class: 'trial-past' }, rows, btn);
+}
+
 /** 試技の種目ごとの欄:最新の各試技、最高・平均、前回の平均、過去の記録 */
 function trialSection(ex, records) {
   const unit = ex.unit || '';
@@ -129,11 +153,7 @@ function trialSection(ex, records) {
       h('div', { class: 'cb' }, h('span', { class: 'k' }, '最高'), h('span', { class: 'num big' }, d(st.best))),
       h('div', { class: 'cb' }, h('span', { class: 'k' }, `平均(有効${st.validCount}本)`), h('span', { class: 'num big' }, d(st.average))),
       h('div', { class: 'cb' }, h('span', { class: 'k' }, '前回の平均'), h('span', { class: 'num' }, d(prevSt?.average)))) : null,
-    records.length > 1 ? h('div', { class: 'trial-past' },
-      records.slice(1, 6).map((r) => {
-        const s = trialStats(r.attempts);
-        return h('a', { href: `#/trial/${r.id}` }, h('span', {}, formatDateShort(r.date)), h('span', { class: 'num' }, `最高 ${d(s.best)} · 平均 ${d(s.average)}`));
-      })) : null,
+    records.length > 1 ? trialPast(ex, records.slice(1), d) : null,
     h('a', { class: 'btn btn-ghost btn-block', href: `#/trial/new?ex=${encodeURIComponent(ex.id)}` }, '+ 記録する'));
 }
 

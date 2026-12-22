@@ -399,6 +399,8 @@ body.overlay-open { overflow: hidden; }
 .trial-chip .v { font-family: var(--font-num); font-weight: 700; font-size: 18px; }
 .trial-past { display: flex; flex-direction: column; }
 .trial-past a { display: flex; justify-content: space-between; gap: 8px; min-height: var(--tap); align-items: center; border-top: 1px solid #1F1F23; color: var(--text-2); font-size: 13px; }
+.trial-past a[hidden] { display: none; }
+.trial-past .trial-more { justify-content: center; border-top: 1px solid #1F1F23; }
 
 /* ---- 設定 ---- */
 .swatches { display: flex; gap: 12px; }
