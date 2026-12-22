@@ -281,4 +281,3 @@ async function discard(w) {
   toast('破棄しました');
   renderHome();
 }
-

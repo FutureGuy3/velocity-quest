@@ -94,7 +94,6 @@ function stamp(obj, { touch = true } = {}) {
 async function put(table, obj) {
   const rec = stamp(obj);
   await db[table].put(rec);
-  notifyChange();
   return rec;
 }
 
@@ -1466,6 +1465,39 @@ export async function deleteSeriesWithTimes(id) {
   return times.length;
 }
 
+/**
+ * 系統のタイムが入っている記録(スイム練習・タイム記録)の一覧。新しい順。
+ * 戻り値 [{ id, kind: 'practice'|'times', date, name, count, best, href }](0.59.0:系統を消す・まとめる前に中身を確かめるため)
+ */
+export async function listSeriesSessions(seriesId) {
+  const times = (await db.swimTimes.where('seriesId').equals(seriesId).toArray()).filter(alive);
+  const bySession = new Map();
+  for (const t of times) {
+    if (!bySession.has(t.sessionId)) bySession.set(t.sessionId, []);
+    bySession.get(t.sessionId).push(t);
+  }
+  const sessions = await db.poolSessions.bulkGet([...bySession.keys()].filter(Boolean));
+  const routineIds = [...new Set(sessions.filter(Boolean).map((s) => s.routineId).filter(Boolean))];
+  const routines = new Map((await db.routines.bulkGet(routineIds)).filter(Boolean).map((r) => [r.id, r]));
+  const out = [];
+  for (const [sid, list] of bySession) {
+    const s = sessions.find((x) => x && x.id === sid);
+    const valid = list.filter((t) => t.valid !== false && Number.isFinite(t.seconds));
+    const best = valid.length ? Math.min(...valid.map((t) => t.seconds)) : null;
+    if (!s || !alive(s)) {
+      out.push({ id: sid || '', kind: 'missing', date: list[0]?.date || '', name: '記録が見つかりません(削除した練習のタイム)', count: list.length, best, href: null });
+      continue;
+    }
+    const times = s.kind === 'times';
+    const base = times ? 'タイム記録' : (routines.get(s.routineId)?.name || 'スイム練習');
+    out.push({
+      id: s.id, kind: times ? 'times' : 'practice', date: s.date, name: s.memo ? `${base} · ${s.memo}` : base,
+      count: list.length, best, href: times ? `#/pool/${s.id}/record` : `#/pool/${s.id}`,
+    });
+  }
+  return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+
 /** 系統で使っているところ(タイムの本数と、使っている目標の名前) */
 export async function seriesUsage(id) {
   const goals = (await db.goals.toArray()).filter((g) => alive(g) && g.metric?.type === 'series' && g.metric.seriesId === id);
@@ -1548,12 +1580,18 @@ export async function getSwimGoalTimes(m) {
 export async function getSeriesSummary(seriesId) {
   const prog = await getSeriesProgress(seriesId, 'best');
   const best = prog.reduce((m, p) => (m == null || p.value < m.value ? p : m), null);
-  return { sessions: prog.length, best, last: prog[prog.length - 1] || null };
+  // 本数・回数・最後に入れた日は、無効にしたタイムも数える(整理の判断に使うため)
+  const rows = (await db.swimTimes.where('seriesId').equals(seriesId).toArray()).filter(alive);
+  return {
+    sessions: prog.length, best, last: prog[prog.length - 1] || null,
+    timeCount: rows.length, sessionCount: new Set(rows.map((t) => t.sessionId)).size,
+    lastDate: rows.reduce((m, t) => ((t.date || '') > m ? t.date : m), ''),
+  };
 }
 
 /** 練習とプール練習を合わせた履歴(新しい順) */
 export async function listHistory() {
-  const gym = (await listWorkouts({ includeSwimParts: false })).map((w) => ({ kind: 'gym', date: w.date, startedAt: w.startedAt, item: w }));
+  const gym = (await listWorkouts({ includeSwimParts: false, limit: Infinity })).map((w) => ({ kind: 'gym', date: w.date, startedAt: w.startedAt, item: w }));
   const pool = (await listPoolSessions()).map((s) => ({ kind: 'pool', date: s.date, startedAt: s.startedAt, item: s }));
   return [...gym, ...pool].sort((a, b) => b.date.localeCompare(a.date) || (b.startedAt || '').localeCompare(a.startedAt || ''));
 }
@@ -1685,7 +1723,6 @@ export async function importAll(data, { mode = 'merge' } = {}) {
     }
   });
   await tidySeries(); // 前の版の書き出しも、今の系統の決まりでまとめる
-  notifyChange();
   return report;
 }
 
@@ -1744,7 +1781,6 @@ export async function overwriteAll(data) {
     }
   });
   await tidySeries();
-  notifyChange();
   return report;
 }
 
@@ -1769,16 +1805,6 @@ function installDirtyHooks() {
       return { _dirty: 1 };
     });
   }
-}
-
-let changeListener = null;
-let changeTimer = null;
-/** 端末の記録が変わったら呼ぶ関数(同期の予約に使う) */
-export function setChangeListener(fn) { changeListener = fn; }
-function notifyChange() {
-  if (!changeListener) return;
-  clearTimeout(changeTimer);
-  changeTimer = setTimeout(() => { try { changeListener(); } catch (e) { console.error(e); } }, 0);
 }
 
 /** 送っていない記録(同期の印を外して返す) */

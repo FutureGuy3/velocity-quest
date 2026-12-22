@@ -399,6 +399,8 @@ body.overlay-open { overflow: hidden; }
 .trial-chip .v { font-family: var(--font-num); font-weight: 700; font-size: 18px; }
 .trial-past { display: flex; flex-direction: column; }
 .trial-past a { display: flex; justify-content: space-between; gap: 8px; min-height: var(--tap); align-items: center; border-top: 1px solid #1F1F23; color: var(--text-2); font-size: 13px; }
+.trial-past a[hidden] { display: none; }
+.trial-past .trial-more { justify-content: center; border-top: 1px solid #1F1F23; }
 
 /* ---- 設定 ---- */
 .swatches { display: flex; gap: 12px; }
@@ -750,6 +752,28 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .bw-form-note .link-btn { flex-shrink: 0; }
 .bw-form-note .link-btn[hidden] { display: none; }
 .section-head .row { display: flex; align-items: center; }
+/* 指標の画面の欄の見出し(0.60.0):左を押すとたたむ/開く */
+.metrics-head { align-items: center; gap: 12px; padding-top: 14px; padding-bottom: 6px; }
+.fold-head { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); min-width: 0; flex: 1; padding: 0; background: none; border: 0; color: var(--text); text-align: left; font: inherit; }
+.fold-head h2 { white-space: nowrap; }
+.fold-head .fold-sum { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fold-head .fold-icon { display: inline-flex; color: var(--text-2); flex-shrink: 0; }
+.metrics-sec + .metrics-sec { border-top: 1px solid #1F1F23; margin-top: 10px; }
+.metrics-sec > .stack:last-child, .metrics-sec > .trial-card:last-child { margin-bottom: 4px; }
+.trial-head:empty { display: none; }
+/* 系統A・Bを選ぶパネル:「条件ごと」をたたむ見出しと、種目の説明(0.65.0) */
+.ex-list[hidden] { display: none; }
+.pick-fold { width: 100%; padding: 10px 20px 0; }
+.pick-fold h3 { font-size: 13px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.pick-hint { padding: 0 20px; }
+/* タイム系統の管理:距離+泳法の見出しと、中の系統(0.62.0) */
+.series-filter { padding: 0; }
+.series-group { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.series-event { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 14px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }
+.series-event .name { font-size: 15px; font-weight: 700; flex: 1; min-width: 0; }
+.series-event .fold-sum { font-size: 12px; color: var(--text-2); }
+.series-list .series-row { width: 100%; text-align: left; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.series-tags { display: flex; gap: 6px; margin-top: 2px; }
 .sort-btn { min-width: var(--tap); justify-content: center; }
 
 /* ---- スイム:全力泳の目安秒数(AO のときだけ。枠で目立たせる)・テンポ ---- */
@@ -849,3 +873,10 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .pt-list.hist .more { font-size: 12px; color: var(--muted); }
 .block-sum { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .series-tools { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.series-sessions { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 4px; }
+.series-sessions .ss-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 16px; gap: 8px; align-items: center; min-height: var(--tap); padding: 6px 12px; background: none; border: 0; border-top: 1px solid #1F1F23; color: var(--text); text-align: left; font: inherit; font-size: 13px; width: 100%; }
+.series-sessions .ss-row:first-child { border-top: 0; }
+.series-sessions .ss-date { color: var(--text-2); }
+.series-sessions .ss-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.series-sessions .ss-num { color: var(--text-2); }
+.series-sessions .go { color: var(--faint); display: inline-flex; }

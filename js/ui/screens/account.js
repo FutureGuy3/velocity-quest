@@ -7,7 +7,7 @@ import {
   initCloud, currentUser, onUserChange, userEmail, signInGoogle, takeOwnRedirectError, signInEmulator, signOutCloud, checkAccess, EMULATOR, ENV,
   listAllowlist, addAllowed, removeAllowed, listUsers, readUserTables,
 } from '../../sync/cloud.js';
-import { linkedUid, stopSync, syncNow, syncState, onSyncChange } from '../../sync/sync.js';
+import { linkedUid, stopSync, syncNow, syncState, onSyncChange, refreshPending } from '../../sync/sync.js';
 
 const META_ALLOWED = 'auth.allowedUid'; // 許可を確かめたアカウント(電波がなくても入れるように覚えておく)
 const META_ADMIN = 'auth.admin';
@@ -194,10 +194,12 @@ export function accountSection() {
     line.textContent = syncLine(st);
     err.textContent = errText(st);
   });
+  setTimeout(() => refreshPending().catch(console.error), 0); // 画面に出たあとで、送っていない件数を数え直す
   return h('div', { class: 'card stack' },
     h('p', { class: 'label' }, 'ログイン中のアカウント'),
     h('p', { class: 'auth-email' }, userEmail(u)),
     line, err,
+    h('p', { class: 'hint' }, '同期するのは、アプリを開いたときと、下の「今すぐ同期する」を押したときです。それまでの記録はこのスマホに残っています。'),
     h('button', { class: 'btn btn-light btn-block', type: 'button', onclick: () => { syncNow(); } }, '今すぐ同期する'),
     h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: async () => {
       if (!confirm('ログアウトしますか?このスマホの記録は消えません。次に使うときは、同じアカウントでログインしてください。')) return;

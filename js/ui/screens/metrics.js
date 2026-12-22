@@ -1,97 +1,216 @@
 // 指標と目標:目標の一覧、選んだ種目のベストの推移、試技(飛び込み水平速度・立ち幅跳び・垂直跳び)
-import { h, icon, foldToggle, mount, toast } from '../dom.js';
+import { h, icon, mount, toast } from '../dom.js';
 import {
-  listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials,
-  getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights,
+  listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials, listSeries,
+  getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights, listExerciseIdsWithRecords,
 } from '../../db/repo.js';
+import { openOverlay } from '../components/overlay.js';
 import { openReorder } from '../components/reorder.js';
 import { compareSection, seriesSection } from './compare.js';
 import { openPicker } from '../components/picker.js';
 import { actionSheet } from '../components/overlay.js';
 import { formatSet } from '../setFormat.js';
 import { trialStats, fmt, fmtTrial } from '../../domain/calc.js';
-import { formatDateShort } from '../dom.js';
+import { formatDateShort, formatDateAuto } from '../dom.js';
 import { goalTexts } from '../goalFormat.js';
 
-/** 「タイム系統の管理」(名前・色・まとめる・削除。0.55.0 で「配色変更」から改名)を出すか(普段は使わないので既定は隠す。アプリを開いている間は覚えておく。スイムタブ・ジムタブの ∨ と同じ) */
-let seriesColorsOpen = false;
+/*
+ * 指標の画面の欄(0.60.0、2026-12-22 依頼者):欄ごとにたためる(見出しと件数だけになる)、欄の順番を変えられる。
+ * たたんだ欄と順番は設定(metricsLayout)に保存し、アプリを開き直しても保つ(ほかの端末にも届く)。
+ * たたんだ欄の中身は作らない(画面が軽くなる)
+ */
+const SECTIONS = [
+  ['goals', '目標'], ['compare', '推移を重ねて見る'], ['series', 'タイム系統の管理'],
+  ['progress', '種目のベストの推移'], ['bodyweight', '体重'], ['trials', '試技'],
+];
+const DEFAULT_FOLDED = ['series']; // タイム系統の管理はふだん使わないので、最初はたたんでおく(前の版と同じ)
+
+export function metricsLayout(settings) {
+  const l = settings.metricsLayout || {};
+  const keys = SECTIONS.map(([k]) => k);
+  const saved = (l.order || []).filter((k) => keys.includes(k));
+  return { order: [...saved, ...keys.filter((k) => !saved.includes(k))], folded: new Set(Array.isArray(l.folded) ? l.folded : DEFAULT_FOLDED) };
+}
+
+/** 欄の見出し:左(名前・件数・∨)を押すとたたむ/開く。右は開いているときだけ出す操作 */
+function sectionHead(title, summary, open, onToggle, actions = null) {
+  return h('div', { class: 'section-head metrics-head' },
+    h('button', { type: 'button', class: 'fold-head', 'aria-expanded': String(open), 'aria-label': `${title}を${open ? 'たたむ' : '開く'}`, onclick: onToggle },
+      h('h2', {}, title),
+      summary ? h('span', { class: 'fold-sum' }, summary) : null,
+      h('span', { class: 'fold-icon', 'aria-hidden': 'true' }, icon(open ? 'up' : 'down', 20))),
+    open && actions ? actions : null);
+}
 
 export async function renderMetrics() {
   const today = localDate();
-  const goals = await listGoals();
-  const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
-  // 試技は 飛び込み水平速度 を最上段に(初期データの order の順)
-  const trialExercises = (await listExercises()).filter((e) => e.recordType === 'trials').sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  const trialSections = await Promise.all(trialExercises.map(async (ex) => trialSection(ex, await listTrials(ex.id))));
-  const bws = await listBodyweights();
-  const lastBw = bws[bws.length - 1];
-  const bwCard = h('a', { class: 'goal-row', href: '#/bodyweight' },
-    h('div', { class: 'info' },
-      h('span', { class: 'title' }, lastBw ? `${lastBw.kg.toFixed(1)}kg` : '記録なし'),
-      h('span', { class: 'sub' }, lastBw ? `${formatDateShort(lastBw.date)} · 記録 ${bws.length}日分` : 'ホームか、ここから記録できます')),
-    h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)));
-  const compare = await compareSection(renderMetrics);
-  // 系統があれば一覧(.stack)、なければ説明の文。説明の文だけ、ほかの欄と同じ余白の中に入れる
-  let seriesColors = seriesColorsOpen ? await seriesSection(renderMetrics) : null;
-  if (seriesColors && !seriesColors.classList.contains('stack')) seriesColors = h('div', { class: 'stack' }, seriesColors);
   const settings = await getSettings();
-  const exMap = await getExerciseMap();
-  const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);
-  const progress = await Promise.all(tracked.map((ex) => getExerciseProgress(ex.id)));
-
-  async function addTracked() {
-    openPicker({
-      context: '推移を見る種目',
-      onDone: async (ids) => {
-        const skipped = ids.filter((id) => exMap.get(id)?.recordType === 'trials');
-        const cur = settings.trackedExercises || [];
-        const next = [...cur, ...ids.filter((id) => !cur.includes(id) && !skipped.includes(id))];
-        await saveSettings({ trackedExercises: next });
-        if (skipped.length) toast('試技の種目は下の「試技」に出ています');
-        renderMetrics();
-      },
-    });
-  }
-  async function untrack(id) {
-    await saveSettings({ trackedExercises: (settings.trackedExercises || []).filter((x) => x !== id) });
+  const layout = metricsLayout(settings);
+  const isOpen = (k) => !layout.folded.has(k);
+  const toggle = (k) => async () => {
+    const folded = new Set(layout.folded);
+    if (folded.has(k)) folded.delete(k); else folded.add(k);
+    await saveSettings({ metricsLayout: { order: layout.order, folded: [...folded] } });
     renderMetrics();
-  }
+  };
+  const exMap = await getExerciseMap();
+
+  const build = {
+    async goals() {
+      const goals = await listGoals();
+      const pinned = goals.filter((g) => g.pinned).length;
+      const open = isOpen('goals');
+      const bests = open ? await Promise.all(goals.map((g) => getGoalBest(g))) : [];
+      return [
+        sectionHead('目標', goals.length ? `${goals.length}件${pinned ? `(ホームに${pinned})` : ''}` : 'なし', open, toggle('goals'),
+          h('div', { style: { display: 'flex', gap: '16px' } },
+            goals.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => openReorder({
+              title: '目標の並べ替え',
+              rows: goals.map((g) => ({ key: g.id, label: g.title, sub: g.pinned ? 'ホームに表示中' : 'ホームには出さない' })),
+              onDone: async (ids) => { await reorderGoals(ids); toast('並び順を保存しました(ホームの表示順も同じです)'); renderMetrics(); },
+            }) }, icon('sort', 16), ' 並べ替え') : null,
+            h('a', { class: 'link-btn', href: '#/goal/new' }, '+ 目標を作る'))),
+        open ? h('div', { class: 'stack' },
+          goals.length
+            ? goals.map((g, i) => goalRow(g, bests[i], today))
+            : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '目標はまだありません。「+ 目標を作る」から作れます。')) : null,
+      ];
+    },
+    async compare() {
+      const n = Math.min((settings.overlay?.items || []).length, 2);
+      const open = isOpen('compare');
+      return [
+        sectionHead('推移を重ねて見る', `${n} / 2 系統`, open, toggle('compare')),
+        open ? h('div', { class: 'stack' }, await compareSection(renderMetrics, { title: false })) : null,
+      ];
+    },
+    async series() {
+      const n = (await listSeries()).length;
+      const open = isOpen('series');
+      let body = open ? await seriesSection(renderMetrics) : null;
+      // 系統があれば一覧(.stack)、なければ説明の文。説明の文だけ、ほかの欄と同じ余白の中に入れる
+      if (body && !body.classList.contains('stack')) body = h('div', { class: 'stack' }, body);
+      return [sectionHead('タイム系統の管理', `${n}系統`, open, toggle('series')), body];
+    },
+    async progress() {
+      const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);
+      const open = isOpen('progress');
+      const progress = open ? await Promise.all(tracked.map((ex) => getExerciseProgress(ex.id))) : [];
+      const addTracked = () => openTrackedPicker(settings.trackedExercises || [], exMap);
+      async function untrack(id) {
+        await saveSettings({ trackedExercises: (settings.trackedExercises || []).filter((x) => x !== id) });
+        renderMetrics();
+      }
+      return [
+        sectionHead('種目のベストの推移', `${tracked.length}種目`, open, toggle('progress'),
+          h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加')),
+        open ? h('div', { class: 'stack' },
+          tracked.length
+            ? tracked.map((ex, i) => progressCard(ex, progress[i], () => actionSheet({
+              title: ex.name, actions: [{ label: '推移の一覧から外す', danger: true, onSelect: () => untrack(ex.id) }],
+            })))
+            : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '加重懸垂やルーマニアンデッドリフトなど、ベストの推移を見たい種目を「+ 種目を追加」で選んでください。')) : null,
+      ];
+    },
+    async bodyweight() {
+      const bws = await listBodyweights();
+      const lastBw = bws[bws.length - 1];
+      const open = isOpen('bodyweight');
+      return [
+        sectionHead('体重', lastBw ? `${lastBw.kg.toFixed(1)}kg` : '記録なし', open, toggle('bodyweight'), h('a', { class: 'link-btn', href: '#/bodyweight' }, '推移・一覧')),
+        open ? h('div', { class: 'stack' }, h('a', { class: 'goal-row', href: '#/bodyweight' },
+          h('div', { class: 'info' },
+            h('span', { class: 'title' }, lastBw ? `${lastBw.kg.toFixed(1)}kg` : '記録なし'),
+            h('span', { class: 'sub' }, lastBw ? `${formatDateShort(lastBw.date)} · 記録 ${bws.length}日分` : 'ホームか、ここから記録できます')),
+          h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)))) : null,
+      ];
+    },
+    async trials() {
+      // 試技は 飛び込み水平速度 を最上段に(初期データの order の順)
+      const trialExercises = (await listExercises()).filter((e) => e.recordType === 'trials').sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+      const open = isOpen('trials');
+      return [
+        sectionHead('試技', `${trialExercises.length}種目`, open, toggle('trials')),
+        open ? await Promise.all(trialExercises.map(async (ex) => trialSection(ex, await listTrials(ex.id)))) : null,
+      ];
+    },
+  };
+
+  const parts = await Promise.all(layout.order.map((k) => build[k]()));
+  const reorderSections = () => openReorder({
+    title: '欄の並べ替え',
+    rows: layout.order.map((k) => ({ key: k, label: SECTIONS.find(([x]) => x === k)[1], sub: layout.folded.has(k) ? 'たたんでいる' : '開いている' })),
+    onDone: async (keys) => { await saveSettings({ metricsLayout: { order: keys, folded: [...layout.folded] } }); toast('欄の順番を保存しました'); renderMetrics(); },
+  });
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
-      h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, '指標と目標'))),
-    h('div', { class: 'section-head', style: { paddingTop: '8px' } },
-      h('h2', {}, '目標'),
-      h('div', { style: { display: 'flex', gap: '16px' } },
-        goals.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => openReorder({
-          title: '目標の並べ替え',
-          rows: goals.map((g) => ({ key: g.id, label: g.title, sub: g.pinned ? 'ホームに表示中' : 'ホームには出さない' })),
-          onDone: async (ids) => { await reorderGoals(ids); toast('並び順を保存しました(ホームの表示順も同じです)'); renderMetrics(); },
-        }) }, icon('sort', 16), ' 並べ替え') : null,
-        h('a', { href: '#/goal/new' }, '+ 目標を作る'))),
-    h('div', { class: 'stack' },
-      goals.length
-        ? goals.map((g, i) => goalRow(g, bests[i], today))
-        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '目標はまだありません。「+ 目標を作る」から作れます。')),
-    h('div', { class: 'stack', style: { marginTop: '12px' } }, compare),
-    h('div', { class: 'section-head', style: { alignItems: 'center' } },
-      h('div', { class: 'topbar-title-row' }, h('h2', {}, 'タイム系統の管理'),
-        foldToggle({ open: seriesColorsOpen, label: 'タイム系統の管理', onToggle: () => { seriesColorsOpen = !seriesColorsOpen; renderMetrics(); } }))),
-    seriesColors,
-    h('div', { class: 'section-head' },
-      h('h2', {}, '種目のベストの推移'),
-      h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加')),
-    h('div', { class: 'stack' },
-      tracked.length
-        ? tracked.map((ex, i) => progressCard(ex, progress[i], () => actionSheet({
-          title: ex.name, actions: [{ label: '推移の一覧から外す', danger: true, onSelect: () => untrack(ex.id) }],
-        })))
-        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '加重懸垂やルーマニアンデッドリフトなど、ベストの推移を見たい種目を「+ 種目を追加」で選んでください。')),
-    h('div', { class: 'section-head' }, h('h2', {}, '体重'), h('a', { href: '#/bodyweight' }, '推移・一覧')),
-    h('div', { class: 'stack' }, bwCard),
-    h('div', { class: 'section-head' }, h('h2', {}, '試技')),
-    trialSections,
+      h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, '指標と目標')),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: reorderSections }, icon('sort', 16), ' 欄の並べ替え')),
+    parts.map((p, i) => h('div', { class: 'metrics-sec', 'data-sec': layout.order[i] }, p)),
   ), { showNav: true, navKey: 'metrics' });
+}
+
+/*
+ * 推移を見る種目を選ぶ(0.61.0、2026-12-22 依頼者の案):上にプリセットのチェックの一覧、下に「ほかの種目から選ぶ」(今までの一覧。記録のある種目が上)。
+ * チェックを外すと推移から外れる。「完了」で保存する(並びは今の順を保ち、増えた種目を後ろに足す)
+ */
+const TRACK_PRESETS = [
+  { title: 'プル', ids: ['back-pullup-weighted', 'back-pullup-bw', 'back-pullup-assist', 'back-machine-pulldown'] },
+  { title: 'スタート', ids: ['leg-trapbar-deadlift', 'leg-db-deadlift', 'leg-press'] },
+];
+
+async function openTrackedPicker(current, exMap) {
+  const recorded = new Set(await listExerciseIdsWithRecords());
+  const sel = new Set(current);
+  const extra = current.filter((id) => !TRACK_PRESETS.some((g) => g.ids.includes(id))); // プリセットにない、今出している種目
+  openOverlay({
+    title: '推移を見る種目',
+    render(api) {
+      const body = h('div', { class: 'form' });
+      const row = (id) => {
+        const ex = exMap.get(id);
+        if (!ex) return null;
+        const on = sel.has(id);
+        const flip = () => { if (on) sel.delete(id); else sel.add(id); draw(); };
+        return h('li', { class: `ex-item${on ? ' selected' : ''}` },
+          h('button', { class: 'info', type: 'button', onclick: flip },
+            h('span', { class: 'name' }, ex.name),
+            h('span', { class: 'meta' }, `${ex.equipment}`, recorded.has(id) ? h('span', { class: 'tag-mini accent' }, '記録あり') : h('span', { class: 'tag-mini' }, '記録なし'))),
+          h('button', { class: 'check-btn', type: 'button', 'aria-pressed': String(on), 'aria-label': on ? `${ex.name}を外す` : `${ex.name}を選ぶ`, onclick: flip },
+            icon(on ? 'check' : 'plus', 18, 2.8)));
+      };
+      const group = (title, ids) => (ids.length ? [h('h2', { class: 'month-head', style: { padding: '4px 0 0' } }, title), h('ul', { class: 'ex-list', style: { padding: '0' } }, ids.map(row))] : null);
+      const done = h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: async () => {
+        const next = [...current.filter((id) => sel.has(id)), ...[...sel].filter((id) => !current.includes(id))];
+        await saveSettings({ trackedExercises: next });
+        api.close();
+        renderMetrics();
+      } }, '完了');
+      function draw() {
+        body.replaceChildren(...[
+          h('p', { class: 'hint' }, 'チェックを入れた種目のベストの推移を出します。チェックを外すと推移から外れます(記録は消えません)。'),
+          TRACK_PRESETS.map((g) => group(g.title, g.ids.filter((id) => exMap.has(id)))),
+          group('そのほか', extra),
+          h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => openPicker({
+            context: '推移を見る種目', recordedIds: recorded,
+            onDone: (ids) => {
+              const skipped = ids.filter((id) => exMap.get(id)?.recordType === 'trials');
+              for (const id of ids) {
+                if (skipped.includes(id)) continue;
+                sel.add(id);
+                if (!TRACK_PRESETS.some((g) => g.ids.includes(id)) && !extra.includes(id)) extra.push(id);
+              }
+              if (skipped.length) toast('試技の種目は「試技」の欄に出ています');
+              draw();
+            },
+          }) }, '+ ほかの種目から選ぶ'),
+          done].flat(Infinity).filter(Boolean));
+      }
+      draw();
+      return body;
+    },
+  });
 }
 
 function goalRow(g, best, today) {
@@ -107,6 +226,37 @@ function goalRow(g, best, today) {
     h('div', { class: 'right' },
       h('span', { class: 'k' }, '期限まで'),
       h('span', { class: 'num' }, t.days)));
+}
+
+const PAST_SHOWN = 5;              // 過去の記録の一覧は、ふだんはこの回数まで出す
+const pastOpen = new Set();        // 「すべて見る」を開いている一覧(画面を描き直しても開いたまま)
+
+/**
+ * 過去の記録の一覧(行は新しい順)。PAST_SHOWN 回を超える分は「すべて見る(あと○回)」で開く。
+ * 一部だけ見せる一覧には、必ず全部を見る道を付ける(2026-12-22 依頼者)
+ */
+function pastList(key, rows) {
+  const isOpen = () => pastOpen.has(key);
+  rows.forEach((a, i) => { if (i >= PAST_SHOWN) a.hidden = !isOpen(); });
+  const more = rows.length - PAST_SHOWN;
+  if (more <= 0) return h('div', { class: 'trial-past' }, rows);
+  const label = () => (isOpen() ? `${PAST_SHOWN}回までに戻す` : `すべて見る(あと${more}回)`);
+  const btn = h('button', { class: 'link-btn trial-more', type: 'button', 'aria-expanded': String(isOpen()) }, label());
+  btn.onclick = () => {
+    if (isOpen()) pastOpen.delete(key); else pastOpen.add(key);
+    rows.forEach((a, i) => { if (i >= PAST_SHOWN) a.hidden = !isOpen(); });
+    btn.textContent = label();
+    btn.setAttribute('aria-expanded', String(isOpen()));
+  };
+  return h('div', { class: 'trial-past' }, rows, btn);
+}
+
+/** 試技の過去の記録 */
+function trialPast(ex, past, d) {
+  return pastList(`trial:${ex.id}`, past.map((r) => {
+    const s = trialStats(r.attempts);
+    return h('a', { href: `#/trial/${r.id}` }, h('span', {}, formatDateAuto(r.date)), h('span', { class: 'num' }, `最高 ${d(s.best)} · 平均 ${d(s.average)}`));
+  }));
 }
 
 /** 試技の種目ごとの欄:最新の各試技、最高・平均、前回の平均、過去の記録 */
@@ -129,11 +279,7 @@ function trialSection(ex, records) {
       h('div', { class: 'cb' }, h('span', { class: 'k' }, '最高'), h('span', { class: 'num big' }, d(st.best))),
       h('div', { class: 'cb' }, h('span', { class: 'k' }, `平均(有効${st.validCount}本)`), h('span', { class: 'num big' }, d(st.average))),
       h('div', { class: 'cb' }, h('span', { class: 'k' }, '前回の平均'), h('span', { class: 'num' }, d(prevSt?.average)))) : null,
-    records.length > 1 ? h('div', { class: 'trial-past' },
-      records.slice(1, 6).map((r) => {
-        const s = trialStats(r.attempts);
-        return h('a', { href: `#/trial/${r.id}` }, h('span', {}, formatDateShort(r.date)), h('span', { class: 'num' }, `最高 ${d(s.best)} · 平均 ${d(s.average)}`));
-      })) : null,
+    records.length > 1 ? trialPast(ex, records.slice(1), d) : null,
     h('a', { class: 'btn btn-ghost btn-block', href: `#/trial/new?ex=${encodeURIComponent(ex.id)}` }, '+ 記録する'));
 }
 
@@ -157,7 +303,7 @@ function progressCard(ex, rows, onMenu) {
   const best = rows.reduce((b, r) => (!b || r.score > b.score ? r : b), null);
   const last = rows[rows.length - 1];
   const first = rows[0];
-  const recent = rows.slice(-6).reverse();
+  const recent = rows.slice().reverse(); // 新しい順にすべて(ふだんは5回まで出し、残りは「すべて見る」)
   return h('section', { class: 'card trial-card', 'aria-label': `${ex.name}の推移` },
     h('div', { class: 'trial-head' },
       h('h2', {}, ex.name),
@@ -169,13 +315,12 @@ function progressCard(ex, rows, onMenu) {
         h('div', { class: 'cb' }, h('span', { class: 'k' }, '最初から'), h('span', { class: 'num' }, rows.length > 1 ? signed(last.score - first.score, sc) : '—'),
           h('span', { class: 'k' }, `${rows.length}回分`))),
       rows.length > 1 ? sparkline(rows) : null,
-      h('div', { class: 'trial-past' },
-        recent.map((r, i) => {
-          const prev = rows[rows.length - 1 - i - 1];
-          return h('a', { href: `#/history/${r.workoutId}` },
-            h('span', {}, formatDateShort(r.date), r === best ? h('span', { class: 'tag-mini accent', style: { marginLeft: '6px' } }, 'ベスト') : null),
-            h('span', { class: 'num' }, `${formatSet(ex.recordType, r.set)} → ${f(r.score)}${prev ? `(${signed(r.score - prev.score, sc)})` : ''}`));
-        })),
+      pastList(`progress:${ex.id}`, recent.map((r, i) => {
+        const prev = rows[rows.length - 1 - i - 1];
+        return h('a', { href: `#/history/${r.workoutId}` },
+          h('span', {}, formatDateAuto(r.date), r === best ? h('span', { class: 'tag-mini accent', style: { marginLeft: '6px' } }, 'ベスト') : null),
+          h('span', { class: 'num' }, `${formatSet(ex.recordType, r.set)} → ${f(r.score)}${prev ? `(${signed(r.score - prev.score, sc)})` : ''}`));
+      })),
     ] : h('p', { class: 'hint' }, 'まだ記録がありません。トレーニングで完了したセットから出します。'));
 }
 
@@ -188,7 +333,7 @@ function signed(d, sc) {
 /** 練習ごとのベストを結んだ小さな折れ線(複数の指標を重ねるグラフは段階2) */
 function sparkline(rows) {
   const W = 320, H = 64, P = 6;
-  const pts = rows.slice(-20);
+  const pts = rows; // 全期間(0.58.0。前は直近20回だけだった)
   const vals = pts.map((r) => r.score);
   const min = Math.min(...vals), max = Math.max(...vals);
   const span = max - min || 1;
@@ -197,8 +342,8 @@ function sparkline(rows) {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('class', 'sparkline');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `直近${pts.length}回のベストの推移`);
+  svg.setAttribute('aria-label', `${pts.length}回分のベストの推移`);
   svg.innerHTML = `<polyline points="${xy.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`
-    + xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="var(--accent)"/>`).join('');
+    + (pts.length <= 40 ? xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="var(--accent)"/>`).join('') : ''); // 点が多いと潰れるので線だけ
   return svg;
 }

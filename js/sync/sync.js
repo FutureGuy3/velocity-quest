@@ -1,21 +1,28 @@
 // 同期:端末(IndexedDB)が主で、クラウドは写し。
 // 1回の同期 = 表ごとに「受け取る(前回より後にクラウドに届いた記録)」→「送る(_dirty の記録)」。
 // 同じ記録は updatedAt が新しい方を残す。削除は deleted: true の記録として伝わる。
+// 同期するとき(0.63.0、2026-12-22 依頼者):アプリを起動したとき(30分以上たって戻ったときも起動とみなす)と、設定の「今すぐ同期する」を押したときだけ。
+// 記録は端末に残り、送っていない記録には _dirty の印が付いているので、急に閉じても次の起動で送られる。
 import {
-  getMeta, setMeta, listDirtyRows, markClean, markAllDirty, applyRemoteRows, countDirty, setChangeListener, tidySeries,
+  getMeta, setMeta, listDirtyRows, markClean, markAllDirty, applyRemoteRows, countDirty, tidySeries,
 } from '../db/repo.js';
 import { SYNC_TABLES } from '../db/schema.js';
 import { currentUser, pullRows, pushRows, touchProfile, ENV } from './cloud.js';
 
 const META_UID = `sync.${ENV}.uid`;          // この端末の記録がつながっているアカウント
 const META_CURSOR = (t) => `sync.${ENV}.cursor.${t}`; // 表ごとの「ここまで受け取った」サーバーの時刻(ミリ秒)
+const META_SETTLED = (t) => `sync.${ENV}.settled.${t}`; // その「ここまで」より前の記録は、もう遅れて届かないと確かめた印
 const META_LAST = `sync.${ENV}.lastAt`;      // 最後に同期できた時刻(ISO)
 const OVERLAP_MS = 60 * 1000;                // 受け取りは1分さかのぼる(届く順のずれに備える。同じ記録は入れ直さない)
+// 最後の記録が届いてから10分以上たって読み終えたら、もう遅れて届く記録はないので、次からはさかのぼらない(端末の時計の数分のずれも見込む)。
+// これがないと、まとめて届いた記録(初回の送信・上書きなど)を、同期のたびに全部読み直して1日の上限に達する(0.62.0 まで)
+const SETTLE_MS = 10 * 60 * 1000;
+const RESUME_MS = 30 * 60 * 1000;            // これ以上たって戻ったら、起動と同じに扱う
 
 let enabled = false;
 let running = null;
-let again = false;
-let timer = null;
+let next = null; // 同期中に頼まれた、次の1回
+let lastTryAt = 0;
 const state = { status: 'idle', lastAt: null, error: '', pending: 0 };
 const listeners = new Set();
 
@@ -31,32 +38,28 @@ export async function startSync() {
   if (enabled) return;
   enabled = true;
   state.lastAt = (await getMeta(META_LAST)) || null;
-  setChangeListener(() => schedule(15000));
-  window.addEventListener('online', () => schedule(1000));
+  // 起動のときに電波がなかったら、つながったときに行う
+  window.addEventListener('online', () => { if (state.status === 'offline') syncNow(); });
   document.addEventListener('visibilitychange', () => {
-    // 閉じる・別のアプリに移る前に送る。戻ってきたら受け取る
-    schedule(document.visibilityState === 'hidden' ? 0 : 1000);
+    if (document.visibilityState === 'visible' && Date.now() - lastTryAt >= RESUME_MS) syncNow();
   });
-  setInterval(() => schedule(0), 5 * 60 * 1000);
   syncNow();
 }
 
-export function stopSync() { enabled = false; clearTimeout(timer); }
+export function stopSync() { enabled = false; }
 
-function schedule(ms) {
-  if (!enabled) return;
-  clearTimeout(timer);
-  timer = setTimeout(() => syncNow(), ms);
-}
+/** 送っていない記録の件数を数え直す(設定の画面に出すとき) */
+export async function refreshPending() { state.pending = await countDirty(); emit(); }
 
-/** すぐに同期する。同期中に呼ばれたら、終わったあとにもう1回 */
+/** すぐに同期する。同期中に呼ばれたら、終わったあとにもう1回行い、その終わりまで待つ */
 export function syncNow() {
   if (!enabled) return Promise.resolve(false);
-  if (running) { again = true; return running; }
-  running = run().finally(() => {
-    running = null;
-    if (again) { again = false; schedule(500); }
-  });
+  if (running) {
+    next ??= running.catch(() => {}).then(() => { next = null; return syncNow(); });
+    return next;
+  }
+  lastTryAt = Date.now();
+  running = run().finally(() => { running = null; });
   return running;
 }
 
@@ -71,16 +74,21 @@ async function run() {
     const first = (await getMeta(META_UID)) !== user.uid;
     if (first) {
       await markAllDirty();
-      for (const t of SYNC_TABLES) await setMeta(META_CURSOR(t), 0);
+      for (const t of SYNC_TABLES) { await setMeta(META_CURSOR(t), 0); await setMeta(META_SETTLED(t), false); }
     }
     for (const t of SYNC_TABLES) {
       const since = (await getMeta(META_CURSOR(t))) || 0;
+      const settled = (await getMeta(META_SETTLED(t))) === true;
+      const pulledAt = Date.now();
       let cursor = since;
-      await pullRows(user.uid, t, since ? since - OVERLAP_MS : 0, async (rows, maxMs) => {
+      // クラウドの時刻はミリ秒より細かいので、続きから読むときは1ミリ秒先から(最後の記録を読み直さない)
+      await pullRows(user.uid, t, !since ? 0 : settled ? since + 1 : since - OVERLAP_MS, async (rows, maxMs) => {
         changed += await applyRemoteRows(t, rows, { remoteWins: first });
         cursor = Math.max(cursor, maxMs);
       });
       if (cursor !== since) await setMeta(META_CURSOR(t), cursor);
+      const nowSettled = cursor > 0 && pulledAt - cursor >= SETTLE_MS;
+      if (nowSettled !== settled) await setMeta(META_SETTLED(t), nowSettled);
     }
     if (first) await setMeta(META_UID, user.uid);
     if (changed) await tidySeries(); // 古い版の端末から来た系統も、今の決まりでまとめる
@@ -99,6 +107,7 @@ async function run() {
     state.status = 'error';
     state.error = e?.code === 'permission-denied'
       ? '同期が許可されていません(許可の一覧から外れた可能性があります)'
+      : e?.code === 'resource-exhausted' ? 'クラウドの1日の上限に達しました。日本時間の17時ごろ(夏は16時ごろ)に戻ります。記録はこのスマホに残っています'
       : (navigator.onLine ? `同期できませんでした(${e?.code || e?.message || e})` : '電波がありません');
   }
   state.pending = await countDirty();

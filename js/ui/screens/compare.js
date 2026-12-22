@@ -1,14 +1,14 @@
 // 指標:推移を重ねて見る(系統A・Bの2つまで)と、練習タイムの系統の一覧
-import { h, icon, toast } from '../dom.js';
+import { h, icon, toast, formatDateAuto } from '../dom.js';
 import { openOverlay, actionSheet } from '../components/overlay.js';
 import { overlayChart, lineSwatch } from '../components/overlayChart.js';
 import {
   getSettings, saveSettings, listSeries, getSeriesProgress, getSeriesSummary, saveSeries, getExerciseMap,
-  seriesUsage, mergeSeries, deleteSeriesWithTimes,
+  seriesUsage, mergeSeries, deleteSeriesWithTimes, listSeriesSessions,
   listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
-import { toShape, toRate, changeOf, isSparse, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, normalizeConditions } from '../../domain/swim.js';
+import { toShape, toRate, changeOf, isSparse, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, seriesAutoName, normalizeConditions } from '../../domain/swim.js';
 import { fmtGoalValue } from '../goalFormat.js';
 
 export const MAX_LINES = 2;
@@ -29,7 +29,12 @@ const SWIM_WEEK = [
 
 /* ---------- 候補と、その値の読み込み ---------- */
 
-async function candidates() {
+const G_EVENT = '練習タイム:距離・泳法でまとめる';
+const G_SERIES = '練習タイム:条件ごと';
+const G_EX = '種目';
+
+/** 選べるものの一覧。種目は、指標の「種目のベストの推移」に入れたものだけ(0.65.0 依頼者)。今選んでいる種目は、外したあとも出す */
+async function candidates(ov) {
   const exMap = await getExerciseMap();
   const out = [];
   const series = await listSeries();
@@ -44,11 +49,16 @@ async function candidates() {
     const x = normalizeConditions(a.conditions), y = normalizeConditions(b.conditions);
     return x.distance - y.distance || x.stroke.localeCompare(y.stroke);
   });
-  for (const [k, e] of evOrder) out.push({ type: 'event', id: k, name: eventName(e.conditions), sub: `${e.n}つの条件をまとめて(プール・計測などの違いは色分け)`, group: '練習タイム:距離・泳法でまとめる' });
-  for (const s of series) out.push({ type: 'series', id: s.id, name: s.name, sub: conditionsText(s.conditions), group: '練習タイム:条件ごと' });
-  for (const id of await listExerciseIdsWithRecords()) {
+  for (const [k, e] of evOrder) out.push({ type: 'event', id: k, name: eventName(e.conditions), sub: `${e.n}つの条件をまとめて(プール・計測などの違いは色分け)`, group: G_EVENT });
+  const evIndex = new Map(evOrder.map(([k], i) => [k, i])); // 条件ごとの系統も、上のまとまりと同じ順に
+  for (const s of [...series].sort((a, b) => evIndex.get(eventKey(a.conditions)) - evIndex.get(eventKey(b.conditions)))) out.push({ type: 'series', id: s.id, name: s.name, sub: conditionsText(s.conditions), group: G_SERIES });
+  const recorded = new Set(await listExerciseIdsWithRecords());
+  const tracked = (await getSettings()).trackedExercises || [];
+  const chosen = ov.items.filter((it) => it.type === 'exercise').map((it) => it.id);
+  for (const id of new Set([...tracked, ...chosen])) {
+    if (!recorded.has(id)) continue;
     const ex = exMap.get(id);
-    if (ex && ex.recordType !== 'trials') out.push({ type: 'exercise', id, name: ex.name, sub: scoreLabel(ex.recordType), group: '種目' });
+    if (ex && ex.recordType !== 'trials') out.push({ type: 'exercise', id, name: ex.name, sub: scoreLabel(ex.recordType), group: G_EX });
   }
   for (const ex of [...exMap.values()].filter((e) => e.recordType === 'trials')) {
     if ((await listTrials(ex.id)).length) out.push({ type: 'trial', id: ex.id, name: ex.name, sub: '試技の最高', group: '試技' });
@@ -132,7 +142,7 @@ const SLOTS = [
   { name: 'B', side: 'right', sideLabel: '右の目盛り' },
 ];
 
-export async function compareSection(rerender) {
+export async function compareSection(rerender, { title = true } = {}) {
   const settings = await getSettings();
   const ov = { items: [], mode: 'shape', range: 180, rep: 'best', hidden: [], ...(settings.overlay || {}) };
   // 前の版(最大5つ)で選んでいた分は、最初の2つを A・B に
@@ -249,8 +259,8 @@ export async function compareSection(rerender) {
 
   return h('section', { class: 'card compare-card', 'aria-label': '推移を重ねて見る' },
     h('div', { class: 'trial-head' },
-      h('h2', {}, '推移を重ねて見る'),
-      h('span', { class: 'label' }, `${ov.items.length} / ${MAX_LINES} 系統`)),
+      title ? h('h2', {}, '推移を重ねて見る') : null,
+      title ? h('span', { class: 'label' }, `${ov.items.length} / ${MAX_LINES} 系統`) : null),
     seg(MODES.map((m) => [m.key, m.label]), ov.mode, (k) => save({ mode: k }), '表示方法'),
     h('p', { class: 'hint' }, MODES.find((m) => m.key === ov.mode).note, loaded.length ? ' グラフを押すと、近い点の日付と値が出ます(指でなぞると点が移ります)。' : ''),
     loaded.length ? overlayChart({ lines, axes, zeroLine: ov.mode === 'rate', label: `${loaded.map((d) => d.name).join('、')}の推移` })
@@ -272,7 +282,8 @@ export async function compareSection(rerender) {
 
 /** 枠(A・B)に入れる系統を1つ選ぶ。もう一方の枠のものを選ぶと、A と B を入れ替える */
 async function chooseItem(ov, slot, save) {
-  const list = await candidates();
+  const list = await candidates(ov);
+  let seriesOpen = (await getSettings()).overlaySeriesOpen === true; // 「条件ごと」は数が多いので、ふだんはたたむ(開いた状態は覚える)
   const S = SLOTS[slot];
   const other = 1 - slot;
   const cur = ov.items[slot] ? keyOf(ov.items[slot]) : null;
@@ -292,20 +303,43 @@ async function chooseItem(ov, slot, save) {
         save({ items: items.slice(0, MAX_LINES), hidden: [] });
       };
       const groups = [...new Set(list.map((c) => c.group))];
+      if (!groups.includes(G_EX)) groups.splice(groups.filter((g) => g === G_EVENT || g === G_SERIES).length, 0, G_EX); // 種目が1つもなくても、出し方の案内を出す
+      const head = (g, rows, ul) => {
+        if (g !== G_SERIES) {
+          return [h('h3', { class: 'month-head' }, g),
+            g === G_EX ? h('p', { class: 'hint pick-hint' }, '指標の「種目のベストの推移」に入れた種目のうち、記録のあるものが出ます。') : null];
+        }
+        const inside = rows.some((c) => keyOf(c) === cur);
+        const ic = h('span', { class: 'fold-icon', 'aria-hidden': 'true' });
+        const btn = h('button', { type: 'button', class: 'fold-head pick-fold', onclick: () => {
+          seriesOpen = !seriesOpen;
+          show();
+          saveSettings({ overlaySeriesOpen: seriesOpen });
+        } }, h('h3', {}, g), h('span', { class: 'fold-sum' }, `${rows.length}系統${inside ? ' · 選択中あり' : ''}`), ic);
+        const show = () => {
+          ul.hidden = !seriesOpen;
+          ic.replaceChildren(icon(seriesOpen ? 'up' : 'down', 20));
+          btn.setAttribute('aria-expanded', String(seriesOpen));
+        };
+        show();
+        return [btn];
+      };
       return h('div', {},
-        ...groups.flatMap((g) => [
-          h('h3', { class: 'month-head' }, g),
-          h('ul', { class: 'ex-list' }, list.filter((c) => c.group === g).map((c) => {
+        ...groups.flatMap((g) => {
+          const rows = list.filter((c) => c.group === g);
+          const ul = h('ul', { class: 'ex-list' }, rows.map((c) => {
             const k = keyOf(c);
             const on = k === cur;
             const inOther = k === otherKey;
+            const tap = () => (on ? api.close() : pick(c)); // 名前のところも、右の + も同じ動き
             return h('li', { class: `ex-item${on ? ' selected' : ''}` },
-              h('button', { class: 'info', type: 'button', onclick: () => (on ? api.close() : pick(c)) },
+              h('button', { class: 'info', type: 'button', onclick: tap },
                 h('span', { class: 'name' }, c.name),
                 h('span', { class: 'meta' }, [c.sub, inOther ? `系統${SLOTS[other].name}に選んでいます(押すと入れ替え)` : ''].filter(Boolean).join(' · ') || null)),
-              h('span', { class: 'check-btn', 'aria-hidden': 'true', 'aria-pressed': String(on) }, on ? icon('check', 18, 2.8) : inOther ? h('span', { class: 'slot-badge' }, SLOTS[other].name) : icon('plus', 18, 2.8)));
-          })),
-        ]),
+              h('button', { class: 'check-btn', type: 'button', 'aria-pressed': String(on), 'aria-label': `${c.name}を系統${S.name}に選ぶ`, onclick: tap }, on ? icon('check', 18, 2.8) : inOther ? h('span', { class: 'slot-badge' }, SLOTS[other].name) : icon('plus', 18, 2.8)));
+          }));
+          return [...head(g, rows, ul), rows.length ? ul : null];
+        }),
         list.length ? null : h('p', { class: 'empty' }, 'まだ選べる記録がありません。'));
     },
   });
@@ -313,25 +347,90 @@ async function chooseItem(ov, slot, save) {
 
 /* ---------- 練習タイムの系統の一覧(名前と色を変える) ---------- */
 
+/*
+ * 0.62.0(2026-12-22 依頼者「23もあって何が何だかわからない」):距離+泳法でまとめ、見出しを押すと中の系統が出る。
+ * 整理の候補 = 1回しか入れていない、または1年以上入れていない系統。大会公式は回数が少ないのが普通なので候補にしない。
+ * 開いた見出しと絞り込みは、アプリを開いている間だけ覚える
+ */
+const STALE_DAYS = 365;
+const openEvents = new Set();
+let onlyTidy = false;
+
+function tidyReasons(s, sum, today) {
+  if (normalizeConditions(s.conditions).timing === 'official') return [];
+  return [
+    sum.sessionCount <= 1 ? `${sum.sessionCount}回だけ` : null,
+    sum.lastDate && daysBetween(sum.lastDate, today) > STALE_DAYS ? '1年以上なし' : null,
+  ].filter(Boolean);
+}
+
 export async function seriesSection(rerender) {
   const series = await listSeries();
   if (!series.length) return h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'スイム練習やタイム記録でタイムを入れると、条件ごとに系統ができます。');
-  const sums = await Promise.all(series.map((s) => getSeriesSummary(s.id)));
-  return h('div', { class: 'stack' }, series.map((s, i) => h('button', {
-    type: 'button', class: 'goal-row', style: { textAlign: 'left', width: '100%' }, onclick: () => editSeries(s, rerender),
-    'aria-label': `${s.name} を開く(名前・色・まとめる・削除)`,
-  },
-  h('span', { class: 'series-dot', style: { background: s.color } }),
-  h('div', { class: 'info' },
-    h('span', { class: 'title' }, s.name),
-    h('span', { class: 'sub' }, conditionsText(s.conditions))),
-  h('div', { class: 'right' },
-    h('span', { class: 'k' }, `${sums[i].sessions}回 · ベスト`),
-    h('span', { class: 'num' }, sums[i].best ? formatSeconds(sums[i].best.value) : '—')))));
+  const today = localDate();
+  const rows = await Promise.all(series.map(async (s) => {
+    const sum = await getSeriesSummary(s.id);
+    return { s, sum, tidy: tidyReasons(s, sum, today) };
+  }));
+  const tidyCount = rows.filter((r) => r.tidy.length).length;
+  if (!tidyCount) onlyTidy = false;
+
+  // 距離の短い順、同じ距離は泳法の名前順。中は最後に入れた日の新しい順
+  const groups = new Map();
+  for (const r of rows) {
+    const k = eventKey(r.s.conditions);
+    if (!groups.has(k)) groups.set(k, { key: k, name: eventName(r.s.conditions), distance: normalizeConditions(r.s.conditions).distance, rows: [] });
+    groups.get(k).rows.push(r);
+  }
+  const sorted = [...groups.values()].sort((x, y) => x.distance - y.distance || x.name.localeCompare(y.name, 'ja'));
+  for (const g of sorted) g.rows.sort((x, y) => y.sum.lastDate.localeCompare(x.sum.lastDate));
+
+  const root = h('div', { class: 'stack' });
+  const seriesRow = ({ s, sum, tidy }) => {
+    const short = seriesShortName(s.conditions);
+    const renamed = s.name !== seriesAutoName(s.conditions); // 自分で付けた名前はそのまま出し、条件を下に添える
+    return h('button', {
+      type: 'button', class: 'goal-row series-row', onclick: () => editSeries(s, rerender),
+      'aria-label': `${s.name} を開く(名前・色・記録の一覧・まとめる・削除)`,
+    },
+    h('span', { class: 'series-dot', style: { background: s.color } }),
+    h('div', { class: 'info' },
+      h('span', { class: 'title' }, renamed ? s.name : short),
+      renamed ? h('span', { class: 'sub' }, short) : null,
+      h('span', { class: 'sub' }, `${sum.timeCount}本(${sum.sessionCount}回)${sum.lastDate ? ` · 最後 ${formatDateAuto(sum.lastDate)}` : ''}`),
+      tidy.length ? h('span', { class: 'series-tags' }, tidy.map((t) => h('span', { class: 'tag-mini' }, t))) : null),
+    h('div', { class: 'right' },
+      h('span', { class: 'k' }, 'ベスト'),
+      h('span', { class: 'num' }, sum.best ? formatSeconds(sum.best.value) : '—')));
+  };
+  function draw() {
+    root.replaceChildren(...[
+      tidyCount ? h('div', { class: 'chips series-filter', 'aria-label': '系統の絞り込み' },
+        [[false, `すべて ${rows.length}`], [true, `整理の候補 ${tidyCount}`]].map(([v, label]) => h('button', {
+          type: 'button', class: 'chip', 'aria-pressed': String(onlyTidy === v), onclick: () => { onlyTidy = v; draw(); },
+        }, label))) : null,
+      onlyTidy ? h('p', { class: 'hint' }, '1回だけ、または1年以上入れていない系統です(大会公式は除く)。押すと中の記録を確かめてから、まとめる・削除ができます。') : null,
+      ...sorted.map((g) => {
+        const list = onlyTidy ? g.rows.filter((r) => r.tidy.length) : g.rows;
+        if (!list.length) return null;
+        const open = onlyTidy || openEvents.has(g.key); // 候補だけを見るときは、はじめから開いておく
+        return h('div', { class: 'series-group' },
+          onlyTidy ? h('div', { class: 'series-event' }, h('span', { class: 'name' }, g.name), h('span', { class: 'fold-sum' }, `${list.length}系統`))
+            : h('button', {
+              type: 'button', class: 'series-event', 'aria-expanded': String(open),
+              onclick: () => { if (open) openEvents.delete(g.key); else openEvents.add(g.key); draw(); },
+            }, h('span', { class: 'name' }, g.name), h('span', { class: 'fold-sum' }, `${list.length}系統`), icon(open ? 'up' : 'down', 18)),
+          open ? h('div', { class: 'series-list' }, list.map(seriesRow)) : null);
+      }),
+    ].filter(Boolean));
+  }
+  draw();
+  return root;
 }
 
 async function editSeries(s, rerender) {
   const usage = await seriesUsage(s.id);
+  const sessions = await listSeriesSessions(s.id);
   openOverlay({
     title: 'タイム系統の管理',
     subtitle: conditionsText(s.conditions),
@@ -359,11 +458,31 @@ async function editSeries(s, rerender) {
       h('p', { class: 'hint' }, '条件は変えられません。条件が違うタイムは別の系統になります。'),
       h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, '保存'),
       h('div', { class: 'series-tools' },
-        h('p', { class: 'hint' }, `この系統のタイム:${usage.times}本${usage.goals.length ? ` · 目標「${usage.goals.join('」「')}」で使用中` : ''}`),
+        h('p', { class: 'hint' }, `この系統のタイム:${usage.times}本${sessions.length ? `(${sessions.length}回の記録)` : ''}${usage.goals.length ? ` · 目標「${usage.goals.join('」「')}」で使用中` : ''}`),
+        sessions.length ? h('div', { class: 'series-sessions', 'aria-label': 'この系統のタイムが入っている記録' },
+          sessions.map((x) => {
+            const inner = [
+              h('span', { class: 'ss-date' }, x.date ? formatDateAuto(x.date) : '—'),
+              h('span', { class: 'ss-name' }, x.name),
+              h('span', { class: 'ss-num num' }, `${x.count}本${x.best != null ? ` · ${formatSeconds(x.best)}` : ''}`),
+              x.href ? h('span', { class: 'go', 'aria-hidden': 'true' }, icon('forward', 16)) : null,
+            ];
+            if (!x.href) return h('div', { class: 'ss-row' }, inner);
+            return h('button', { type: 'button', class: 'ss-row', 'aria-label': `${x.date} ${x.name} を開く`, onclick: () => goFromOverlay(api, x.href) }, inner);
+          })) : null,
         h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => chooseMergeTarget(s, usage, api, rerender) }, 'ほかの系統へまとめる'),
         h('button', { class: 'btn btn-danger btn-block', type: 'button', onclick: () => askDeleteSeries(s, usage, api, rerender) }, '削除')));
     },
   });
+}
+
+/** パネルを閉じてから、ほかの画面へ移る(パネルが積んだ履歴を戻し終えてから移らないと、移った先がすぐ戻されるため) */
+function goFromOverlay(api, href) {
+  let done = false;
+  const go = () => { if (done) return; done = true; window.removeEventListener('popstate', go); location.hash = href; };
+  window.addEventListener('popstate', go);
+  api.close();
+  setTimeout(go, 400);
 }
 
 /** まとめる先を選ぶ(同じ距離・泳法の系統を上に) */
