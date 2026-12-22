@@ -1,7 +1,7 @@
 // 指標と目標:目標の一覧、選んだ種目のベストの推移、試技(飛び込み水平速度・立ち幅跳び・垂直跳び)
-import { h, icon, foldToggle, mount, toast } from '../dom.js';
+import { h, icon, mount, toast } from '../dom.js';
 import {
-  listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials,
+  listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials, listSeries,
   getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights,
 } from '../../db/repo.js';
 import { openReorder } from '../components/reorder.js';
@@ -13,84 +13,152 @@ import { trialStats, fmt, fmtTrial } from '../../domain/calc.js';
 import { formatDateShort, formatDateAuto } from '../dom.js';
 import { goalTexts } from '../goalFormat.js';
 
-/** 「タイム系統の管理」(名前・色・まとめる・削除。0.55.0 で「配色変更」から改名)を出すか(普段は使わないので既定は隠す。アプリを開いている間は覚えておく。スイムタブ・ジムタブの ∨ と同じ) */
-let seriesColorsOpen = false;
+/*
+ * 指標の画面の欄(0.60.0、2026-12-22 依頼者):欄ごとにたためる(見出しと件数だけになる)、欄の順番を変えられる。
+ * たたんだ欄と順番は設定(metricsLayout)に保存し、アプリを開き直しても保つ(ほかの端末にも届く)。
+ * たたんだ欄の中身は作らない(画面が軽くなる)
+ */
+const SECTIONS = [
+  ['goals', '目標'], ['compare', '推移を重ねて見る'], ['series', 'タイム系統の管理'],
+  ['progress', '種目のベストの推移'], ['bodyweight', '体重'], ['trials', '試技'],
+];
+const DEFAULT_FOLDED = ['series']; // タイム系統の管理はふだん使わないので、最初はたたんでおく(前の版と同じ)
+
+export function metricsLayout(settings) {
+  const l = settings.metricsLayout || {};
+  const keys = SECTIONS.map(([k]) => k);
+  const saved = (l.order || []).filter((k) => keys.includes(k));
+  return { order: [...saved, ...keys.filter((k) => !saved.includes(k))], folded: new Set(Array.isArray(l.folded) ? l.folded : DEFAULT_FOLDED) };
+}
+
+/** 欄の見出し:左(名前・件数・∨)を押すとたたむ/開く。右は開いているときだけ出す操作 */
+function sectionHead(title, summary, open, onToggle, actions = null) {
+  return h('div', { class: 'section-head metrics-head' },
+    h('button', { type: 'button', class: 'fold-head', 'aria-expanded': String(open), 'aria-label': `${title}を${open ? 'たたむ' : '開く'}`, onclick: onToggle },
+      h('h2', {}, title),
+      summary ? h('span', { class: 'fold-sum' }, summary) : null,
+      h('span', { class: 'fold-icon', 'aria-hidden': 'true' }, icon(open ? 'up' : 'down', 20))),
+    open && actions ? actions : null);
+}
 
 export async function renderMetrics() {
   const today = localDate();
-  const goals = await listGoals();
-  const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
-  // 試技は 飛び込み水平速度 を最上段に(初期データの order の順)
-  const trialExercises = (await listExercises()).filter((e) => e.recordType === 'trials').sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  const trialSections = await Promise.all(trialExercises.map(async (ex) => trialSection(ex, await listTrials(ex.id))));
-  const bws = await listBodyweights();
-  const lastBw = bws[bws.length - 1];
-  const bwCard = h('a', { class: 'goal-row', href: '#/bodyweight' },
-    h('div', { class: 'info' },
-      h('span', { class: 'title' }, lastBw ? `${lastBw.kg.toFixed(1)}kg` : '記録なし'),
-      h('span', { class: 'sub' }, lastBw ? `${formatDateShort(lastBw.date)} · 記録 ${bws.length}日分` : 'ホームか、ここから記録できます')),
-    h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)));
-  const compare = await compareSection(renderMetrics);
-  // 系統があれば一覧(.stack)、なければ説明の文。説明の文だけ、ほかの欄と同じ余白の中に入れる
-  let seriesColors = seriesColorsOpen ? await seriesSection(renderMetrics) : null;
-  if (seriesColors && !seriesColors.classList.contains('stack')) seriesColors = h('div', { class: 'stack' }, seriesColors);
   const settings = await getSettings();
-  const exMap = await getExerciseMap();
-  const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);
-  const progress = await Promise.all(tracked.map((ex) => getExerciseProgress(ex.id)));
-
-  async function addTracked() {
-    openPicker({
-      context: '推移を見る種目',
-      onDone: async (ids) => {
-        const skipped = ids.filter((id) => exMap.get(id)?.recordType === 'trials');
-        const cur = settings.trackedExercises || [];
-        const next = [...cur, ...ids.filter((id) => !cur.includes(id) && !skipped.includes(id))];
-        await saveSettings({ trackedExercises: next });
-        if (skipped.length) toast('試技の種目は下の「試技」に出ています');
-        renderMetrics();
-      },
-    });
-  }
-  async function untrack(id) {
-    await saveSettings({ trackedExercises: (settings.trackedExercises || []).filter((x) => x !== id) });
+  const layout = metricsLayout(settings);
+  const isOpen = (k) => !layout.folded.has(k);
+  const toggle = (k) => async () => {
+    const folded = new Set(layout.folded);
+    if (folded.has(k)) folded.delete(k); else folded.add(k);
+    await saveSettings({ metricsLayout: { order: layout.order, folded: [...folded] } });
     renderMetrics();
-  }
+  };
+  const exMap = await getExerciseMap();
+
+  const build = {
+    async goals() {
+      const goals = await listGoals();
+      const pinned = goals.filter((g) => g.pinned).length;
+      const open = isOpen('goals');
+      const bests = open ? await Promise.all(goals.map((g) => getGoalBest(g))) : [];
+      return [
+        sectionHead('目標', goals.length ? `${goals.length}件${pinned ? `(ホームに${pinned})` : ''}` : 'なし', open, toggle('goals'),
+          h('div', { style: { display: 'flex', gap: '16px' } },
+            goals.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => openReorder({
+              title: '目標の並べ替え',
+              rows: goals.map((g) => ({ key: g.id, label: g.title, sub: g.pinned ? 'ホームに表示中' : 'ホームには出さない' })),
+              onDone: async (ids) => { await reorderGoals(ids); toast('並び順を保存しました(ホームの表示順も同じです)'); renderMetrics(); },
+            }) }, icon('sort', 16), ' 並べ替え') : null,
+            h('a', { class: 'link-btn', href: '#/goal/new' }, '+ 目標を作る'))),
+        open ? h('div', { class: 'stack' },
+          goals.length
+            ? goals.map((g, i) => goalRow(g, bests[i], today))
+            : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '目標はまだありません。「+ 目標を作る」から作れます。')) : null,
+      ];
+    },
+    async compare() {
+      const n = Math.min((settings.overlay?.items || []).length, 2);
+      const open = isOpen('compare');
+      return [
+        sectionHead('推移を重ねて見る', `${n} / 2 系統`, open, toggle('compare')),
+        open ? h('div', { class: 'stack' }, await compareSection(renderMetrics, { title: false })) : null,
+      ];
+    },
+    async series() {
+      const n = (await listSeries()).length;
+      const open = isOpen('series');
+      let body = open ? await seriesSection(renderMetrics) : null;
+      // 系統があれば一覧(.stack)、なければ説明の文。説明の文だけ、ほかの欄と同じ余白の中に入れる
+      if (body && !body.classList.contains('stack')) body = h('div', { class: 'stack' }, body);
+      return [sectionHead('タイム系統の管理', `${n}系統`, open, toggle('series')), body];
+    },
+    async progress() {
+      const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);
+      const open = isOpen('progress');
+      const progress = open ? await Promise.all(tracked.map((ex) => getExerciseProgress(ex.id))) : [];
+      async function addTracked() {
+        openPicker({
+          context: '推移を見る種目',
+          onDone: async (ids) => {
+            const skipped = ids.filter((id) => exMap.get(id)?.recordType === 'trials');
+            const cur = settings.trackedExercises || [];
+            const next = [...cur, ...ids.filter((id) => !cur.includes(id) && !skipped.includes(id))];
+            await saveSettings({ trackedExercises: next });
+            if (skipped.length) toast('試技の種目は「試技」の欄に出ています');
+            renderMetrics();
+          },
+        });
+      }
+      async function untrack(id) {
+        await saveSettings({ trackedExercises: (settings.trackedExercises || []).filter((x) => x !== id) });
+        renderMetrics();
+      }
+      return [
+        sectionHead('種目のベストの推移', `${tracked.length}種目`, open, toggle('progress'),
+          h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加')),
+        open ? h('div', { class: 'stack' },
+          tracked.length
+            ? tracked.map((ex, i) => progressCard(ex, progress[i], () => actionSheet({
+              title: ex.name, actions: [{ label: '推移の一覧から外す', danger: true, onSelect: () => untrack(ex.id) }],
+            })))
+            : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '加重懸垂やルーマニアンデッドリフトなど、ベストの推移を見たい種目を「+ 種目を追加」で選んでください。')) : null,
+      ];
+    },
+    async bodyweight() {
+      const bws = await listBodyweights();
+      const lastBw = bws[bws.length - 1];
+      const open = isOpen('bodyweight');
+      return [
+        sectionHead('体重', lastBw ? `${lastBw.kg.toFixed(1)}kg` : '記録なし', open, toggle('bodyweight'), h('a', { class: 'link-btn', href: '#/bodyweight' }, '推移・一覧')),
+        open ? h('div', { class: 'stack' }, h('a', { class: 'goal-row', href: '#/bodyweight' },
+          h('div', { class: 'info' },
+            h('span', { class: 'title' }, lastBw ? `${lastBw.kg.toFixed(1)}kg` : '記録なし'),
+            h('span', { class: 'sub' }, lastBw ? `${formatDateShort(lastBw.date)} · 記録 ${bws.length}日分` : 'ホームか、ここから記録できます')),
+          h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)))) : null,
+      ];
+    },
+    async trials() {
+      // 試技は 飛び込み水平速度 を最上段に(初期データの order の順)
+      const trialExercises = (await listExercises()).filter((e) => e.recordType === 'trials').sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+      const open = isOpen('trials');
+      return [
+        sectionHead('試技', `${trialExercises.length}種目`, open, toggle('trials')),
+        open ? await Promise.all(trialExercises.map(async (ex) => trialSection(ex, await listTrials(ex.id)))) : null,
+      ];
+    },
+  };
+
+  const parts = await Promise.all(layout.order.map((k) => build[k]()));
+  const reorderSections = () => openReorder({
+    title: '欄の並べ替え',
+    rows: layout.order.map((k) => ({ key: k, label: SECTIONS.find(([x]) => x === k)[1], sub: layout.folded.has(k) ? 'たたんでいる' : '開いている' })),
+    onDone: async (keys) => { await saveSettings({ metricsLayout: { order: keys, folded: [...layout.folded] } }); toast('欄の順番を保存しました'); renderMetrics(); },
+  });
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
-      h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, '指標と目標'))),
-    h('div', { class: 'section-head', style: { paddingTop: '8px' } },
-      h('h2', {}, '目標'),
-      h('div', { style: { display: 'flex', gap: '16px' } },
-        goals.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => openReorder({
-          title: '目標の並べ替え',
-          rows: goals.map((g) => ({ key: g.id, label: g.title, sub: g.pinned ? 'ホームに表示中' : 'ホームには出さない' })),
-          onDone: async (ids) => { await reorderGoals(ids); toast('並び順を保存しました(ホームの表示順も同じです)'); renderMetrics(); },
-        }) }, icon('sort', 16), ' 並べ替え') : null,
-        h('a', { href: '#/goal/new' }, '+ 目標を作る'))),
-    h('div', { class: 'stack' },
-      goals.length
-        ? goals.map((g, i) => goalRow(g, bests[i], today))
-        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '目標はまだありません。「+ 目標を作る」から作れます。')),
-    h('div', { class: 'stack', style: { marginTop: '12px' } }, compare),
-    h('div', { class: 'section-head', style: { alignItems: 'center' } },
-      h('div', { class: 'topbar-title-row' }, h('h2', {}, 'タイム系統の管理'),
-        foldToggle({ open: seriesColorsOpen, label: 'タイム系統の管理', onToggle: () => { seriesColorsOpen = !seriesColorsOpen; renderMetrics(); } }))),
-    seriesColors,
-    h('div', { class: 'section-head' },
-      h('h2', {}, '種目のベストの推移'),
-      h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加')),
-    h('div', { class: 'stack' },
-      tracked.length
-        ? tracked.map((ex, i) => progressCard(ex, progress[i], () => actionSheet({
-          title: ex.name, actions: [{ label: '推移の一覧から外す', danger: true, onSelect: () => untrack(ex.id) }],
-        })))
-        : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '加重懸垂やルーマニアンデッドリフトなど、ベストの推移を見たい種目を「+ 種目を追加」で選んでください。')),
-    h('div', { class: 'section-head' }, h('h2', {}, '体重'), h('a', { href: '#/bodyweight' }, '推移・一覧')),
-    h('div', { class: 'stack' }, bwCard),
-    h('div', { class: 'section-head' }, h('h2', {}, '試技')),
-    trialSections,
+      h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, '指標と目標')),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: reorderSections }, icon('sort', 16), ' 欄の並べ替え')),
+    parts.map((p, i) => h('div', { class: 'metrics-sec', 'data-sec': layout.order[i] }, p)),
   ), { showNav: true, navKey: 'metrics' });
 }
 

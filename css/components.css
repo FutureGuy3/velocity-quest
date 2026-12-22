@@ -752,6 +752,15 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .bw-form-note .link-btn { flex-shrink: 0; }
 .bw-form-note .link-btn[hidden] { display: none; }
 .section-head .row { display: flex; align-items: center; }
+/* 指標の画面の欄の見出し(0.60.0):左を押すとたたむ/開く */
+.metrics-head { align-items: center; gap: 12px; padding-top: 14px; padding-bottom: 6px; }
+.fold-head { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); min-width: 0; flex: 1; padding: 0; background: none; border: 0; color: var(--text); text-align: left; font: inherit; }
+.fold-head h2 { white-space: nowrap; }
+.fold-head .fold-sum { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fold-head .fold-icon { display: inline-flex; color: var(--text-2); flex-shrink: 0; }
+.metrics-sec + .metrics-sec { border-top: 1px solid #1F1F23; margin-top: 10px; }
+.metrics-sec > .stack:last-child, .metrics-sec > .trial-card:last-child { margin-bottom: 4px; }
+.trial-head:empty { display: none; }
 .sort-btn { min-width: var(--tap); justify-content: center; }
 
 /* ---- スイム:全力泳の目安秒数(AO のときだけ。枠で目立たせる)・テンポ ---- */

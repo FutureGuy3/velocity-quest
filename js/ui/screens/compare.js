@@ -132,7 +132,7 @@ const SLOTS = [
   { name: 'B', side: 'right', sideLabel: '右の目盛り' },
 ];
 
-export async function compareSection(rerender) {
+export async function compareSection(rerender, { title = true } = {}) {
   const settings = await getSettings();
   const ov = { items: [], mode: 'shape', range: 180, rep: 'best', hidden: [], ...(settings.overlay || {}) };
   // 前の版(最大5つ)で選んでいた分は、最初の2つを A・B に
@@ -249,8 +249,8 @@ export async function compareSection(rerender) {
 
   return h('section', { class: 'card compare-card', 'aria-label': '推移を重ねて見る' },
     h('div', { class: 'trial-head' },
-      h('h2', {}, '推移を重ねて見る'),
-      h('span', { class: 'label' }, `${ov.items.length} / ${MAX_LINES} 系統`)),
+      title ? h('h2', {}, '推移を重ねて見る') : null,
+      title ? h('span', { class: 'label' }, `${ov.items.length} / ${MAX_LINES} 系統`) : null),
     seg(MODES.map((m) => [m.key, m.label]), ov.mode, (k) => save({ mode: k }), '表示方法'),
     h('p', { class: 'hint' }, MODES.find((m) => m.key === ov.mode).note, loaded.length ? ' グラフを押すと、近い点の日付と値が出ます(指でなぞると点が移ります)。' : ''),
     loaded.length ? overlayChart({ lines, axes, zeroLine: ov.mode === 'rate', label: `${loaded.map((d) => d.name).join('、')}の推移` })
