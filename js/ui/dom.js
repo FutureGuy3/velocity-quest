@@ -104,13 +104,19 @@ export function onUnmount(fn) { cleanups.push(fn); }
  */
 let lastHash = null;
 let saveTimer = null;
-function rememberScroll() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { history.replaceState({ ...(history.state || {}), vqY: Math.round(window.scrollY) }, ''); } catch { /* 回数の制限などで書けなければ覚えない */ }
-  }, 300);
+let scrolledHash = null; // 位置を覚える予定の画面
+function saveScroll() {
+  clearTimeout(saveTimer); saveTimer = null;
+  if (scrolledHash !== location.hash) return; // もう別の画面に移った(前の画面の位置を、次の画面のものとして覚えない)
+  try { history.replaceState({ ...(history.state || {}), vqY: Math.round(window.scrollY) }, ''); } catch { /* 回数の制限などで書けなければ覚えない */ }
 }
-window.addEventListener('scroll', rememberScroll, { passive: true });
+window.addEventListener('scroll', () => {
+  scrolledHash = location.hash;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveScroll, 300);
+}, { passive: true });
+// スクロールの直後に押して画面を移るときも、移る前に覚える
+window.addEventListener('click', () => { if (saveTimer) saveScroll(); }, { capture: true });
 
 export function mount(node, { showNav = true, navKey = null, keepScroll, redraw = false } = {}) {
   const y = window.scrollY;
