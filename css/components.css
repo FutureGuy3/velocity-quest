@@ -851,3 +851,10 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .pt-list.hist .more { font-size: 12px; color: var(--muted); }
 .block-sum { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .series-tools { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.series-sessions { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 4px; }
+.series-sessions .ss-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 16px; gap: 8px; align-items: center; min-height: var(--tap); padding: 6px 12px; background: none; border: 0; border-top: 1px solid #1F1F23; color: var(--text); text-align: left; font: inherit; font-size: 13px; width: 100%; }
+.series-sessions .ss-row:first-child { border-top: 0; }
+.series-sessions .ss-date { color: var(--text-2); }
+.series-sessions .ss-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.series-sessions .ss-num { color: var(--text-2); }
+.series-sessions .go { color: var(--faint); display: inline-flex; }

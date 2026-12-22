@@ -10,7 +10,7 @@ import { openPicker } from '../components/picker.js';
 import { actionSheet } from '../components/overlay.js';
 import { formatSet } from '../setFormat.js';
 import { trialStats, fmt, fmtTrial } from '../../domain/calc.js';
-import { formatDateShort } from '../dom.js';
+import { formatDateShort, formatDateAuto } from '../dom.js';
 import { goalTexts } from '../goalFormat.js';
 
 /** 「タイム系統の管理」(名前・色・まとめる・削除。0.55.0 で「配色変更」から改名)を出すか(普段は使わないので既定は隠す。アプリを開いている間は覚えておく。スイムタブ・ジムタブの ∨ と同じ) */
@@ -136,7 +136,7 @@ function pastList(key, rows) {
 function trialPast(ex, past, d) {
   return pastList(`trial:${ex.id}`, past.map((r) => {
     const s = trialStats(r.attempts);
-    return h('a', { href: `#/trial/${r.id}` }, h('span', {}, formatDateShort(r.date)), h('span', { class: 'num' }, `最高 ${d(s.best)} · 平均 ${d(s.average)}`));
+    return h('a', { href: `#/trial/${r.id}` }, h('span', {}, formatDateAuto(r.date)), h('span', { class: 'num' }, `最高 ${d(s.best)} · 平均 ${d(s.average)}`));
   }));
 }
 
@@ -199,7 +199,7 @@ function progressCard(ex, rows, onMenu) {
       pastList(`progress:${ex.id}`, recent.map((r, i) => {
         const prev = rows[rows.length - 1 - i - 1];
         return h('a', { href: `#/history/${r.workoutId}` },
-          h('span', {}, formatDateShort(r.date), r === best ? h('span', { class: 'tag-mini accent', style: { marginLeft: '6px' } }, 'ベスト') : null),
+          h('span', {}, formatDateAuto(r.date), r === best ? h('span', { class: 'tag-mini accent', style: { marginLeft: '6px' } }, 'ベスト') : null),
           h('span', { class: 'num' }, `${formatSet(ex.recordType, r.set)} → ${f(r.score)}${prev ? `(${signed(r.score - prev.score, sc)})` : ''}`));
       })),
     ] : h('p', { class: 'hint' }, 'まだ記録がありません。トレーニングで完了したセットから出します。'));

@@ -1,10 +1,10 @@
 // 指標:推移を重ねて見る(系統A・Bの2つまで)と、練習タイムの系統の一覧
-import { h, icon, toast } from '../dom.js';
+import { h, icon, toast, formatDateAuto } from '../dom.js';
 import { openOverlay, actionSheet } from '../components/overlay.js';
 import { overlayChart, lineSwatch } from '../components/overlayChart.js';
 import {
   getSettings, saveSettings, listSeries, getSeriesProgress, getSeriesSummary, saveSeries, getExerciseMap,
-  seriesUsage, mergeSeries, deleteSeriesWithTimes,
+  seriesUsage, mergeSeries, deleteSeriesWithTimes, listSeriesSessions,
   listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
@@ -332,6 +332,7 @@ export async function seriesSection(rerender) {
 
 async function editSeries(s, rerender) {
   const usage = await seriesUsage(s.id);
+  const sessions = await listSeriesSessions(s.id);
   openOverlay({
     title: 'タイム系統の管理',
     subtitle: conditionsText(s.conditions),
@@ -359,11 +360,31 @@ async function editSeries(s, rerender) {
       h('p', { class: 'hint' }, '条件は変えられません。条件が違うタイムは別の系統になります。'),
       h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, '保存'),
       h('div', { class: 'series-tools' },
-        h('p', { class: 'hint' }, `この系統のタイム:${usage.times}本${usage.goals.length ? ` · 目標「${usage.goals.join('」「')}」で使用中` : ''}`),
+        h('p', { class: 'hint' }, `この系統のタイム:${usage.times}本${sessions.length ? `(${sessions.length}回の記録)` : ''}${usage.goals.length ? ` · 目標「${usage.goals.join('」「')}」で使用中` : ''}`),
+        sessions.length ? h('div', { class: 'series-sessions', 'aria-label': 'この系統のタイムが入っている記録' },
+          sessions.map((x) => {
+            const inner = [
+              h('span', { class: 'ss-date' }, x.date ? formatDateAuto(x.date) : '—'),
+              h('span', { class: 'ss-name' }, x.name),
+              h('span', { class: 'ss-num num' }, `${x.count}本${x.best != null ? ` · ${formatSeconds(x.best)}` : ''}`),
+              x.href ? h('span', { class: 'go', 'aria-hidden': 'true' }, icon('forward', 16)) : null,
+            ];
+            if (!x.href) return h('div', { class: 'ss-row' }, inner);
+            return h('button', { type: 'button', class: 'ss-row', 'aria-label': `${x.date} ${x.name} を開く`, onclick: () => goFromOverlay(api, x.href) }, inner);
+          })) : null,
         h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => chooseMergeTarget(s, usage, api, rerender) }, 'ほかの系統へまとめる'),
         h('button', { class: 'btn btn-danger btn-block', type: 'button', onclick: () => askDeleteSeries(s, usage, api, rerender) }, '削除')));
     },
   });
+}
+
+/** パネルを閉じてから、ほかの画面へ移る(パネルが積んだ履歴を戻し終えてから移らないと、移った先がすぐ戻されるため) */
+function goFromOverlay(api, href) {
+  let done = false;
+  const go = () => { if (done) return; done = true; window.removeEventListener('popstate', go); location.hash = href; };
+  window.addEventListener('popstate', go);
+  api.close();
+  setTimeout(go, 400);
 }
 
 /** まとめる先を選ぶ(同じ距離・泳法の系統を上に) */

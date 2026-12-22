@@ -1466,6 +1466,39 @@ export async function deleteSeriesWithTimes(id) {
   return times.length;
 }
 
+/**
+ * 系統のタイムが入っている記録(スイム練習・タイム記録)の一覧。新しい順。
+ * 戻り値 [{ id, kind: 'practice'|'times', date, name, count, best, href }](0.59.0:系統を消す・まとめる前に中身を確かめるため)
+ */
+export async function listSeriesSessions(seriesId) {
+  const times = (await db.swimTimes.where('seriesId').equals(seriesId).toArray()).filter(alive);
+  const bySession = new Map();
+  for (const t of times) {
+    if (!bySession.has(t.sessionId)) bySession.set(t.sessionId, []);
+    bySession.get(t.sessionId).push(t);
+  }
+  const sessions = await db.poolSessions.bulkGet([...bySession.keys()].filter(Boolean));
+  const routineIds = [...new Set(sessions.filter(Boolean).map((s) => s.routineId).filter(Boolean))];
+  const routines = new Map((await db.routines.bulkGet(routineIds)).filter(Boolean).map((r) => [r.id, r]));
+  const out = [];
+  for (const [sid, list] of bySession) {
+    const s = sessions.find((x) => x && x.id === sid);
+    const valid = list.filter((t) => t.valid !== false && Number.isFinite(t.seconds));
+    const best = valid.length ? Math.min(...valid.map((t) => t.seconds)) : null;
+    if (!s || !alive(s)) {
+      out.push({ id: sid || '', kind: 'missing', date: list[0]?.date || '', name: '記録が見つかりません(削除した練習のタイム)', count: list.length, best, href: null });
+      continue;
+    }
+    const times = s.kind === 'times';
+    const base = times ? 'タイム記録' : (routines.get(s.routineId)?.name || 'スイム練習');
+    out.push({
+      id: s.id, kind: times ? 'times' : 'practice', date: s.date, name: s.memo ? `${base} · ${s.memo}` : base,
+      count: list.length, best, href: times ? `#/pool/${s.id}/record` : `#/pool/${s.id}`,
+    });
+  }
+  return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+
 /** 系統で使っているところ(タイムの本数と、使っている目標の名前) */
 export async function seriesUsage(id) {
   const goals = (await db.goals.toArray()).filter((g) => alive(g) && g.metric?.type === 'series' && g.metric.seriesId === id);
