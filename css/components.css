@@ -761,6 +761,14 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .metrics-sec + .metrics-sec { border-top: 1px solid #1F1F23; margin-top: 10px; }
 .metrics-sec > .stack:last-child, .metrics-sec > .trial-card:last-child { margin-bottom: 4px; }
 .trial-head:empty { display: none; }
+/* タイム系統の管理:距離+泳法の見出しと、中の系統(0.62.0) */
+.series-filter { padding: 0; }
+.series-group { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.series-event { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 14px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }
+.series-event .name { font-size: 15px; font-weight: 700; flex: 1; min-width: 0; }
+.series-event .fold-sum { font-size: 12px; color: var(--text-2); }
+.series-list .series-row { width: 100%; text-align: left; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.series-tags { display: flex; gap: 6px; margin-top: 2px; }
 .sort-btn { min-width: var(--tap); justify-content: center; }
 
 /* ---- スイム:全力泳の目安秒数(AO のときだけ。枠で目立たせる)・テンポ ---- */

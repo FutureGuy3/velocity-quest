@@ -1581,7 +1581,13 @@ export async function getSwimGoalTimes(m) {
 export async function getSeriesSummary(seriesId) {
   const prog = await getSeriesProgress(seriesId, 'best');
   const best = prog.reduce((m, p) => (m == null || p.value < m.value ? p : m), null);
-  return { sessions: prog.length, best, last: prog[prog.length - 1] || null };
+  // 本数・回数・最後に入れた日は、無効にしたタイムも数える(整理の判断に使うため)
+  const rows = (await db.swimTimes.where('seriesId').equals(seriesId).toArray()).filter(alive);
+  return {
+    sessions: prog.length, best, last: prog[prog.length - 1] || null,
+    timeCount: rows.length, sessionCount: new Set(rows.map((t) => t.sessionId)).size,
+    lastDate: rows.reduce((m, t) => ((t.date || '') > m ? t.date : m), ''),
+  };
 }
 
 /** 練習とプール練習を合わせた履歴(新しい順) */

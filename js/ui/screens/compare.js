@@ -8,7 +8,7 @@ import {
   listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
-import { toShape, toRate, changeOf, isSparse, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, normalizeConditions } from '../../domain/swim.js';
+import { toShape, toRate, changeOf, isSparse, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, seriesAutoName, normalizeConditions } from '../../domain/swim.js';
 import { fmtGoalValue } from '../goalFormat.js';
 
 export const MAX_LINES = 2;
@@ -313,21 +313,85 @@ async function chooseItem(ov, slot, save) {
 
 /* ---------- 練習タイムの系統の一覧(名前と色を変える) ---------- */
 
+/*
+ * 0.62.0(2026-12-22 依頼者「23もあって何が何だかわからない」):距離+泳法でまとめ、見出しを押すと中の系統が出る。
+ * 整理の候補 = 1回しか入れていない、または1年以上入れていない系統。大会公式は回数が少ないのが普通なので候補にしない。
+ * 開いた見出しと絞り込みは、アプリを開いている間だけ覚える
+ */
+const STALE_DAYS = 365;
+const openEvents = new Set();
+let onlyTidy = false;
+
+function tidyReasons(s, sum, today) {
+  if (normalizeConditions(s.conditions).timing === 'official') return [];
+  return [
+    sum.sessionCount <= 1 ? `${sum.sessionCount}回だけ` : null,
+    sum.lastDate && daysBetween(sum.lastDate, today) > STALE_DAYS ? '1年以上なし' : null,
+  ].filter(Boolean);
+}
+
 export async function seriesSection(rerender) {
   const series = await listSeries();
   if (!series.length) return h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'スイム練習やタイム記録でタイムを入れると、条件ごとに系統ができます。');
-  const sums = await Promise.all(series.map((s) => getSeriesSummary(s.id)));
-  return h('div', { class: 'stack' }, series.map((s, i) => h('button', {
-    type: 'button', class: 'goal-row', style: { textAlign: 'left', width: '100%' }, onclick: () => editSeries(s, rerender),
-    'aria-label': `${s.name} を開く(名前・色・まとめる・削除)`,
-  },
-  h('span', { class: 'series-dot', style: { background: s.color } }),
-  h('div', { class: 'info' },
-    h('span', { class: 'title' }, s.name),
-    h('span', { class: 'sub' }, conditionsText(s.conditions))),
-  h('div', { class: 'right' },
-    h('span', { class: 'k' }, `${sums[i].sessions}回 · ベスト`),
-    h('span', { class: 'num' }, sums[i].best ? formatSeconds(sums[i].best.value) : '—')))));
+  const today = localDate();
+  const rows = await Promise.all(series.map(async (s) => {
+    const sum = await getSeriesSummary(s.id);
+    return { s, sum, tidy: tidyReasons(s, sum, today) };
+  }));
+  const tidyCount = rows.filter((r) => r.tidy.length).length;
+  if (!tidyCount) onlyTidy = false;
+
+  // 距離の短い順、同じ距離は泳法の名前順。中は最後に入れた日の新しい順
+  const groups = new Map();
+  for (const r of rows) {
+    const k = eventKey(r.s.conditions);
+    if (!groups.has(k)) groups.set(k, { key: k, name: eventName(r.s.conditions), distance: normalizeConditions(r.s.conditions).distance, rows: [] });
+    groups.get(k).rows.push(r);
+  }
+  const sorted = [...groups.values()].sort((x, y) => x.distance - y.distance || x.name.localeCompare(y.name, 'ja'));
+  for (const g of sorted) g.rows.sort((x, y) => y.sum.lastDate.localeCompare(x.sum.lastDate));
+
+  const root = h('div', { class: 'stack' });
+  const seriesRow = ({ s, sum, tidy }) => {
+    const short = seriesShortName(s.conditions);
+    const renamed = s.name !== seriesAutoName(s.conditions); // 自分で付けた名前はそのまま出し、条件を下に添える
+    return h('button', {
+      type: 'button', class: 'goal-row series-row', onclick: () => editSeries(s, rerender),
+      'aria-label': `${s.name} を開く(名前・色・記録の一覧・まとめる・削除)`,
+    },
+    h('span', { class: 'series-dot', style: { background: s.color } }),
+    h('div', { class: 'info' },
+      h('span', { class: 'title' }, renamed ? s.name : short),
+      renamed ? h('span', { class: 'sub' }, short) : null,
+      h('span', { class: 'sub' }, `${sum.timeCount}本(${sum.sessionCount}回)${sum.lastDate ? ` · 最後 ${formatDateAuto(sum.lastDate)}` : ''}`),
+      tidy.length ? h('span', { class: 'series-tags' }, tidy.map((t) => h('span', { class: 'tag-mini' }, t))) : null),
+    h('div', { class: 'right' },
+      h('span', { class: 'k' }, 'ベスト'),
+      h('span', { class: 'num' }, sum.best ? formatSeconds(sum.best.value) : '—')));
+  };
+  function draw() {
+    root.replaceChildren(...[
+      tidyCount ? h('div', { class: 'chips series-filter', 'aria-label': '系統の絞り込み' },
+        [[false, `すべて ${rows.length}`], [true, `整理の候補 ${tidyCount}`]].map(([v, label]) => h('button', {
+          type: 'button', class: 'chip', 'aria-pressed': String(onlyTidy === v), onclick: () => { onlyTidy = v; draw(); },
+        }, label))) : null,
+      onlyTidy ? h('p', { class: 'hint' }, '1回だけ、または1年以上入れていない系統です(大会公式は除く)。押すと中の記録を確かめてから、まとめる・削除ができます。') : null,
+      ...sorted.map((g) => {
+        const list = onlyTidy ? g.rows.filter((r) => r.tidy.length) : g.rows;
+        if (!list.length) return null;
+        const open = onlyTidy || openEvents.has(g.key); // 候補だけを見るときは、はじめから開いておく
+        return h('div', { class: 'series-group' },
+          onlyTidy ? h('div', { class: 'series-event' }, h('span', { class: 'name' }, g.name), h('span', { class: 'fold-sum' }, `${list.length}系統`))
+            : h('button', {
+              type: 'button', class: 'series-event', 'aria-expanded': String(open),
+              onclick: () => { if (open) openEvents.delete(g.key); else openEvents.add(g.key); draw(); },
+            }, h('span', { class: 'name' }, g.name), h('span', { class: 'fold-sum' }, `${list.length}系統`), icon(open ? 'up' : 'down', 18)),
+          open ? h('div', { class: 'series-list' }, list.map(seriesRow)) : null);
+      }),
+    ].filter(Boolean));
+  }
+  draw();
+  return root;
 }
 
 async function editSeries(s, rerender) {
