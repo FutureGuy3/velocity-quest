@@ -331,11 +331,12 @@ async function chooseItem(ov, slot, save) {
             const k = keyOf(c);
             const on = k === cur;
             const inOther = k === otherKey;
+            const tap = () => (on ? api.close() : pick(c)); // 名前のところも、右の + も同じ動き
             return h('li', { class: `ex-item${on ? ' selected' : ''}` },
-              h('button', { class: 'info', type: 'button', onclick: () => (on ? api.close() : pick(c)) },
+              h('button', { class: 'info', type: 'button', onclick: tap },
                 h('span', { class: 'name' }, c.name),
                 h('span', { class: 'meta' }, [c.sub, inOther ? `系統${SLOTS[other].name}に選んでいます(押すと入れ替え)` : ''].filter(Boolean).join(' · ') || null)),
-              h('span', { class: 'check-btn', 'aria-hidden': 'true', 'aria-pressed': String(on) }, on ? icon('check', 18, 2.8) : inOther ? h('span', { class: 'slot-badge' }, SLOTS[other].name) : icon('plus', 18, 2.8)));
+              h('button', { class: 'check-btn', type: 'button', 'aria-pressed': String(on), 'aria-label': `${c.name}を系統${S.name}に選ぶ`, onclick: tap }, on ? icon('check', 18, 2.8) : inOther ? h('span', { class: 'slot-badge' }, SLOTS[other].name) : icon('plus', 18, 2.8)));
           }));
           return [...head(g, rows, ul), rows.length ? ul : null];
         }),
