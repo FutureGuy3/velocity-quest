@@ -13,6 +13,7 @@ export const SYNC_TABLES = [
   'exercises', 'gear', 'routines', 'workouts', 'sets',
   'bodyweights', 'trials', 'goals', 'settings',
   'poolSessions', 'swimTimes', 'series',
+  'intakes',
 ];
 
 export function openDb() {
@@ -82,6 +83,10 @@ export function openDb() {
     await tx.table('poolSessions').toCollection().modify((x) => { fixPoolSessionV7(x, pools); });
     await tx.table('swimTimes').toCollection().modify((t) => { fixSwimTimeV7(t); });
   });
+
+  // 版8(0.67.0):栄養の記録。1回分が1件(date、kind:creatine / powder / staple / dish / meal、grams:たんぱく質の量、size:押したボタン)
+  // 新しい表を足すだけで、今ある記録は変えない
+  db.version(8).stores({ intakes: 'id, updatedAt, date' });
   return db;
 }
 

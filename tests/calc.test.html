@@ -23,6 +23,7 @@ import * as sp from '../js/domain/swimPractice.js';
 import { SWIM_PRESET_GROUPS } from '../js/domain/swimPresets.js';
 import { PRESET_GROUPS } from '../js/domain/presets.js';
 import * as ti from '../js/domain/timeImport.js';
+import * as nu from '../js/domain/nutrition.js';
 const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
 const results = [];
@@ -280,6 +281,16 @@ eq('水泳の目標:名前', sw.swimGoalName({ distance: 50, stroke: 'free', poo
 eq('一括:新しい計測の表記', ['手動(指)', '手動(SW)', '手動（ＳＷ）', '仲間(手動)'].map((x) => ti.parseTimeTable(`2026/11/23\t\t長水路\t50\t自由形\t26.85\t\t${x}`).rows[0].conditions.timing), ['hand', 'buddy', 'buddy', 'buddy']);
   eq('一括:同じ記録の key', ti.timeDupKey(r.rows[0]), ti.timeDupKey({ date: '2026-11-23', conditions: { pool: 'long', distance: 50, stroke: 'free', timing: 'hand' }, seconds: 26.85 }));
 }
+// 栄養
+eq('栄養:目標 72.4kg × 2.0 = 145', nu.proteinTarget(72.4, 2), 145);
+eq('栄養:体重がなければ目標なし', nu.proteinTarget(undefined, 2), null);
+eq('栄養:記録なしは 0g ではなく null', nu.intakeSummary([]).total, null);
+eq('栄養:クレアチンだけの日も合計は null', nu.intakeSummary([{ kind: 'creatine', grams: null }]), { total: null, by: { powder: 0, staple: 0, dish: 0, meal: 0 }, creatine: true });
+eq('栄養:内訳と合計(小数)', nu.intakeSummary([{ kind: 'powder', grams: 20.1 }, { kind: 'powder', grams: 20.2 }, { kind: 'dish', grams: 40 }]), { total: 80.3, by: { powder: 40.3, staple: 0, dish: 40, meal: 0 }, creatine: false });
+eq('栄養:平均は記録のある日だけ', nu.periodSummary([{ date: '2026-12-01', kind: 'dish', grams: 100 }, { date: '2026-12-03', kind: 'dish', grams: 50 }, { date: '2026-12-03', kind: 'staple', grams: 10 }, { date: '2026-12-04', kind: 'creatine', grams: null }]), { average: 80, proteinDays: 2, creatineDays: 1 });
+eq('栄養:ボタンの g(主食・おかず・一品もの)', nu.FOOD_GROUPS.map((g) => g.sizes.map((x) => x[1])), [[10, 5, 3], [50, 40, 30, 20, 10, 5], [40, 30, 20, 10]]);
+eq('日付をずらす:年をまたぐ', [c.shiftDate('2026-01-01', -1), c.shiftDate('2028-02-28', 1)], ['2025-12-31', '2028-02-29']);
+
 // 表示
 eq('時計:134秒 = 2:14', c.formatClock(134), '2:14');
 eq('経過:42分15秒', c.formatElapsed((42 * 60 + 15) * 1000), '00:42:15');

@@ -21,6 +21,8 @@ let deviceId = null;
 export const DEFAULT_SETTINGS = Object.freeze({
   accent: '#FF6A1A',
   trackedExercises: [], // 指標で推移を見る種目の id
+  nutritionShow: false, // ホームに栄養カードを出すか
+  proteinPerKg: 2.0, // たんぱく質の1日の目標(体重1kgあたり g)
 });
 
 /* ===================== 起動 ===================== */
@@ -833,6 +835,30 @@ export async function listBodyweights() {
   return (await db.bodyweights.orderBy('date').toArray()).filter(alive);
 }
 
+/* ===================== 栄養(0.67.0) ===================== */
+
+/** from〜to(両端を含む)の栄養の記録。入れた順 */
+export async function listIntakes(from, to = from) {
+  return (await db.intakes.where('date').between(from, to, true, true).toArray()).filter(alive)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+}
+/** 1回分を足す。kind は domain/nutrition.js の KINDS。grams はたんぱく質の量(クレアチンは null) */
+export function addIntake({ date, kind, grams = null, size = null }) {
+  return put('intakes', { date, kind, grams, size });
+}
+export function deleteIntake(id) { return remove('intakes', id); }
+/** その日のクレアチンを「飲んだ/飲んでいない」にする(2台で入れて2件あっても、外すときは全部外す) */
+export async function setCreatine(date, taken) {
+  const rows = (await listIntakes(date)).filter((r) => r.kind === 'creatine');
+  if (taken && !rows.length) await addIntake({ date, kind: 'creatine' });
+  if (!taken) for (const r of rows) await deleteIntake(r.id);
+}
+/** 前回のプロテインの量(最後に入れた1回。なければ null) */
+export async function getLastPowderGrams() {
+  const rows = await db.intakes.orderBy('updatedAt').reverse().filter((r) => alive(r) && r.kind === 'powder').limit(1).toArray();
+  return rows[0]?.grams ?? null;
+}
+
 /* ===================== 試技 ===================== */
 
 export async function listTrials(exerciseId = null) {
@@ -1635,7 +1661,7 @@ export async function exportAll() {
 
 /**
  * 選んだ記録だけを書き出す(別の端末で記録した日の分を、いつもの端末に足すため)
- * workoutIds:ジム、poolSessionIds:スイム記録。withDayExtras なら、その日の体重と(練習の外で入れた)試技も入れる。
+ * workoutIds:ジム、poolSessionIds:スイム記録。withDayExtras なら、その日の体重・栄養と(練習の外で入れた)試技も入れる。
  * 種目は自分で登録した種目だけを入れる(最初から入っている種目はどの端末でも同じ id なので入れない。
  * 入れると、お気に入りなどの設定が読み込む側で上書きされることがあるため)。
  * 読み込みは importAll の統合(同じ id は新しい方を残す)で行い、端末のほかのデータは消さない。
@@ -1649,8 +1675,10 @@ export async function exportSelected({ workoutIds = [], poolSessionIds = [], wit
   const swimTimes = (await db.swimTimes.where('sessionId').anyOf(poolSessions.map((s) => s.id)).toArray()).filter(alive);
   const dates = [...new Set([...workouts.map((w) => w.date), ...poolSessions.map((s) => s.date)])];
   let bodyweights = [];
+  let intakes = [];
   if (withDayExtras && dates.length) {
     bodyweights = (await db.bodyweights.where('date').anyOf(dates).toArray()).filter(alive);
+    intakes = (await db.intakes.where('date').anyOf(dates).toArray()).filter(alive);
     const free = (await db.trials.toArray()).filter((t) => alive(t) && !t.workoutId && dates.includes(t.date));
     trials = [...trials, ...free];
   }
@@ -1667,7 +1695,7 @@ export async function exportSelected({ workoutIds = [], poolSessionIds = [], wit
     exportedAt: nowIso(),
     deviceId,
     summary: { workouts: workouts.length, poolSessions: poolSessions.length, dates: dates.sort() },
-    tables: Object.fromEntries(Object.entries({ workouts, sets, trials, poolSessions, swimTimes, series, bodyweights, exercises })
+    tables: Object.fromEntries(Object.entries({ workouts, sets, trials, poolSessions, swimTimes, series, bodyweights, intakes, exercises })
       .map(([k, v]) => [k, v.map(clean)])),
   };
 }
@@ -1703,11 +1731,15 @@ async function prepareBackup(data, mode) {
   return data;
 }
 
+/** 栄養の表ができる前(版7まで)のファイルか。その表は何も書かれていないだけなので、置き換え・上書きでも今の記録を消さない */
+const lacksTable = (data, t) => t === 'intakes' && !Array.isArray(data.tables[t]);
+
 export async function importAll(data, { mode = 'merge' } = {}) {
   data = await prepareBackup(data, mode);
   const report = {};
   await db.transaction('rw', SYNC_TABLES.map((t) => db[t]), async () => {
     for (const t of SYNC_TABLES) {
+      if (lacksTable(data, t)) continue;
       const rows = Array.isArray(data.tables[t]) ? data.tables[t] : [];
       const r = { added: 0, updated: 0, skipped: 0 };
       if (mode === 'replace') await db[t].clear();
@@ -1758,6 +1790,7 @@ export async function overwriteAll(data) {
   const t0 = nowIso();
   await db.transaction('rw', SYNC_TABLES.map((t) => db[t]), async () => {
     for (const t of SYNC_TABLES) {
+      if (lacksTable(data, t)) continue;
       const rows = Array.isArray(data.tables[t]) ? data.tables[t] : [];
       const r = { added: 0, updated: 0, removed: 0, skipped: 0 };
       const ids = new Set();

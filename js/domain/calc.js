@@ -276,3 +276,9 @@ export function workoutTotals(sets, recordTypeOf, bodyweight = null, bwShareOf =
   }
   return { volume: round(volume, 1), exercises: exercises.size, sets: count, reps };
 }
+
+/** 日付を d 日ずらす('2026-12-05', -1 → '2026-12-04') */
+export function shiftDate(date, d) {
+  const [y, m, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, day + d)).toISOString().slice(0, 10);
+}

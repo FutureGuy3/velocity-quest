@@ -244,7 +244,7 @@ export async function renderHistory() {
     pick.on && !del ? h('div', { class: 'pick-bar' },
       h('label', { class: 'pick-extra' },
         h('input', { type: 'checkbox', checked: pick.extras, onchange: (e) => { pick.extras = e.target.checked; } }),
-        h('span', {}, '同じ日の体重と試技も入れる')),
+        h('span', {}, '同じ日の体重・栄養と試技も入れる')),
       expBtn) : null,
   ), { showNav: !pick.on, navKey: 'history' });
 }

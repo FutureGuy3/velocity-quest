@@ -1,11 +1,13 @@
-// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、ガイドの入口。ルーティンはジムタブ・スイムタブから(0.35.0)
+// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、栄養(設定で出す)、ガイドの入口。ルーティンはジムタブ・スイムタブから(0.35.0)
 import { h, icon, mount, toast, formatDateJa, formatDateShort } from '../dom.js';
 import {
   localDate, IS_PREVIEW,
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLastEnteredBodyweight, bodyweightEntryDate, saveBodyweight,
-  getActiveWorkout, deleteWorkout, getActivePoolSession,
+  getActiveWorkout, deleteWorkout, getActivePoolSession, getSettings,
 } from '../../db/repo.js';
+import { shiftDate } from '../../domain/calc.js';
+import { nutritionCard } from '../components/nutritionCard.js';
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
 import { openOverlay } from '../components/overlay.js';
@@ -64,12 +66,13 @@ export function choosePreset() {
 
 export async function renderHome() {
   const today = localDate();
-  const [goals, active, lastBw, activePool] = await Promise.all([
-    getPinnedGoals(), getActiveWorkout(), getLastEnteredBodyweight(), getActivePoolSession(),
+  const [goals, active, lastBw, activePool, settings] = await Promise.all([
+    getPinnedGoals(), getActiveWorkout(), getLastEnteredBodyweight(), getActivePoolSession(), getSettings(),
   ]);
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
   const bwDate = bodyweightEntryDate(lastBw, today);
   const bwFirst = { date: bwDate, existing: await getBodyweightOn(bwDate) };
+  const nutrition = settings.nutritionShow ? await nutritionCard() : null;
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
@@ -83,6 +86,7 @@ export async function renderHome() {
     activePool ? activePoolCard(activePool) : null,
     goals.length ? goalCarousel(goals, bests, today) : goalEmpty(),
     bodyweightCard(today, lastBw, bwFirst),
+    nutrition,
 
     // 読み物の入口(筋トレが初めての人向け)
     h('div', { class: 'section-head' }, h('h2', {}, 'ガイド')),
@@ -155,12 +159,6 @@ function goalEmpty() {
 }
 
 /* ---------- 体重 ---------- */
-
-/** 日付を1日ずらす('2026-12-05', -1 → '2026-12-04') */
-function shiftDate(date, d) {
-  const [y, m, day] = date.split('-').map(Number);
-  return localDate(new Date(y, m - 1, day + d));
-}
 
 /**
  * 体重のカード。日付を ◀ ▶ と「今日」で選んで記録する(過去の分もここで入れられる)。

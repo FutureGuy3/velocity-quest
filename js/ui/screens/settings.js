@@ -18,6 +18,7 @@ const ACCENTS = [
 const LABELS = {
   exercises: '種目', gear: '器具', routines: 'ルーティン', workouts: '練習', sets: 'セット',
   bodyweights: '体重', trials: '試技', goals: '目標', settings: '設定',
+  poolSessions: 'スイム', swimTimes: 'タイム', series: 'タイム系統', intakes: '栄養',
 };
 
 /**
@@ -129,6 +130,25 @@ export async function renderSettings() {
     },
   });
 
+  /* ---------- 栄養カード(0.67.0) ---------- */
+  const setFactor = async (d) => {
+    const v = Math.round((settings.proteinPerKg + d) * 10) / 10;
+    if (v < 0.8 || v > 3) return;
+    await saveSettings({ proteinPerKg: v }); renderSettings();
+  };
+  const factorBtn = (d) => h('button', { type: 'button', class: 'bw-step', 'aria-label': `目標を${d > 0 ? '0.1増やす' : '0.1減らす'}`, onclick: () => setFactor(d) }, d > 0 ? '+0.1' : '−0.1');
+  const nutrition = [
+    h('label', { class: 'switch-row' }, h('span', {}, 'ホームに栄養カードを出す'),
+      h('span', { class: 'switch' }, h('input', {
+        type: 'checkbox', checked: settings.nutritionShow === true,
+        onchange: async (e) => { await saveSettings({ nutritionShow: e.target.checked }); renderSettings(); },
+      }), h('span', {}))),
+    settings.nutritionShow ? h('div', { class: 'card nutri-factor' },
+      h('div', {}, h('p', { style: { fontSize: '14px' } }, 'たんぱく質の目標'), h('p', { class: 'label' }, '体重1kgあたり(1日)')),
+      h('div', { class: 'bw-adjust' }, factorBtn(-0.1), h('span', { class: 'num', style: { fontSize: '24px' } }, `${settings.proteinPerKg.toFixed(1)}g`), factorBtn(0.1))) : null,
+    h('p', { class: 'hint' }, 'クレアチンを飲んだかどうかと、1日のたんぱく質の量を記録します。目標は一般的な目安で、医療の助言ではありません。腎臓の病気がある人、薬を飲んでいる人は、医師に相談してください。'),
+  ];
+
   const adm = adminSection();
   mount(h('div', {},
     h('header', { class: 'topbar' },
@@ -139,6 +159,8 @@ export async function renderSettings() {
     adm ? section('管理者', adm) : null,
 
     section('テーマの色', h('div', { class: 'card' }, swatches)),
+
+    section('栄養', nutrition),
 
     section('器具とバーの重さ',
       h('p', { class: 'hint' }, 'バーのある種目は、トレーニング中に「バー+プレート片側×2」で合計を出します。'),

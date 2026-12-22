@@ -880,3 +880,44 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .series-sessions .ss-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .series-sessions .ss-num { color: var(--text-2); }
 .series-sessions .go { color: var(--faint); display: inline-flex; }
+
+/* ---- ホーム:栄養(0.67.0) ---- */
+.nutri-card { gap: 8px; }
+.bw-top > .label { white-space: nowrap; }
+.nutri-side { min-width: 44px; justify-content: flex-end; font-size: 12px; white-space: nowrap; }
+.nutri-total { display: flex; align-items: baseline; gap: 6px; }
+.nutri-num { font-size: 36px; line-height: 1.1; margin-left: 4px; }
+.nutri-left { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--accent); }
+.nutri-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.nutri-bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.nutri-check, .nutri-btn, .nutri-ex-btn { border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); border-radius: var(--r-md); min-height: var(--tap); font-family: var(--font-body); touch-action: manipulation; }
+.nutri-check { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; font-size: 14px; font-weight: 700; }
+.nutri-check[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.nutri-powder { display: flex; align-items: center; gap: 8px; }
+.nutri-powder label { font-size: 14px; font-weight: 700; flex: 1; white-space: nowrap; }
+.nutri-powder .input { width: 84px; flex-shrink: 0; }
+.nutri-powder .btn { min-width: 72px; flex-shrink: 0; }
+#nutri-powder-note { margin-top: -4px; }
+.nutri-fold { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 700; border-top: 1px solid var(--line); padding-top: 4px; }
+.nutri-food { display: flex; flex-direction: column; gap: 14px; }
+.nutri-group { display: flex; flex-direction: column; gap: 6px; }
+.nutri-group-head { display: flex; align-items: center; gap: 8px; }
+.nutri-name { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.nutri-group-head .label { flex: 1; min-width: 0; }
+.nutri-ex-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 64px; font-size: 13px; background: none; }
+.nutri-btns { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.nutri-btns.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.nutri-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px; padding: 4px; font-size: 13px; }
+.nutri-btn .num { font-size: 19px; line-height: 1.15; }
+.nutri-btn:active { background: var(--line-strong); }
+.nutri-ex { margin: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: var(--card-deep); font-size: 13px; line-height: 1.6; }
+.nutri-ex dt { font-weight: 700; color: var(--accent); }
+.nutri-ex dd { margin: 0 0 8px; color: var(--text-2); }
+.nutri-ex dd:last-child { margin-bottom: 0; }
+.nutri-ex p { margin: 0; }
+.nutri-list { list-style: none; margin: 0; padding: 0; }
+.nutri-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; gap: 10px; font-size: 14px; border-top: 1px solid var(--line); }
+.nutri-list li:first-child { border-top: 0; }
+.nutri-list .num { font-size: 19px; }
+.nutri-list .icon-btn { border-color: transparent; background: none; }
+.nutri-factor { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
