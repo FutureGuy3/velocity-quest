@@ -95,8 +95,28 @@ export function onUnmount(fn) { cleanups.push(fn); }
 
 /** 画面を差し替える。showNav=false でサブ画面(下部ナビを隠す) */
 /** redraw = true は同じ画面の描き直し(後片付けをしない) */
-export function mount(node, { showNav = true, navKey = null, keepScroll = false, redraw = false } = {}) {
+/*
+ * 画面の位置(0.58.0):
+ * ・同じ画面の描き直し(∨ で開く・並べ替え・ほかの端末から受け取った記録で描き直す など)は、位置をそのまま保つ
+ * ・戻る操作で前の画面に戻ったときは、その画面を離れたときの位置に戻す(履歴の項目ごとに位置を覚える)
+ * ・新しい画面に進んだときは一番上
+ * keepScroll を true / false で渡した画面(記録の画面など)は、その指定のまま
+ */
+let lastHash = null;
+let saveTimer = null;
+function rememberScroll() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { history.replaceState({ ...(history.state || {}), vqY: Math.round(window.scrollY) }, ''); } catch { /* 回数の制限などで書けなければ覚えない */ }
+  }, 300);
+}
+window.addEventListener('scroll', rememberScroll, { passive: true });
+
+export function mount(node, { showNav = true, navKey = null, keepScroll, redraw = false } = {}) {
   const y = window.scrollY;
+  const sameScreen = location.hash === lastHash;
+  const saved = history.state?.vqY;
+  lastHash = location.hash;
   if (!redraw) {
     const pending = cleanups; cleanups = [];
     for (const fn of pending) { try { fn(); } catch (e) { console.error(e); } }
@@ -110,7 +130,10 @@ export function mount(node, { showNav = true, navKey = null, keepScroll = false,
     if (a.dataset.key === navKey) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  window.scrollTo(0, keepScroll ? y : 0);
+  if (keepScroll === true) window.scrollTo(0, y);
+  else if (keepScroll === false) window.scrollTo(0, 0);
+  else if (sameScreen) window.scrollTo(0, y);
+  else window.scrollTo(0, Number.isFinite(saved) ? saved : 0);
 }
 
 let toastTimer = null;

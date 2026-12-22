@@ -1553,7 +1553,7 @@ export async function getSeriesSummary(seriesId) {
 
 /** 練習とプール練習を合わせた履歴(新しい順) */
 export async function listHistory() {
-  const gym = (await listWorkouts({ includeSwimParts: false })).map((w) => ({ kind: 'gym', date: w.date, startedAt: w.startedAt, item: w }));
+  const gym = (await listWorkouts({ includeSwimParts: false, limit: Infinity })).map((w) => ({ kind: 'gym', date: w.date, startedAt: w.startedAt, item: w }));
   const pool = (await listPoolSessions()).map((s) => ({ kind: 'pool', date: s.date, startedAt: s.startedAt, item: s }));
   return [...gym, ...pool].sort((a, b) => b.date.localeCompare(a.date) || (b.startedAt || '').localeCompare(a.startedAt || ''));
 }

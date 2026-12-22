@@ -109,28 +109,35 @@ function goalRow(g, best, today) {
       h('span', { class: 'num' }, t.days)));
 }
 
-const TRIAL_PAST_SHOWN = 5;          // 過去の記録は、ふだんはこの回数まで出す
-const trialPastOpen = new Set();     // 「すべて見る」を開いている種目(画面を描き直しても開いたまま)
+const PAST_SHOWN = 5;              // 過去の記録の一覧は、ふだんはこの回数まで出す
+const pastOpen = new Set();        // 「すべて見る」を開いている一覧(画面を描き直しても開いたまま)
 
-/** 試技の過去の記録。5回を超える分は「すべて見る」で開く */
-function trialPast(ex, past, d) {
-  const rows = past.map((r, i) => {
-    const s = trialStats(r.attempts);
-    return h('a', { href: `#/trial/${r.id}`, hidden: i >= TRIAL_PAST_SHOWN && !trialPastOpen.has(ex.id) },
-      h('span', {}, formatDateShort(r.date)), h('span', { class: 'num' }, `最高 ${d(s.best)} · 平均 ${d(s.average)}`));
-  });
-  const more = past.length - TRIAL_PAST_SHOWN;
+/**
+ * 過去の記録の一覧(行は新しい順)。PAST_SHOWN 回を超える分は「すべて見る(あと○回)」で開く。
+ * 一部だけ見せる一覧には、必ず全部を見る道を付ける(2026-12-22 依頼者)
+ */
+function pastList(key, rows) {
+  const isOpen = () => pastOpen.has(key);
+  rows.forEach((a, i) => { if (i >= PAST_SHOWN) a.hidden = !isOpen(); });
+  const more = rows.length - PAST_SHOWN;
   if (more <= 0) return h('div', { class: 'trial-past' }, rows);
-  const label = () => (trialPastOpen.has(ex.id) ? `${TRIAL_PAST_SHOWN}回までに戻す` : `すべて見る(あと${more}回)`);
-  const btn = h('button', { class: 'link-btn trial-more', type: 'button', 'aria-expanded': String(trialPastOpen.has(ex.id)) }, label());
+  const label = () => (isOpen() ? `${PAST_SHOWN}回までに戻す` : `すべて見る(あと${more}回)`);
+  const btn = h('button', { class: 'link-btn trial-more', type: 'button', 'aria-expanded': String(isOpen()) }, label());
   btn.onclick = () => {
-    const open = !trialPastOpen.has(ex.id);
-    if (open) trialPastOpen.add(ex.id); else trialPastOpen.delete(ex.id);
-    rows.forEach((a, i) => { if (i >= TRIAL_PAST_SHOWN) a.hidden = !open; });
+    if (isOpen()) pastOpen.delete(key); else pastOpen.add(key);
+    rows.forEach((a, i) => { if (i >= PAST_SHOWN) a.hidden = !isOpen(); });
     btn.textContent = label();
-    btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-expanded', String(isOpen()));
   };
   return h('div', { class: 'trial-past' }, rows, btn);
+}
+
+/** 試技の過去の記録 */
+function trialPast(ex, past, d) {
+  return pastList(`trial:${ex.id}`, past.map((r) => {
+    const s = trialStats(r.attempts);
+    return h('a', { href: `#/trial/${r.id}` }, h('span', {}, formatDateShort(r.date)), h('span', { class: 'num' }, `最高 ${d(s.best)} · 平均 ${d(s.average)}`));
+  }));
 }
 
 /** 試技の種目ごとの欄:最新の各試技、最高・平均、前回の平均、過去の記録 */
@@ -177,7 +184,7 @@ function progressCard(ex, rows, onMenu) {
   const best = rows.reduce((b, r) => (!b || r.score > b.score ? r : b), null);
   const last = rows[rows.length - 1];
   const first = rows[0];
-  const recent = rows.slice(-6).reverse();
+  const recent = rows.slice().reverse(); // 新しい順にすべて(ふだんは5回まで出し、残りは「すべて見る」)
   return h('section', { class: 'card trial-card', 'aria-label': `${ex.name}の推移` },
     h('div', { class: 'trial-head' },
       h('h2', {}, ex.name),
@@ -189,13 +196,12 @@ function progressCard(ex, rows, onMenu) {
         h('div', { class: 'cb' }, h('span', { class: 'k' }, '最初から'), h('span', { class: 'num' }, rows.length > 1 ? signed(last.score - first.score, sc) : '—'),
           h('span', { class: 'k' }, `${rows.length}回分`))),
       rows.length > 1 ? sparkline(rows) : null,
-      h('div', { class: 'trial-past' },
-        recent.map((r, i) => {
-          const prev = rows[rows.length - 1 - i - 1];
-          return h('a', { href: `#/history/${r.workoutId}` },
-            h('span', {}, formatDateShort(r.date), r === best ? h('span', { class: 'tag-mini accent', style: { marginLeft: '6px' } }, 'ベスト') : null),
-            h('span', { class: 'num' }, `${formatSet(ex.recordType, r.set)} → ${f(r.score)}${prev ? `(${signed(r.score - prev.score, sc)})` : ''}`));
-        })),
+      pastList(`progress:${ex.id}`, recent.map((r, i) => {
+        const prev = rows[rows.length - 1 - i - 1];
+        return h('a', { href: `#/history/${r.workoutId}` },
+          h('span', {}, formatDateShort(r.date), r === best ? h('span', { class: 'tag-mini accent', style: { marginLeft: '6px' } }, 'ベスト') : null),
+          h('span', { class: 'num' }, `${formatSet(ex.recordType, r.set)} → ${f(r.score)}${prev ? `(${signed(r.score - prev.score, sc)})` : ''}`));
+      })),
     ] : h('p', { class: 'hint' }, 'まだ記録がありません。トレーニングで完了したセットから出します。'));
 }
 
@@ -208,7 +214,7 @@ function signed(d, sc) {
 /** 練習ごとのベストを結んだ小さな折れ線(複数の指標を重ねるグラフは段階2) */
 function sparkline(rows) {
   const W = 320, H = 64, P = 6;
-  const pts = rows.slice(-20);
+  const pts = rows; // 全期間(0.58.0。前は直近20回だけだった)
   const vals = pts.map((r) => r.score);
   const min = Math.min(...vals), max = Math.max(...vals);
   const span = max - min || 1;
@@ -217,8 +223,8 @@ function sparkline(rows) {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('class', 'sparkline');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `直近${pts.length}回のベストの推移`);
+  svg.setAttribute('aria-label', `${pts.length}回分のベストの推移`);
   svg.innerHTML = `<polyline points="${xy.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`
-    + xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="var(--accent)"/>`).join('');
+    + (pts.length <= 40 ? xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="var(--accent)"/>`).join('') : ''); // 点が多いと潰れるので線だけ
   return svg;
 }
