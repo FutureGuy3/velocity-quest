@@ -110,6 +110,18 @@ export async function renderMetrics() {
             h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加'),
             h('button', { class: 'link-btn', type: 'button', 'aria-label': '種目のベストの推移の使い方', onclick: () => openGuide('metrics-use') }, '使い方'))),
         open ? h('div', { class: 'stack' },
+          // 並べ替え(0.74.0)。見出しは幅が足りないので、一覧の上に置く。推移を重ねて見るの候補も同じ順になる
+          tracked.length > 1 ? h('button', { class: 'link-btn', type: 'button', style: { alignSelf: 'flex-end', marginTop: '-10px' }, 'aria-label': '種目の並べ替え', onclick: () => openReorder({
+            title: '種目の並べ替え',
+            rows: tracked.map((ex) => ({ key: ex.id, label: ex.name, sub: ex.equipment })),
+            onDone: async (ids) => {
+              // 開いている間に変わった分(同期など)は落とさず、後ろに残す
+              const now = (await getSettings()).trackedExercises || [];
+              await saveSettings({ trackedExercises: [...ids.filter((id) => now.includes(id)), ...now.filter((id) => !ids.includes(id))] });
+              toast('種目の順番を保存しました');
+              renderMetrics();
+            },
+          }) }, icon('sort', 16), ' 並べ替え') : null,
           tracked.length
             ? tracked.map((ex, i) => progressCard(ex, progress[i], () => actionSheet({
               title: ex.name, actions: [{ label: '推移の一覧から外す', danger: true, onSelect: () => untrack(ex.id) }],
