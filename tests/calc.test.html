@@ -25,6 +25,7 @@ import { PRESET_GROUPS } from '../js/domain/presets.js';
 import * as ti from '../js/domain/timeImport.js';
 import * as nu from '../js/domain/nutrition.js';
 import * as vw from '../js/domain/overlayViews.js';
+import * as gd from '../js/domain/guide.js';
 import * as rr from '../js/domain/routineReflect.js';
 const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
@@ -348,6 +349,20 @@ eq('日付をずらす:年をまたぐ', [c.shiftDate('2026-01-01', -1), c.shift
   eq('栄養の推移:まとめ', nu.nutritionStats(d, { today: '2026-12-22', targetOf: () => 140 }), { average: 134, proteinDays: 5, reachedDays: 3, creatineDays: 1 });
   eq('栄養の推移:期間の始まりと、目標なし', nu.nutritionStats(d, { from: '2026-12-18', today: '2026-12-22', targetOf: () => null }), { average: 155, proteinDays: 2, reachedDays: null, creatineDays: 0 });
 }
+
+// ガイド:画面の「使い方」が渡す id が、まとめた記事の中の正しい場所を開くか
+eq('ガイド:一覧は5本', gd.GUIDE.map((a) => a.id), ['start', 'sprint', 'strength', 'mcevoy-presets', 'baar']);
+for (const [id, want] of Object.entries({
+  sprint: 'sprint', baar: 'baar', 'mcevoy-presets': 'mcevoy-presets',
+  'goal-use': 'start>goal-use', 'gym-use': 'start>gym-use', 'gym-weight': 'start>gym-use>gym-weight', 'swim-use': 'start>swim-use',
+  intensity: 'start>swim-use>intensity', series: 'start>series', 'metrics-use': 'start>metrics-use', nutrition: 'start>nutrition',
+  goals: 'strength>goals', 'strength-speed': 'strength>strength-speed', pap: 'strength>pap',
+})) {
+  const f = gd.findArticle(id);
+  eq(`ガイド:${id} の場所`, f && [f.article.id, ...f.open].join('>'), want);
+}
+eq('ガイド:ほかの記事へのリンク先がある', gd.GUIDE.flatMap((a) => a.blocks || []).filter((b) => b.go).map((b) => gd.findArticle(b.go)?.open.length), [0, 0, 0]);
+eq('ガイド:ない id は null', gd.findArticle('none'), null);
 
 // 表示
 eq('時計:134秒 = 2:14', c.formatClock(134), '2:14');
