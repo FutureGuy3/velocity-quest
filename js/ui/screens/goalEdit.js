@@ -12,17 +12,19 @@ import { openOverlay } from '../components/overlay.js';
 import { miniChart } from '../components/miniChart.js';
 import { BODY_PARTS } from '../../domain/recordTypes.js';
 import { GOAL_UNITS, fmtGoalValue } from '../goalFormat.js';
+import { openGuide } from './guide.js';
 import { back } from '../../router.js';
 import { CONDITIONS, MAIN_STROKES, SWIM_GOAL_DEFAULT, swimGoalName, matchesSwimGoal, normalizeConditions, optionLabel } from '../../domain/swim.js';
 
 const SWIM_GOAL_DISTANCES = [25, 50, 100, 200, 400, 800, 1500];
 
+// 「手入力」は 0.69.0 で新しい目標から外した。前に作った手入力の目標を開いたときだけ選べる
+const MANUAL = { key: 'manual', label: '手入力' };
 const METRICS = [
-  { key: 'manual', label: '手入力' },
   { key: 'swim', label: '水泳タイム' },
   { key: 'series', label: '練習の系統' },
   { key: 'trial', label: '試技' },
-  { key: 'e1rm', label: '推定1RM' },
+  { key: 'e1rm', label: '種目の推定1RM' },
   { key: 'bodyweight', label: '体重' },
 ];
 const E1RM_TYPES = ['weight_reps', 'bw_plus', 'bw_minus'];
@@ -62,10 +64,12 @@ export async function renderGoalEdit({ params }) {
     bestDate: existing.manualBest?.date || '',
     pinned: !!existing.pinned,
   } : {
-    title: '', metricType: 'manual', exerciseId: '', seriesId: '', stat: 'best', swim: { ...SWIM_GOAL_DEFAULT },
+    title: '', metricType: 'swim', exerciseId: '', seriesId: '', stat: 'best', swim: { ...SWIM_GOAL_DEFAULT },
     target: '', unit: '秒', direction: 'lower', deadline: '', bestValue: '', bestDate: '',
     pinned: true,
   };
+
+  const metrics = st.metricType === 'manual' ? [MANUAL, ...METRICS] : METRICS;
 
   function setMetric(type) {
     st.metricType = type;
@@ -195,7 +199,7 @@ export async function renderGoalEdit({ params }) {
           sw.timings = sw.timings.includes(v) ? sw.timings.filter((x) => x !== v) : [...sw.timings, v];
           render();
         })))),
-      h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'スイム練習・タイム記録のタイムのうち、この距離・泳法・プールで選んだ計測方法のタイムからベストを出します。過去の大会の記録は、スイムタブの「タイム記録」で日付を選んで入れてください。'),
+      h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'スイム練習・タイム記録のタイムのうち、この距離・泳法・プールで選んだ計測方法のタイムからベストを出します(フィンなどの器具を使ったタイムは数えません)。過去の大会の記録は、スイムタブの「タイム記録」で日付を選んで入れてください。'),
     ];
   }
 
@@ -212,6 +216,7 @@ export async function renderGoalEdit({ params }) {
       const r = [];
       if (sw.pool !== 'any' && n.pool !== sw.pool) r.push(`プールが${optionLabel('pool', n.pool)}`);
       if (!sw.timings.includes(n.timing)) r.push(`計測が${optionLabel('timing', n.timing)}`);
+      if (n.gear !== 'none') r.push(`器具が${n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear)}`);
       return r.join('、');
     };
     const notCounted = sameEvent.filter((t) => !matchesSwimGoal(t.conditions, sw)).sort((a, b) => b.date.localeCompare(a.date));
@@ -228,7 +233,7 @@ export async function renderGoalEdit({ params }) {
       notCounted.length ? [
         h('p', { class: 'label', style: { marginTop: '10px' } }, `同じ距離・泳法で数えていないタイム(${notCounted.length}本)`),
         notCounted.map((t) => line(t, reasonOf(t))),
-        h('p', { class: 'hint' }, '数えたいときは、上のプールや計測方法のボタンで足すか、そのタイムを開いて条件を直してください。'),
+        h('p', { class: 'hint' }, '数えたいときは、上のプールや計測方法のボタンで足すか、そのタイムを開いて条件を直してください。器具を使ったタイムの目標は「練習の系統」で作れます。'),
       ] : null);
   }
 
@@ -460,7 +465,7 @@ export async function renderGoalEdit({ params }) {
       field('名前', textInput('goal-title', 'title', { placeholder: auto || '例:長水路 50m自由形', enterkeyhint: 'next' }),
         auto ? '空のままなら上の例の名前になります' : null),
 
-      segmented('何で測るか', METRICS, 'metricType', setMetric, 3),
+      segmented('何で測るか', metrics, 'metricType', setMetric, 3),
       st.metricType === 'swim' ? swimFields() : null,
 
       st.metricType === 'trial' ? [
@@ -476,7 +481,7 @@ export async function renderGoalEdit({ params }) {
         : h('p', { class: 'hint' }, 'まだ系統がありません。スイム練習やタイム記録でタイムを入れると、条件ごとに系統ができます。')) : null,
       st.metricType === 'e1rm' ? [
         exerciseSelect(e1rmExercises),
-        h('p', { class: 'hint', style: { marginTop: '-10px' } }, '10回以下のセットから計算します。加重懸垂は体重+加重で計算します。'),
+        h('p', { class: 'hint', style: { marginTop: '-10px' } }, '懸垂(加重)やデッドリフトなど、選んだ種目で1回だけ挙げられる重さの目安です。ジムで記録した10回以下のセットから計算します(懸垂は体重も足します)。指標の「種目のベストの推移」に登録していない種目も選べます。'),
       ] : null,
 
       h('div', { class: 'row2' },
@@ -501,7 +506,7 @@ export async function renderGoalEdit({ params }) {
         field('ベスト(なくてもよい)', textInput('goal-best', 'bestValue', { ...numProps, placeholder: '—' })),
         field('その日付', textInput('goal-best-date', 'bestDate', { type: 'date', max: localDate() }))) : null,
       existing && existing.manualBest && st.metricType !== 'manual'
-        ? h('p', { class: 'hint warn', style: { marginTop: '-10px' } }, `「${METRICS.find((m) => m.key === st.metricType)?.label}」の目標は記録からだけベストを出します。保存すると、手で入れたベスト(${(existing.bestLog || []).length || 1}件)は消えます。`)
+        ? h('p', { class: 'hint warn', style: { marginTop: '-10px' } }, `「${metrics.find((m) => m.key === st.metricType)?.label}」の目標は記録からだけベストを出します。保存すると、手で入れたベスト(${(existing.bestLog || []).length || 1}件)は消えます。`)
         : null,
       st.metricType === 'swim' ? swimCheck() : null,
       st.metricType === 'manual' && st.unit === '秒' && swimTimes.length
@@ -518,7 +523,7 @@ export async function renderGoalEdit({ params }) {
         h('span', { class: 'switch' },
           h('input', { type: 'checkbox', checked: st.pinned, onchange: (e) => { st.pinned = e.target.checked; } }),
           h('span', {}))),
-      h('p', { class: 'hint', style: { marginTop: '-10px' } }, '上部に表示する目標が複数あるときは、ホームで左右にスワイプして切り替えます。'),
+      h('p', { class: 'hint', style: { marginTop: '-10px' } }, '上部に表示する目標が複数あるときは、ホームで左右にスワイプして切り替えます。順番は指標タブの「目標」の「並べ替え」で変えられます。'),
 
       h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, isNew ? '目標を作る' : '保存'),
       !isNew ? h('button', { class: 'btn btn-danger btn-block', type: 'button', onclick: onDelete }, 'この目標を削除') : null,
@@ -527,7 +532,8 @@ export async function renderGoalEdit({ params }) {
     mount(h('div', {},
       h('header', { class: 'topbar' },
         h('button', { class: 'icon-btn', 'aria-label': '戻る', onclick: () => back('/metrics') }, icon('back')),
-        h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-h' }, isNew ? '目標を作る' : '目標の編集'))),
+        h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-h' }, isNew ? '目標を作る' : '目標の編集')),
+        h('button', { type: 'button', class: 'link-btn series-help', 'aria-label': '目標の使い方', onclick: () => openGuide('goal-use') }, '使い方')),
       historySection,
       form,
       h('div', { style: { height: '24px' } })), { showNav: false, keepScroll: !firstRender });

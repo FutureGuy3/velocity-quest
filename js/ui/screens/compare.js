@@ -8,7 +8,7 @@ import {
   listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
-import { toShape, toRate, changeOf, isSparse, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, seriesAutoName, normalizeConditions } from '../../domain/swim.js';
+import { toShape, toRate, changeOf, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, seriesAutoName, normalizeConditions } from '../../domain/swim.js';
 import { fmtGoalValue } from '../goalFormat.js';
 
 export const MAX_LINES = 2;
@@ -144,7 +144,7 @@ const SLOTS = [
 
 export async function compareSection(rerender, { title = true } = {}) {
   const settings = await getSettings();
-  const ov = { items: [], mode: 'shape', range: 180, rep: 'best', hidden: [], ...(settings.overlay || {}) };
+  const ov = { items: [], mode: 'shape', range: 180, rep: 'best', hidden: [], connect: true, ...(settings.overlay || {}) };
   // 前の版(最大5つ)で選んでいた分は、最初の2つを A・B に
   ov.items = (ov.items || []).slice(0, MAX_LINES);
   const save = async (patch) => { await saveSettings({ overlay: { ...ov, ...patch } }); rerender(); };
@@ -196,7 +196,7 @@ export async function compareSection(rerender, { title = true } = {}) {
         date: p.date, y: p.y, text: valueText(p.value, d.unit) + (ov.mode === 'rate' ? `(${p.y > 0 ? '+' : p.y < 0 ? '−' : '±'}${fmt(Math.abs(p.y), 1)}%)` : ''),
       }));
     }
-    if (visible && chartPts) lines.push({ ...d, points: chartPts, axis, invert, pointsOnly: !d.step && isSparse(pts) });
+    if (visible && chartPts) lines.push({ ...d, points: chartPts, axis, invert, pointsOnly: !d.step && !ov.connect });
     return { d, pts, visible, change };
   });
 
@@ -232,7 +232,7 @@ export async function compareSection(rerender, { title = true } = {}) {
       onclick: () => save({ hidden: visible ? [...ov.hidden, d.key] : ov.hidden.filter((k) => k !== d.key) }),
     },
     h('span', { class: 'legend-check', 'aria-hidden': 'true' }, visible ? icon('check', 14, 3) : null),
-    lineSwatch({ color: d.color, dash: d.dash, step: d.step, pointsOnly: !d.step && isSparse(pts) }),
+    lineSwatch({ color: d.color, dash: d.dash, step: d.step, pointsOnly: !d.step && (!ov.connect || pts.length < 2) }),
     h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${d.item.type === 'swimweek' ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
     h('span', { class: 'num delta' }, d.step ? '' : changeText(change, d))));
 
@@ -248,7 +248,7 @@ export async function compareSection(rerender, { title = true } = {}) {
         h('span', {}, `系統${S.name}`),
         h('span', { class: 'label' }, [
           ov.mode === 'real' ? S.sideLabel : '',
-          rows.some((x) => x.d.group) ? '押すと表示・非表示(実線=長水路、破線=短水路)' : '',
+          rows.some((x) => x.d.group) ? `押すと表示・非表示${ov.connect ? '(実線=長水路、破線=短水路)' : ''}` : '',
         ].filter(Boolean).join(' · ') || null)),
       item ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => remove(slot), 'aria-label': `系統${S.name}を外す` }, '外す') : null,
       h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => chooseItem(ov, slot, save) }, item ? '変える' : '選ぶ'));
@@ -271,6 +271,12 @@ export async function compareSection(rerender, { title = true } = {}) {
       ? h('div', { class: 'rep-row' }, h('span', { class: 'label' }, '1回の練習の代表値'),
         seg([['best', '最高'], ['average', '有効な本数の平均']], ov.rep, (k) => save({ rep: k }), '代表値'))
       : null,
+    // 線の有無は選べる(0.73.0 依頼者。前は記録の間隔が平均20日以上だと、自動で点だけにしていて、線が出ない理由が分からなかった)
+    loaded.length ? h('label', { class: 'switch-row' },
+      h('span', {}, '点を線でつなぐ'),
+      h('span', { class: 'switch' },
+        h('input', { type: 'checkbox', checked: ov.connect, onchange: (e) => save({ connect: e.target.checked }) }),
+        h('span', {}))) : null,
     h('ul', { class: 'legend' }, [...slotBlock(0), ...slotBlock(1)]),
     ov.items.length === 2
       ? h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => save({ items: [ov.items[1], ov.items[0]], hidden: [] }) },

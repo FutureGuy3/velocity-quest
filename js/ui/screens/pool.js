@@ -85,7 +85,7 @@ function startTimeRecord() {
       return h('div', { class: 'form' },
         h('div', { class: 'field' }, h('label', { for: 'tr-date' }, '日付'), dIn),
         h('div', { class: 'field' }, h('label', { for: 'tr-memo' }, '大会名・メモ(なくてもよい)'), memo),
-        h('p', { class: 'hint' }, '練習とは別に、タイムだけを記録します。計測は「大会公式」、スタートは「飛び込み」から始めます(変えられます)。'),
+        h('p', { class: 'hint' }, '練習とは別に、タイムだけを記録します。計測は「大会公式」、スタートは「飛び込み」、水着は「レース水着」から始めます(変えられます)。'),
         h('button', {
           class: 'btn btn-primary btn-block', type: 'button',
           onclick: async () => {
@@ -918,9 +918,9 @@ export async function renderPoolTime({ params, query = {} }) {
     cond = normalizeConditions(list.length ? list[list.length - 1].conditions : lastAll);
   } else {
     const mine = scope();
-    // タイム記録(大会など)の最初は 大会公式・飛び込み
+    // タイム記録(大会など)の最初は 大会公式・飛び込み・レース水着(水着は 0.70.0。前回の「練習用」が残って別の系統になるのを防ぐ。まとめて貼り付けの既定と同じ)
     cond = normalizeConditions(mine.length ? mine[mine.length - 1].conditions
-      : (isRecord ? { ...lastAll, timing: 'official', start: 'dive', gear: 'none' } : lastAll));
+      : (isRecord ? { ...lastAll, timing: 'official', start: 'dive', gear: 'none', gearOther: '', suit: 'race' } : lastAll));
   }
   // テンポトレーナー:この画面の最後のタイム → ブロックの設定。1本ずつ保存する(系統は分けない)
   const lastHere = scope()[scope().length - 1];
@@ -1015,7 +1015,8 @@ export async function renderPoolTime({ params, query = {} }) {
           h('div', { class: 'info' },
             h('span', { class: 'label' }, '次に入れるタイムの条件(記録先の系統)'),
             h('span', { class: `series-name${known ? '' : ' new'}` }, known ? known.name : '新しい系統(この記録で作成)')),
-          block && first ? h('span', { class: 'tag-mini' }, 'ブロックの条件') : null),
+          block && first ? h('span', { class: 'tag-mini' }, 'ブロックの条件') : null,
+          h('button', { type: 'button', class: 'link-btn series-help', 'aria-label': '系統の使い方', onclick: () => openGuide('series') }, '使い方')),
         condOpen ? conditionRows() : h('div', { class: 'cond-summary' },
           h('span', { class: 'hint' }, conditionsText(cond)),
           h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { condOpen = true; draw(true); } }, '条件を変える')),

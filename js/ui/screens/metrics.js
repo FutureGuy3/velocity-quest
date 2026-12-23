@@ -1,4 +1,5 @@
 // 指標と目標:目標の一覧、選んだ種目のベストの推移、試技(飛び込み水平速度・立ち幅跳び・垂直跳び)
+import { openGuide } from './guide.js';
 import { h, icon, mount, toast } from '../dom.js';
 import {
   listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials, listSeries,
@@ -80,7 +81,8 @@ export async function renderMetrics() {
       const n = Math.min((settings.overlay?.items || []).length, 2);
       const open = isOpen('compare');
       return [
-        sectionHead('推移を重ねて見る', `${n} / 2 系統`, open, toggle('compare')),
+        sectionHead('推移を重ねて見る', `${n} / 2 系統`, open, toggle('compare'),
+          h('button', { class: 'link-btn', type: 'button', 'aria-label': '推移を重ねて見るの使い方', onclick: () => openGuide('metrics-use') }, '使い方')),
         open ? h('div', { class: 'stack' }, await compareSection(renderMetrics, { title: false })) : null,
       ];
     },
@@ -90,7 +92,8 @@ export async function renderMetrics() {
       let body = open ? await seriesSection(renderMetrics) : null;
       // 系統があれば一覧(.stack)、なければ説明の文。説明の文だけ、ほかの欄と同じ余白の中に入れる
       if (body && !body.classList.contains('stack')) body = h('div', { class: 'stack' }, body);
-      return [sectionHead('タイム系統の管理', `${n}系統`, open, toggle('series')), body];
+      return [sectionHead('タイム系統の管理', `${n}系統`, open, toggle('series'),
+        h('button', { class: 'link-btn', type: 'button', 'aria-label': 'タイム系統の使い方', onclick: () => openGuide('series') }, '使い方')), body];
     },
     async progress() {
       const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);
@@ -102,9 +105,23 @@ export async function renderMetrics() {
         renderMetrics();
       }
       return [
-        sectionHead('種目のベストの推移', `${tracked.length}種目`, open, toggle('progress'),
-          h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加')),
+        sectionHead('種目のベストの推移', open ? null : `${tracked.length}種目`, open, toggle('progress'),
+          h('div', { class: 'head-actions' },
+            h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加'),
+            h('button', { class: 'link-btn', type: 'button', 'aria-label': '種目のベストの推移の使い方', onclick: () => openGuide('metrics-use') }, '使い方'))),
         open ? h('div', { class: 'stack' },
+          // 並べ替え(0.74.0)。見出しは幅が足りないので、一覧の上に置く。推移を重ねて見るの候補も同じ順になる
+          tracked.length > 1 ? h('button', { class: 'link-btn', type: 'button', style: { alignSelf: 'flex-end', marginTop: '-10px' }, 'aria-label': '種目の並べ替え', onclick: () => openReorder({
+            title: '種目の並べ替え',
+            rows: tracked.map((ex) => ({ key: ex.id, label: ex.name, sub: ex.equipment })),
+            onDone: async (ids) => {
+              // 開いている間に変わった分(同期など)は落とさず、後ろに残す
+              const now = (await getSettings()).trackedExercises || [];
+              await saveSettings({ trackedExercises: [...ids.filter((id) => now.includes(id)), ...now.filter((id) => !ids.includes(id))] });
+              toast('種目の順番を保存しました');
+              renderMetrics();
+            },
+          }) }, icon('sort', 16), ' 並べ替え') : null,
           tracked.length
             ? tracked.map((ex, i) => progressCard(ex, progress[i], () => actionSheet({
               title: ex.name, actions: [{ label: '推移の一覧から外す', danger: true, onSelect: () => untrack(ex.id) }],

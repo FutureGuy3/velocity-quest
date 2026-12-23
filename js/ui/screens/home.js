@@ -1,11 +1,13 @@
-// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、ガイドの入口。ルーティンはジムタブ・スイムタブから(0.35.0)
+// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、栄養(設定で出す)。上の i でガイド。ルーティンはジムタブ・スイムタブから(0.35.0)
 import { h, icon, mount, toast, formatDateJa, formatDateShort } from '../dom.js';
 import {
-  localDate, IS_PREVIEW,
+  localDate,
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLastEnteredBodyweight, bodyweightEntryDate, saveBodyweight,
-  getActiveWorkout, deleteWorkout, getActivePoolSession,
+  getActiveWorkout, deleteWorkout, getActivePoolSession, getSettings,
 } from '../../db/repo.js';
+import { shiftDate } from '../../domain/calc.js';
+import { nutritionCard } from '../components/nutritionCard.js';
 import { goalTexts } from '../goalFormat.js';
 import { navigate } from '../../router.js';
 import { openOverlay } from '../components/overlay.js';
@@ -64,18 +66,20 @@ export function choosePreset() {
 
 export async function renderHome() {
   const today = localDate();
-  const [goals, active, lastBw, activePool] = await Promise.all([
-    getPinnedGoals(), getActiveWorkout(), getLastEnteredBodyweight(), getActivePoolSession(),
+  const [goals, active, lastBw, activePool, settings] = await Promise.all([
+    getPinnedGoals(), getActiveWorkout(), getLastEnteredBodyweight(), getActivePoolSession(), getSettings(),
   ]);
   const bests = await Promise.all(goals.map((g) => getGoalBest(g)));
   const bwDate = bodyweightEntryDate(lastBw, today);
   const bwFirst = { date: bwDate, existing: await getBodyweightOn(bwDate) };
+  const nutrition = settings.nutritionShow ? await nutritionCard() : null;
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
       h('div', { class: 'topbar-title' },
-        h('span', { class: 'brand' }, 'VELOCITY QUEST', IS_PREVIEW ? h('span', { class: 'badge-test' }, 'テスト版') : null),
+        h('span', { class: 'brand' }, 'VELOCITY QUEST', h('span', { class: 'brand-ver', 'aria-label': `版 ${self.VQ_VERSION}` }, self.VQ_VERSION)),
         h('span', { class: 'topbar-sub' }, formatDateJa(today))),
+      h('button', { class: 'icon-btn', 'aria-label': 'ガイド', onclick: () => navigate('/guide') }, icon('info')),
       h('button', { class: 'icon-btn', 'aria-label': '設定', onclick: () => navigate('/settings') }, icon('settings'))),
 
     // 記録中があれば一番上に「再開」を出す
@@ -83,17 +87,7 @@ export async function renderHome() {
     activePool ? activePoolCard(activePool) : null,
     goals.length ? goalCarousel(goals, bests, today) : goalEmpty(),
     bodyweightCard(today, lastBw, bwFirst),
-
-    // 読み物の入口(筋トレが初めての人向け)
-    h('div', { class: 'section-head' }, h('h2', {}, 'ガイド')),
-    h('div', { class: 'stack' },
-      h('a', { class: 'goal-row', href: '#/guide' },
-        h('div', { class: 'info' },
-          h('span', { class: 'title' }, 'はじめての人へ'),
-          h('span', { class: 'sub' }, 'アプリの使い方、筋トレとスプリントの考え方')),
-        h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)))),
-
-    h('p', { class: 'version-note' }, `版 ${self.VQ_VERSION}`),
+    nutrition,
   ), { showNav: true, navKey: 'home' });
 }
 
@@ -155,12 +149,6 @@ function goalEmpty() {
 }
 
 /* ---------- 体重 ---------- */
-
-/** 日付を1日ずらす('2026-12-05', -1 → '2026-12-04') */
-function shiftDate(date, d) {
-  const [y, m, day] = date.split('-').map(Number);
-  return localDate(new Date(y, m - 1, day + d));
-}
 
 /**
  * 体重のカード。日付を ◀ ▶ と「今日」で選んで記録する(過去の分もここで入れられる)。
