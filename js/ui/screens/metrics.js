@@ -1,4 +1,5 @@
 // 指標と目標:目標の一覧、選んだ種目のベストの推移、試技(飛び込み水平速度・立ち幅跳び・垂直跳び)
+import { openGuide } from './guide.js';
 import { h, icon, mount, toast } from '../dom.js';
 import {
   listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials, listSeries,
@@ -90,7 +91,8 @@ export async function renderMetrics() {
       let body = open ? await seriesSection(renderMetrics) : null;
       // 系統があれば一覧(.stack)、なければ説明の文。説明の文だけ、ほかの欄と同じ余白の中に入れる
       if (body && !body.classList.contains('stack')) body = h('div', { class: 'stack' }, body);
-      return [sectionHead('タイム系統の管理', `${n}系統`, open, toggle('series')), body];
+      return [sectionHead('タイム系統の管理', `${n}系統`, open, toggle('series'),
+        h('button', { class: 'link-btn', type: 'button', 'aria-label': 'タイム系統の使い方', onclick: () => openGuide('series') }, '使い方')), body];
     },
     async progress() {
       const tracked = (settings.trackedExercises || []).map((id) => exMap.get(id)).filter(Boolean);

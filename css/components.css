@@ -921,3 +921,5 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .nutri-list .num { font-size: 19px; }
 .nutri-list .icon-btn { border-color: transparent; background: none; }
 .nutri-factor { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+.series-help { flex-shrink: 0; min-width: 44px; justify-content: flex-end; }
