@@ -67,7 +67,7 @@ export async function renderSettings() {
     });
     return h('div', { class: 'gear-row' }, name, bar,
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${g.name}を削除`, onclick: async () => {
-        if (!confirm(`「${g.name}」を削除しますか?この器具を使う種目は、重さの内訳が出なくなります。`)) return;
+        if (!confirm(`「${g.name}」を削除しますか?この器具を使う種目は、プレートの重さが出なくなります。`)) return;
         await deleteGear(g.id); renderSettings();
       } }, icon('trash', 18)));
   });
@@ -165,7 +165,7 @@ export async function renderSettings() {
     section('栄養', nutrition),
 
     section('器具とバーの重さ',
-      h('p', { class: 'hint' }, 'バーのある種目は、トレーニング中に「バー+プレート片側×2」で合計を出します。'),
+      h('p', { class: 'hint' }, 'バーを使う種目では、重さ(バーも含めた合計)から、左右に何kgずつ付けるかを計算して出します。'),
       h('div', { class: 'gear-row label' }, h('span', {}, '名前'), h('span', {}, 'バー kg'), h('span', {})),
       gearRows,
       h('button', { class: 'btn btn-ghost btn-block', onclick: async () => { await saveGear({ name: '新しいバー', barWeight: 20 }); renderSettings(); } }, '+ 器具を追加'),

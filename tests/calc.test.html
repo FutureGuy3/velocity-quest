@@ -34,11 +34,12 @@ function eq(name, actual, expected) {
   results.push({ name, pass, actual, expected });
 }
 
-// 合計の重さ
-eq('合計:バー15 + 片側30×2 = 75', c.totalWeight({ bar: 15, platePerSide: 30 }), 75);
-eq('合計:小数 20 + 1.25×2 = 22.5', c.totalWeight({ bar: 20, platePerSide: 1.25 }), 22.5);
-eq('合計:プレートなし = バーのみ', c.totalWeight({ bar: 20, platePerSide: '' }), 20);
-eq('合計:どちらも空 = null', c.totalWeight({ bar: '', platePerSide: '' }), null);
+// 片側に付けるプレート
+eq('片側:75 − バー25 = 25ずつ', c.platePerSide({ total: 75, bar: 25 }), 25);
+eq('片側:小数 22.5 − 20 = 1.25ずつ', c.platePerSide({ total: 22.5, bar: 20 }), 1.25);
+eq('片側:バーだけ = 0', c.platePerSide({ total: 20, bar: 20 }), 0);
+eq('片側:バーより軽い = 負', c.platePerSide({ total: 10, bar: 20 }), -5);
+eq('片側:重さが空 = null', c.platePerSide({ total: null, bar: 20 }), null);
 
 // 実負荷
 eq('実負荷:加重懸垂 体重68 + 10 = 78', c.effectiveLoad('bw_plus', { added: 10 }, 68), 78);

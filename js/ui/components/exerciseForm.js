@@ -62,7 +62,7 @@ export async function openExerciseForm({ exercise = null, defaults = {}, onSaved
             field('器具', sel('ex-equip', 'equipment', EQUIPMENT.map((b) => [b, b])))),
           field('記録の型', sel('ex-type', 'recordType', RECORD_TYPE_KEYS.map((k) => [k, RECORD_TYPES[k].label]), draw)),
           st.recordType === 'weight_reps'
-            ? field('使うバー(重さの内訳に使う)', sel('ex-gear', 'gearId', [['', 'なし(合計だけ入れる)'], ...gear.map((g) => [g.id, `${g.name}(${g.barWeight}kg)`])]))
+            ? field('使うバー(付けるプレートの計算に使う)', sel('ex-gear', 'gearId', [['', 'なし'], ...gear.map((g) => [g.id, `${g.name}(${g.barWeight}kg)`])]))
             : null,
           st.recordType === 'trials' ? field('単位', sel('ex-unit', 'unit', [['cm', 'cm'], ['m', 'm'], ['m/s', 'm/s(速度)']])) : null,
           h('div', { class: 'field' },
