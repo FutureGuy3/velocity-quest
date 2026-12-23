@@ -288,7 +288,7 @@ export async function renderHistoryDetail({ params }) {
       it.memo ? h('p', { class: 'detail-memo' }, it.memo) : null));
   }
 
-  /** この練習の種目・セット(重さ・回数・休憩)を、新しいルーティンとして保存する */
+  /** この練習の種目・セット(回数・休憩。重さは空)を、新しいルーティンとして保存する */
   async function saveAsRoutine() {
     const name = prompt('ルーティンの名前', w.title && w.title !== 'フリー' ? `${w.title}(${formatDateShort(w.date)})` : `${formatDateShort(w.date)} の練習`);
     if (!name || !name.trim()) return;
@@ -323,7 +323,7 @@ export async function renderHistoryDetail({ params }) {
       h('p', { class: 'hint', style: { padding: '0 4px' } }, '総挙上重量は、完了したセット(ウォームアップを含む)の「重さ×回数」の合計(片側は左右を足す。自重の種目は、懸垂の仲間だけ体重の92%を数え、ほかは持った重りだけ)。総セット数・総レップ数もウォームアップを含みます。'),
       w.memo ? h('div', { class: 'card' }, h('p', { class: 'label' }, 'メモ'), h('p', {}, w.memo)) : null,
       blocks.length ? blocks : h('p', { class: 'empty' }, '完了したセットはありません。'),
-      h('button', { class: 'btn btn-ghost btn-block', onclick: saveAsRoutine }, 'このトレーニングをルーティンとして保存'),
+      h('button', { class: 'btn btn-ghost btn-block', onclick: saveAsRoutine }, '以上を新しいルーティンとして保存'),
       h('button', { class: 'btn btn-danger btn-block', onclick: onDelete }, 'この練習を削除')),
   ), { showNav: false });
 }

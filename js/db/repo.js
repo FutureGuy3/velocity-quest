@@ -9,6 +9,7 @@ import {
 } from '../domain/swim.js';
 import { practiceTotals, practiceDistance, weeklySums } from '../domain/swimPractice.js';
 import { timeDupKey } from '../domain/timeImport.js';
+import { reflectedItems, reflectChanges, planFromSet } from '../domain/routineReflect.js';
 
 export { IS_PREVIEW };
 
@@ -384,7 +385,8 @@ export async function startWorkout({ routineId = null, date = null, swimPart = n
     it.sideMode = sideMode;
     const sets = await plannedSets(w, { ...it, sideMode }, it.setPlans || [], order, 1);
     order += sets.length;
-    for (const st of sets) await put('sets', st);
+    // planIdx:ルーティンの何番目の予定から作ったセットか(セット数の反映に使う。0.75.0)
+    for (let i = 0; i < sets.length; i++) await put('sets', { ...sets[i], ...(it.setPlans?.length ? { planIdx: i } : {}) });
   }
   return put('workouts', { ...w, items });
 }
@@ -569,7 +571,7 @@ export async function getRecentExerciseMemos(exerciseId, { excludeWorkoutId = nu
   return out.slice(0, limit);
 }
 
-/** 練習を、新しいルーティンとして保存する(セットの重さ・回数・休憩を予定にする)
+/** 練習を、新しいルーティンとして保存する(セットの回数・休憩を予定にする。重さは空にして、前回の値が入るようにする=0.75.0)
  * 記録中の練習からも保存できるよう、完了していないセット(予定の値)も含める。終えた練習は完了していないセットが消えているので、完了したセットだけになる(0.50.0) */
 export async function createRoutineFromWorkout(workoutId, name) {
   const w = await getWorkout(workoutId);
@@ -582,12 +584,7 @@ export async function createRoutineFromWorkout(workoutId, name) {
       key: keyMap.get(it.key), exerciseId: it.exerciseId, restSec: it.restSec ?? DEFAULT_REST_SEC, pap: !!it.pap,
       ...(Number(it.workSec) > 0 ? { workSec: Number(it.workSec) } : {}), // 時間で行う項目の秒数(前は落ちていた)
       link: it.link && keyMap.has(it.link.toKey) ? { ...it.link, toKey: keyMap.get(it.link.toKey) } : null,
-      setPlans: mine.map((x) => {
-        const src = x.sideMode === 'split' ? (x.left || {}) : x;
-        const p = { warmup: !!x.warmup, restSec: x.restSec ?? it.restSec ?? DEFAULT_REST_SEC };
-        for (const f of SET_VALUE_FIELDS) if (src[f] != null && src[f] !== '') p[f] = src[f];
-        return p;
-      }),
+      setPlans: mine.map((x) => planFromSet(x, it.restSec ?? DEFAULT_REST_SEC)),
     };
   });
   const order = (await listRoutines()).length + 1;
@@ -636,7 +633,7 @@ export async function changeWorkoutItemExercise(workout, itemKey, newExerciseId)
     item = { ...old, exerciseId: newExerciseId, sideMode: lastNew[0]?.sideMode || 'both' };
     items[idx] = item;
   } else {
-    item = { key: newId(), exerciseId: newExerciseId, restSec: old.restSec, pap: old.pap, link: old.link || null, sideMode: lastNew[0]?.sideMode || 'both' };
+    item = { key: newId(), exerciseId: newExerciseId, restSec: old.restSec, pap: old.pap, link: old.link || null, sideMode: lastNew[0]?.sideMode || 'both', swappedFrom: old.key, ...(old.restEdited ? { restEdited: true } : {}) };
     items[idx] = { ...old, link: null };
     items.splice(idx + 1, 0, item);
   }
@@ -645,7 +642,7 @@ export async function changeWorkoutItemExercise(workout, itemKey, newExerciseId)
   else delete item.workSec;
   if (exNew.recordType !== 'trials') {
     const sets = await plannedSets(w, item, plans.length ? plans : null, startOrder, 1);
-    for (let i = 0; i < sets.length; i++) await put('sets', { ...sets[i], order: startOrder + i * 0.0001 });
+    for (let i = 0; i < sets.length; i++) await put('sets', { ...sets[i], order: startOrder + i * 0.0001, ...(undone[i]?.planIdx != null ? { planIdx: undone[i].planIdx } : {}) });
   }
   return put('workouts', { ...w, items: normalizeLinks(items) });
 }
@@ -663,43 +660,28 @@ export async function getWorkoutTrial(workoutId, itemKey) {
   return rows.find((t) => alive(t) && t.itemKey === itemKey) || null;
 }
 
-/**
- * 練習の内容がルーティンと違うか(種目の並び・PAP・休憩・予定)
- */
-export async function workoutDiffersFromRoutine(workout) {
-  if (!workout.routineId) return false;
-  const r = await getRoutine(workout.routineId);
-  if (!r) return false;
-  const sig = (items) => items.map((it) => `${it.exerciseId}|${!!it.pap}|${it.link?.type || ''}`).join(',');
-  const a = sig(r.items);
-  const b = sig(workout.items);
-  return a !== b;
+/** ルーティンに反映したあとの種目の並び(js/domain/routineReflect.js) */
+async function reflectWorkout(workout) {
+  const r = workout.routineId ? await getRoutine(workout.routineId) : null;
+  if (!r) return null;
+  const exMap = await getExerciseMap();
+  const items = normalizeLinks(reflectedItems({
+    routineItems: r.items, workoutItems: workout.items, sets: await listSets(workout.id),
+    typeOf: (id) => exMap.get(id)?.recordType, newKey: newId,
+  }));
+  return { routine: r, items };
 }
 
-/** 練習の種目の並び・PAP・つなぎをルーティンに反映する(元からある種目のセットごとの予定は残す) */
+/** 練習がルーティンと違うところの名前(種目・種目の順序・つなぎ・PAP・セット数・休憩)。違わなければ空。重さ・左右・回数は比べない */
+export async function workoutRoutineChanges(workout) {
+  const x = await reflectWorkout(workout);
+  return x ? reflectChanges(x.routine.items, x.items) : [];
+}
+
+/** 練習の変更をルーティンに反映する(重さ・左右・回数は反映しない) */
 export async function applyWorkoutToRoutine(workout) {
-  const r = await getRoutine(workout.routineId);
-  if (!r) return null;
-  const byKey = new Map(r.items.map((it) => [it.key, it]));
-  const sets = await listSets(workout.id);
-  // 練習の key → ルーティンの key
-  const keyMap = new Map(workout.items.map((it) => [it.key, it.fromRoutineKey && byKey.has(it.fromRoutineKey) ? it.fromRoutineKey : newId()]));
-  const items = workout.items.map((it) => {
-    const key = keyMap.get(it.key);
-    const link = it.link && keyMap.has(it.link.toKey) ? { ...it.link, toKey: keyMap.get(it.link.toKey) } : null;
-    const orig = byKey.get(key);
-    if (orig) return { ...orig, pap: !!it.pap, link };
-    const mine = sets.filter((x) => x.itemKey === it.key && x.done);
-    return {
-      key, exerciseId: it.exerciseId, restSec: it.restSec, pap: !!it.pap, link, ...(it.workSec ? { workSec: it.workSec } : {}),
-      setPlans: mine.map((x) => {
-        const p = { warmup: !!x.warmup, restSec: x.restSec ?? it.restSec ?? null };
-        for (const f of SET_VALUE_FIELDS) if (x[f] != null && x[f] !== '') p[f] = x[f];
-        return p;
-      }),
-    };
-  });
-  return put('routines', { ...r, items: normalizeLinks(items) });
+  const x = await reflectWorkout(workout);
+  return x ? put('routines', { ...x.routine, items: x.items }) : null;
 }
 
 export function getWorkout(id) { return getAlive('workouts', id); }
