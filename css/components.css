@@ -926,3 +926,16 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 
 .head-actions { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 @media (max-width: 350px) { .metrics-head:has(.head-actions) { flex-wrap: wrap; row-gap: 0; } }
+
+/* 推移を重ねて見る:保存したパターンの切り替え(0.77.0) */
+.views { display: flex; flex-direction: column; gap: 8px; }
+.views-row { display: flex; align-items: center; gap: 8px; }
+.views-row .view-chips { flex: 1; min-width: 0; padding: 0; }
+.views-row .chip { height: var(--tap); max-width: 240px; display: inline-flex; align-items: center; gap: 6px; }
+.views-row .chip .icon, .views-row .chip svg { flex-shrink: 0; }
+.view-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.views-row .view-add { max-width: none; border-style: dashed; color: var(--accent); }
+.views-row .sort-btn { flex-shrink: 0; min-width: var(--tap); justify-content: center; }
+.views-changed { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--card-deep); border: 1px solid var(--line); }
+.views-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.views-btns .btn { padding: 0 4px; font-size: 13px; }

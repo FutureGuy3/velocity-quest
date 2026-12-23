@@ -8,6 +8,7 @@ import {
   normalizeConditions, seriesKey, seriesAutoName, seriesAutoNameV053, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
 } from '../domain/swim.js';
 import { practiceTotals, practiceDistance, weeklySums } from '../domain/swimPractice.js';
+import { moveSeriesInView } from '../domain/overlayViews.js';
 import { timeDupKey } from '../domain/timeImport.js';
 import { reflectedItems, reflectChanges, planFromSet } from '../domain/routineReflect.js';
 
@@ -1387,15 +1388,13 @@ async function moveSeriesRefs(fromId, toId) {
     }
   }
   const st = await getSettings();
-  const items = st.overlay?.items;
-  if (Array.isArray(items) && items.some((it) => it?.type === 'series' && it.id === fromId)) {
-    const next = [];
-    for (const it of items) {
-      const x = it?.type === 'series' && it.id === fromId ? (toId ? { ...it, id: toId } : null) : it;
-      if (x && !next.some((y) => y.type === x.type && y.id === x.id)) next.push(x);
-    }
-    await saveSettings({ overlay: { ...st.overlay, items: next, hidden: [] } });
-  }
+  // 今の表示と、保存したパターン(0.77.0)の両方を付け替える
+  const patch = {};
+  const overlay = moveSeriesInView(st.overlay, fromId, toId);
+  if (overlay !== st.overlay) patch.overlay = overlay;
+  const views = (st.overlayViews || []).map((v) => { const view = moveSeriesInView(v.view, fromId, toId); return view === v.view ? v : { ...v, view }; });
+  if (views.some((v, k) => v !== st.overlayViews[k])) patch.overlayViews = views;
+  if (Object.keys(patch).length) await saveSettings(patch);
 }
 
 /**

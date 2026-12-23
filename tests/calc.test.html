@@ -24,6 +24,7 @@ import { SWIM_PRESET_GROUPS } from '../js/domain/swimPresets.js';
 import { PRESET_GROUPS } from '../js/domain/presets.js';
 import * as ti from '../js/domain/timeImport.js';
 import * as nu from '../js/domain/nutrition.js';
+import * as vw from '../js/domain/overlayViews.js';
 import * as rr from '../js/domain/routineReflect.js';
 const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
@@ -315,6 +316,21 @@ eq('日付をずらす:年をまたぐ', [c.shiftDate('2026-01-01', -1), c.shift
   eq('反映:足した種目は今日の回数・セット数で、重さは空', (() => { const x = go([...W(), { key: 'wd', exerciseId: 'D', restSec: 90, link: null }], [...S(), { itemKey: 'wd', order: 1, reps: 8, weight: 30, restSec: 90 }]); return [ch(x), x[2].setPlans]; })(), [['種目'], [{ warmup: false, restSec: 90, reps: 8 }]]);
   eq('反映:並べ替え・外す', [ch(go(W().reverse(), S())), ch(go(W().slice(0, 1), S()))], [['種目の順序'], ['種目']]);
   eq('反映:planIdx のない古い記録でも同じ', ch(go(W(), S().map(({ planIdx, ...x }) => x))), []);
+}
+
+// 重ねるグラフのパターン(0.77.0)
+{
+  const v = { items: [{ type: 'series', id: 's1' }, { type: 'exercise', id: 'e1' }], mode: 'real', range: 0, rep: 'average', hidden: ['b', 'a'], connect: false };
+  eq('パターン:既定値を補う', vw.viewOf({}), { items: [], mode: 'shape', range: 180, rep: 'best', connect: true, hidden: [] });
+  eq('パターン:期間「すべて」(0)・線なしを保つ', [vw.viewOf(v).range, vw.viewOf(v).connect], [0, false]);
+  eq('パターン:隠した線の順番は問わず同じ', vw.sameView(v, { ...v, hidden: ['a', 'b'] }), true);
+  eq('パターン:A と B の入れ替え・期間の違いは別', [vw.sameView(v, { ...v, items: [...v.items].reverse() }), vw.sameView(v, { ...v, range: 90 })], [false, false]);
+  eq('パターン:体重(id なし)も保存の前後で同じ', vw.sameView({ items: [{ type: 'bodyweight' }] }, { items: [{ type: 'bodyweight', id: null }] }), true);
+  eq('パターン:名前', [vw.viewName([{ short: '25m 自由形', long: 'x' }, { short: '懸垂', long: 'y' }]), vw.viewName([{ short: '25m 自由形', long: '短' }, { short: '25m 自由形', long: '長' }])], ['25m 自由形 × 懸垂', '短 × 長']);
+  eq('パターン:系統をまとめたら付け替える', vw.moveSeriesInView(v, 's1', 's2').items[0].id, 's2');
+  eq('パターン:系統が消えたら外す', vw.moveSeriesInView(v, 's1', null).items, [{ type: 'exercise', id: 'e1' }]);
+  eq('パターン:まとめて重なったら1つに', vw.moveSeriesInView({ items: [{ type: 'series', id: 's1' }, { type: 'series', id: 's2' }] }, 's1', 's2').items.length, 1);
+  eq('パターン:関係ない系統なら同じものを返す', [vw.moveSeriesInView(v, 'zz', 's2') === v, vw.moveSeriesInView(undefined, 'a', 'b')], [true, undefined]);
 }
 
 // 表示

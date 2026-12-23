@@ -9,6 +9,8 @@ import {
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
 import { toShape, toRate, changeOf, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, seriesAutoName, normalizeConditions } from '../../domain/swim.js';
+import { viewOf, sameView, viewName } from '../../domain/overlayViews.js';
+import { openReorder } from '../components/reorder.js';
 import { fmtGoalValue } from '../goalFormat.js';
 
 export const MAX_LINES = 2;
@@ -142,6 +144,80 @@ const SLOTS = [
   { name: 'B', side: 'right', sideLabel: '右の目盛り' },
 ];
 
+/**
+ * パターン(0.77.0、依頼者の依頼):系統A・Bと表示のしかたの組み合わせを名前を付けて保存し、ボタンで切り替える。
+ * 切り替えたあとに表示を変えても、保存した形は変わらない(「上書き」「新しく保存」「元に戻す」を出す。依頼者が案Aを選んだ)
+ */
+function viewsBar({ settings, ov, autoName, rerender }) {
+  const views = settings.overlayViews || [];
+  const active = views.find((v) => v.id === settings.overlayViewId) || null;
+  const changed = active && !sameView(active.view, ov);
+  if (!views.length && !ov.items.length) return null;
+  const write = async (patch) => { await saveSettings(patch); rerender(); };
+  // 一覧は押したときに読み直す(同期で届いたパターンを消さないように)
+  const fresh = async () => (await getSettings()).overlayViews || [];
+  const show = (v) => write({ overlay: { ...ov, ...viewOf(v.view) }, overlayViewId: v.id });
+  const askName = (cur) => (prompt('パターンの名前', cur) || '').trim();
+
+  async function saveNew() {
+    const list = await fresh();
+    const twin = list.find((v) => sameView(v.view, ov));
+    if (twin) {
+      toast(`今の表示は「${twin.name}」と同じです。系統や表示方法を変えてから保存してください`);
+      if (twin !== active) await write({ overlayViewId: twin.id });
+      return;
+    }
+    const name = askName(autoName);
+    if (!name) return;
+    const v = { id: crypto.randomUUID(), name, view: viewOf(ov) };
+    await write({ overlayViews: [...list, v], overlayViewId: v.id });
+    toast(`「${name}」を保存しました`);
+  }
+  async function update(patch, done) {
+    await write({ overlayViews: (await fresh()).map((v) => (v.id === active.id ? { ...v, ...patch } : v)) });
+    toast(done);
+  }
+  async function rename() {
+    const name = askName(active.name);
+    if (name && name !== active.name) await update({ name }, '名前を変えました');
+  }
+  const manage = () => openReorder({
+    title: 'パターンの並べ替え・削除',
+    rows: views.map((v) => ({ key: v.id, label: v.name, sub: MODES.find((x) => x.key === v.view.mode)?.label })),
+    deletable: true, deleteWhat: 'パターン', deleteNote: '記録は消えません。',
+    onDone: async (ids, removed) => {
+      const list = await fresh();
+      const keep = [...ids.map((id) => list.find((v) => v.id === id)).filter(Boolean), ...list.filter((v) => !ids.includes(v.id) && !removed.includes(v.id))];
+      await write({ overlayViews: keep, ...(removed.includes(settings.overlayViewId) ? { overlayViewId: null } : {}) });
+      toast(removed.length ? `${removed.length}件を削除し、並び順を保存しました` : '並び順を保存しました');
+    },
+  });
+
+  const chips = h('div', { class: 'chips view-chips', role: 'group', 'aria-label': '保存したパターン' },
+    views.map((v) => {
+      const on = v === active;
+      return h('button', {
+        type: 'button', class: 'chip', 'aria-pressed': String(on), 'aria-label': on ? `${v.name}(押すと名前を変える)` : v.name,
+        onclick: () => (on ? rename() : show(v)),
+      }, h('span', { class: 'view-name' }, v.name), on ? icon('edit', 14) : null);
+    }),
+    ov.items.length ? h('button', { type: 'button', class: 'chip view-add', onclick: saveNew }, views.length ? '+ 保存' : '+ 今の表示をパターンとして保存') : null);
+  // 描き直すと左端に戻るので、選んでいるパターンが見える位置に
+  requestAnimationFrame(() => {
+    const el = chips.querySelector('[aria-pressed="true"]');
+    if (el) chips.scrollLeft = el.offsetLeft - chips.offsetLeft - (chips.clientWidth - el.offsetWidth) / 2;
+  });
+  return h('div', { class: 'views' },
+    h('div', { class: 'views-row' }, chips,
+      views.length ? h('button', { type: 'button', class: 'link-btn sort-btn', 'aria-label': 'パターンの並べ替え・削除', onclick: manage }, icon('grip', 20)) : null),
+    changed ? h('div', { class: 'views-changed', role: 'group', 'aria-label': `「${active.name}」から変更中` },
+      h('span', { class: 'hint' }, `「${active.name}」から変更中(保存した形は変わりません)`),
+      h('div', { class: 'views-btns' },
+        h('button', { type: 'button', class: 'btn btn-ghost', disabled: !ov.items.length, onclick: () => update({ view: viewOf(ov) }, `「${active.name}」を上書きしました`) }, '上書き'),
+        h('button', { type: 'button', class: 'btn btn-ghost', disabled: !ov.items.length, onclick: saveNew }, '新しく保存'),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => show(active) }, '元に戻す'))) : null);
+}
+
 export async function compareSection(rerender, { title = true } = {}) {
   const settings = await getSettings();
   const ov = { items: [], mode: 'shape', range: 180, rep: 'best', hidden: [], connect: true, ...(settings.overlay || {}) };
@@ -172,6 +248,14 @@ export async function compareSection(rerender, { title = true } = {}) {
     if (seen.has(d.color)) d.color = palette.find((c) => !seen.has(c)) || d.color;
     seen.add(d.color);
   }
+
+  // パターンの名前の案(例「25m 自由形 × 懸垂(加重)」)
+  const autoName = viewName(ov.items.map((it, i) => {
+    const d = loaded.find((x) => x.slot === i);
+    const long = d ? d.group || d.name : '記録なし';
+    const short = it.type === 'series' && seriesMap.has(it.id) ? eventName(seriesMap.get(it.id).conditions) : long.replace('(週ごと)', '');
+    return { short, long };
+  }));
 
   // 期間で絞り、表示方法に合わせて値を直す
   const inRange = (p) => !ov.range || daysBetween(p.date, today) <= ov.range;
@@ -261,6 +345,7 @@ export async function compareSection(rerender, { title = true } = {}) {
     h('div', { class: 'trial-head' },
       title ? h('h2', {}, '推移を重ねて見る') : null,
       title ? h('span', { class: 'label' }, `${ov.items.length} / ${MAX_LINES} 系統`) : null),
+    viewsBar({ settings, ov, autoName, rerender }),
     seg(MODES.map((m) => [m.key, m.label]), ov.mode, (k) => save({ mode: k }), '表示方法'),
     h('p', { class: 'hint' }, MODES.find((m) => m.key === ov.mode).note, loaded.length ? ' グラフを押すと、近い点の日付と値が出ます(指でなぞると点が移ります)。' : ''),
     loaded.length ? overlayChart({ lines, axes, zeroLine: ov.mode === 'rate', label: `${loaded.map((d) => d.name).join('、')}の推移` })
