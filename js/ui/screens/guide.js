@@ -1,7 +1,7 @@
 // ガイド(読み物):一覧(#/guide)と記事(#/guide/:id)。ほかの画面からは openGuide(id) で重ねて開く(入力中の画面を離れずに読める)
 import { h, icon, mount } from '../dom.js';
 import { openOverlay } from '../components/overlay.js';
-import { GUIDE, findArticle } from '../../domain/guide.js';
+import { GUIDE, findArticle, foldOf } from '../../domain/guide.js';
 import { METHOD } from '../../domain/guideMethod.js';
 import { navigate, back } from '../../router.js';
 
@@ -67,29 +67,40 @@ function methodBlocks(blocks) {
   });
 }
 
+/** 記事のブロック。open:開いておく部品の id。depth:折りたたみの深さ */
+function articleBlocks(blocks, open = [], depth = 0) {
+  return blocks.map((b) => {
+    const f = foldOf(b);
+    if (f) {
+      return h('details', { class: 'guide-fold', 'data-part': f.id, open: open.includes(f.id) },
+        h('summary', {}, h(depth ? 'h4' : 'h3', { class: `guide-sec-h ${depth ? 'l3' : 'l2'}` }, f.title), h('span', { class: 'guide-chev', 'aria-hidden': 'true' })),
+        h('div', { class: 'guide-fold-body' }, articleBlocks(f.blocks, open, depth + 1)));
+    }
+    if (b.h) return h(depth ? 'h4' : 'h2', { class: 'guide-h' }, b.h);
+    if (b.p) return h('p', {}, b.p);
+    if (b.ul) return h('ul', {}, b.ul.map((x) => h('li', {}, x)));
+    if (b.ol) return h('ol', {}, b.ol.map((x) => h('li', {}, x)));
+    if (b.note) return h('p', { class: 'guide-note' }, b.note);
+    if (b.table) {
+      return h('div', { class: 'guide-table-wrap' },
+        h('table', { class: 'guide-table' },
+          h('thead', {}, h('tr', {}, b.table.head.map((x) => h('th', {}, x)))),
+          h('tbody', {}, b.table.rows.map((r) => h('tr', {}, r.map((x) => h('td', {}, x)))))));
+    }
+    if (b.refs) {
+      return h('details', { class: 'guide-refs' },
+        h('summary', {}, '参考文献'),
+        h('ol', {}, b.refs.map((x) => h('li', {}, x))));
+    }
+    return null;
+  });
+}
+
 /** 記事の本文 */
-function articleBody(a, onLink) {
+function articleBody(a, onLink, open = []) {
   const blocks = a.method
     ? [...METHOD.lead.map((x) => h('p', { class: 'guide-lead' }, rich(x))), ...methodBlocks(METHOD.blocks)]
-    : a.blocks.map((b) => {
-      if (b.h) return h('h2', { class: 'guide-h' }, b.h);
-      if (b.p) return h('p', {}, b.p);
-      if (b.ul) return h('ul', {}, b.ul.map((x) => h('li', {}, x)));
-      if (b.ol) return h('ol', {}, b.ol.map((x) => h('li', {}, x)));
-      if (b.note) return h('p', { class: 'guide-note' }, b.note);
-      if (b.table) {
-        return h('div', { class: 'guide-table-wrap' },
-          h('table', { class: 'guide-table' },
-            h('thead', {}, h('tr', {}, b.table.head.map((x) => h('th', {}, x)))),
-            h('tbody', {}, b.table.rows.map((r) => h('tr', {}, r.map((x) => h('td', {}, x)))))));
-      }
-      if (b.refs) {
-        return h('details', { class: 'guide-refs' },
-          h('summary', {}, '参考文献'),
-          h('ol', {}, b.refs.map((x) => h('li', {}, x))));
-      }
-      return null;
-    });
+    : articleBlocks(a.blocks, open);
   return h('div', { class: 'guide-article' },
     blocks,
     // ほかの記事へ
@@ -100,26 +111,35 @@ function articleBody(a, onLink) {
       }, h('span', {}, x.title), icon('forward', 16)))));
 }
 
-/** ほかの画面から重ねて開く */
+/** 開いておいた部品の題を、画面の上に出す */
+function showPart(root, open) {
+  if (!open.length) return;
+  requestAnimationFrame(() => root.querySelector(`[data-part="${open[open.length - 1]}"]`)?.scrollIntoView({ block: 'start' }));
+}
+
+/** ほかの画面から重ねて開く。まとめた記事の中の部品の id なら、そこを開いた状態で出す */
 export function openGuide(id) {
-  const a = findArticle(id);
-  if (!a) return;
+  const found = findArticle(id);
+  if (!found) return;
+  const { article: a, open } = found;
   openOverlay({
     title: a.title,
     subtitle: 'ガイド',
     render(api) {
-      return articleBody(a, (next) => { api.close(); setTimeout(() => openGuide(next), 50); });
+      const body = articleBody(a, (next) => { api.close(); setTimeout(() => openGuide(next), 50); }, open);
+      showPart(body, open);
+      return body;
     },
   });
 }
 
-/** ガイドの一覧(使い方 → 筋トレ → スイム の順) */
+/** ガイドの一覧 */
 export function renderGuideIndex() {
   mount(h('div', {},
     h('header', { class: 'topbar' },
       h('button', { class: 'icon-btn', 'aria-label': '戻る', onclick: () => back('/home') }, icon('back')),
       h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-h' }, 'ガイド'))),
-    h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } }, '筋トレとスプリントの考え方、アプリの使い方。筋トレが初めての人は「はじめに」から読んでください。'),
+    h('p', { class: 'hint', style: { padding: '0 var(--gutter) 8px' } }, '筋トレとスプリントの考え方、アプリの使い方。初めての人は「このアプリの使い方」から読んでください。'),
     h('div', { class: 'stack' }, GUIDE.map((a) => h('a', { class: 'goal-row', href: `#/guide/${a.id}` },
       h('div', { class: 'info' }, h('span', { class: 'title' }, a.title), h('span', { class: 'sub' }, a.summary)),
       h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18))))),
@@ -127,12 +147,15 @@ export function renderGuideIndex() {
 }
 
 export function renderGuideArticle({ params }) {
-  const a = findArticle(params.id);
-  if (!a) { navigate('/guide', { replace: true }); return; }
+  const found = findArticle(params.id);
+  if (!found) { navigate('/guide', { replace: true }); return; }
+  const { article: a, open } = found;
+  const body = articleBody(a, (id) => navigate(`/guide/${id}`), open);
   mount(h('div', {},
     h('header', { class: 'topbar' },
       h('button', { class: 'icon-btn', 'aria-label': '戻る', onclick: () => back('/guide') }, icon('back')),
       h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-sub' }, 'ガイド'), h('span', { class: 'topbar-h' }, a.title))),
-    articleBody(a, (id) => navigate(`/guide/${id}`)),
+    body,
   ), { showNav: false });
+  showPart(body, open);
 }
