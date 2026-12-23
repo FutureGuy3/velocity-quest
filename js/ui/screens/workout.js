@@ -574,7 +574,7 @@ export async function renderWorkout({ params }) {
     const gear = ex.gearId ? gearCache.get(ex.gearId) : null;
     const inf = { ...(info.get(ex.id) || {}), recent: itemInfo.get(it.key)?.recent || [] };
 
-    // 片側に付けるプレート(バーのある種目)/実負荷(自重系)
+    // 片側に付けるプレート(バーのある種目)/重さの入れ方(ダンベル)/実負荷(自重系)
     const derived = h('div', {});
     const updateDerived = () => {
       const s = pickActive(it);
@@ -583,6 +583,8 @@ export async function renderWorkout({ params }) {
       const src = mode === 'split' ? (s.left || {}) : s;
       if (rt === 'weight_reps' && gear) {
         derived.append(plateLine(gear, s, mode === 'split'));
+      } else if (ex.equipment === 'ダンベル' && fields.includes('weight')) {
+        derived.append(dumbbellLine(mode === 'split'));
       } else if (rt === 'bw_plus' || rt === 'bw_minus') {
         derived.append(loadBox(rt, src));
       }
@@ -776,6 +778,13 @@ export async function renderWorkout({ params }) {
     const r = split ? one(set.right?.weight) : l;
     const text = l === r ? l : [l && `左:${l}`, r && `右:${r}`].filter(Boolean).join(' / ');
     return h('p', { class: 'plate-line' }, text ? [h('strong', {}, text), `(${bar})`] : bar);
+  }
+
+  /** ダンベルの種目の説明の1行(0.82.0。1個だけ持つ種目もあるので「両手の」とは書かない) */
+  function dumbbellLine(split) {
+    return h('p', { class: 'plate-line' },
+      split ? h('strong', {}, '左右それぞれ、その側で挙げている重さを入れる')
+        : [h('strong', {}, '持っている分の合計で入れる'), '(20kgを2個 → 40)']);
   }
 
   function loadBox(rt, src) {
