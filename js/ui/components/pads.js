@@ -18,8 +18,6 @@ export function stepsFor(field, increment, equipment = null) {
       if (equipment === 'マシン') return [1, 5, 10];
       if (equipment === 'その他') return [1, 2.5, 5];
       return weightSteps(inc);
-    case 'platePerSide':
-      return [inc, round(inc * 2, 3), round(inc * 4, 3)];
     case 'reps': return [1, 5];
     case 'seconds': return [1, 5, 15];
     case 'heightCm': return [5, 10];

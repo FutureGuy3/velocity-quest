@@ -9,12 +9,10 @@ export function round(n, digits = 2) {
 
 const num = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 
-/** 合計の重さ = バー + プレート片側 × 2 */
-export function totalWeight({ bar, platePerSide }) {
-  const b = num(bar) ?? 0;
-  const p = num(platePerSide) ?? 0;
-  if (num(bar) == null && num(platePerSide) == null) return null;
-  return round(b + p * 2);
+/** 片側に付けるプレートの重さ = (合計 − バー)÷ 2。どちらかが空なら null、合計がバーより軽ければ負の値 */
+export function platePerSide({ total, bar }) {
+  const t = num(total), b = num(bar);
+  return t == null || b == null ? null : round((t - b) / 2, 3);
 }
 
 /**

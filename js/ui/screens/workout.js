@@ -34,7 +34,7 @@ import {
   applyRoutineListEdit, listBaarExerciseIds, createRoutineFromWorkout,
 } from '../../db/repo.js';
 import {
-  totalWeight, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
+  platePerSide, effectiveLoad, bodyweightRatio, formatElapsed, parseNumber, fmt, trialStats, round,
 } from '../../domain/calc.js';
 import { recordTypeLabel, SIDE_MODES, FACES, PAP_REST_SEC, DEFAULT_REST_SEC, BAAR, BAAR_PARTS, BAAR_MODES } from '../../domain/recordTypes.js';
 import { FIELD_META, TYPE_FIELDS, formatSet, summarizeSets } from '../setFormat.js';
@@ -574,7 +574,7 @@ export async function renderWorkout({ params }) {
     const gear = ex.gearId ? gearCache.get(ex.gearId) : null;
     const inf = { ...(info.get(ex.id) || {}), recent: itemInfo.get(it.key)?.recent || [] };
 
-    // 重さの内訳(バーのある種目)/実負荷(自重系)
+    // 片側に付けるプレート(バーのある種目)/実負荷(自重系)
     const derived = h('div', {});
     const updateDerived = () => {
       const s = pickActive(it);
@@ -582,9 +582,7 @@ export async function renderWorkout({ params }) {
       if (!s || timedItem) return;
       const src = mode === 'split' ? (s.left || {}) : s;
       if (rt === 'weight_reps' && gear) {
-        const bar = gear.barWeight;
-        const plate = src.weight != null ? round((Number(src.weight) - bar) / 2, 2) : null;
-        derived.append(breakdownBox(it, s, src, bar, plate, mode === 'split'));
+        derived.append(plateLine(gear, s, mode === 'split'));
       } else if (rt === 'bw_plus' || rt === 'bw_minus') {
         derived.append(loadBox(rt, src));
       }
@@ -766,43 +764,18 @@ export async function renderWorkout({ params }) {
     });
   }
 
-  function breakdownBox(it, set, src, bar, plate, split) {
-    const ex = exMap.get(it.exerciseId);
-    const inc = ex.increment || 2.5;
-    let plateVal = plate;
-    const plateInput = cellButton({
-      value: plate, placeholder: '0', label: 'プレート片側 kg',
-      onOpen: (btn) => openValuePad({
-        title: `${ex.name} · プレート片側(×2 で合計)`, unit: 'kg', value: plateVal, start: 0,
-        steps: stepsFor('platePerSide', inc / 2),
-        onChange: (v) => { btn.setValue(v); applyPlate(v); },
-      }),
-    });
-    const totalEl = h('span', { class: 'num big' }, src.weight != null ? `${fmt(src.weight)}kg` : '—');
-    function applyPlate(p) {
-      plateVal = p;
-      const total = p == null ? null : totalWeight({ bar, platePerSide: p });
-      src.weight = total;
-      src.breakdown = p == null ? null : { bar, platePerSide: p };
-      scheduleSave(set);
-      totalEl.textContent = total != null ? `${fmt(total)}kg` : '—';
-      const row = cardEls.get(it.key)?.querySelector(`.set-row[data-id="${set.id}"]`);
-      const cell = row?.querySelector('.cell-btn');
-      cell?.setValue(total);
-    }
-    const step = (d) => {
-      const p = Math.max(0, round((plateVal ?? 0) + d * inc / 2, 2));
-      plateInput.setValue(p);
-      applyPlate(p);
+  /** バーを使う種目の参考の1行(0.79.0。入力は下の重さの欄だけ) */
+  function plateLine(gear, set, split) {
+    const bar = `バー ${fmt(gear.barWeight)}kg`;
+    const one = (weight) => {
+      const p = platePerSide({ total: weight, bar: gear.barWeight });
+      if (p == null) return null;
+      return p < 0 ? 'バーより軽い重さです' : p === 0 ? 'プレートなし' : `プレート 左右に ${fmt(p, 3)}kg ずつ`;
     };
-    return h('div', { class: 'calc-box', role: 'group', 'aria-label': '重さの内訳' },
-      h('div', { class: 'cb' }, h('span', { class: 'k' }, 'バー'), h('span', { class: 'num' }, fmt(bar))),
-      h('div', { class: 'cb grow' }, h('span', { class: 'k' }, `プレート片側 ×2${split ? '(左)' : ''}`),
-        h('div', { class: 'mini-stepper' },
-          h('button', { type: 'button', 'aria-label': 'プレートを減らす', onclick: () => step(-1) }, '−'),
-          plateInput,
-          h('button', { type: 'button', 'aria-label': 'プレートを増やす', onclick: () => step(1) }, '+'))),
-      h('div', { class: 'cb' }, h('span', { class: 'k' }, '合計'), totalEl));
+    const l = one(split ? set.left?.weight : set.weight);
+    const r = split ? one(set.right?.weight) : l;
+    const text = l === r ? l : [l && `左:${l}`, r && `右:${r}`].filter(Boolean).join(' / ');
+    return h('p', { class: 'plate-line' }, text ? [h('strong', {}, text), `(${bar})`] : bar);
   }
 
   function loadBox(rt, src) {

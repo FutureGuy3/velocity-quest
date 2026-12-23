@@ -313,6 +313,8 @@ body.overlay-open { overflow: hidden; }
 .ex-head .tags { display: flex; gap: 6px; }
 .side-modes button { font-size: 12px; }
 .prev-line { font-size: 12px; color: var(--muted); }
+.plate-line { font-size: 14px; color: var(--muted); }
+.plate-line strong { color: var(--text); }
 
 .calc-box { display: flex; align-items: stretch; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--card-deep); border: 1px solid var(--line); }
 .calc-box .cb { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
@@ -320,9 +322,6 @@ body.overlay-open { overflow: hidden; }
 .calc-box .k { font-size: 11px; color: var(--muted); }
 .calc-box .num { font-size: 20px; }
 .calc-box .num.big { font-size: 24px; color: var(--accent); }
-.mini-stepper { display: flex; align-items: center; gap: 4px; }
-.mini-stepper button { width: 40px; height: var(--tap); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 18px; flex-shrink: 0; }
-.mini-stepper .cell-input { flex: 1; min-width: 0; }
 .calc-box .cell-input { background: var(--surface-2); border-color: var(--line); }
 
 .set-table { display: flex; flex-direction: column; gap: 6px; }
