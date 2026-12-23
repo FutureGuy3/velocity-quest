@@ -5,10 +5,13 @@ import { overlayChart, lineSwatch } from '../components/overlayChart.js';
 import {
   getSettings, saveSettings, listSeries, getSeriesProgress, getSeriesSummary, saveSeries, getExerciseMap,
   seriesUsage, mergeSeries, deleteSeriesWithTimes, listSeriesSessions,
-  listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly,
+  listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly, listAllIntakes,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
 import { toShape, toRate, changeOf, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, seriesAutoName, normalizeConditions } from '../../domain/swim.js';
+import { dailyIntakes, weeklyProtein, MIN_WEEK_DAYS } from '../../domain/nutrition.js';
+import { viewOf, sameView, viewName } from '../../domain/overlayViews.js';
+import { openReorder } from '../components/reorder.js';
 import { fmtGoalValue } from '../goalFormat.js';
 
 export const MAX_LINES = 2;
@@ -26,6 +29,9 @@ const SWIM_WEEK = [
   ['ao', 'AO の距離(週ごと)', 'AO(全力)で泳いだ距離の週の合計', 'm(AO)'],
   ['aosec', 'AO の秒数(週ごと)', 'AO(全力)で泳いだ秒数の週の合計', '秒(AO)'],
 ];
+
+const PROTEIN_NAME = 'たんぱく質(週の平均)';
+const PROTEIN_SUB = `1日の量。記録が${MIN_WEEK_DAYS}日以上ある週だけ`;
 
 /* ---------- 候補と、その値の読み込み ---------- */
 
@@ -68,6 +74,8 @@ async function candidates(ov) {
     if ((await getSwimWeekly(id)).length) out.push({ type: 'swimweek', id, name, sub, group: 'スイム練習の量(週ごと)' });
   }
   if ((await listBodyweights()).length) out.push({ type: 'bodyweight', id: null, name: '体重', sub: '', group: '体重' });
+  // たんぱく質(0.78.0)。1日ごとは上下が大きいので週の平均で。クレアチンは毎日飲むと横ばいの線になるだけなので出さない
+  if ((await listAllIntakes()).some((r) => r.kind !== 'creatine')) out.push({ type: 'nutrition', id: 'protein', name: PROTEIN_NAME, sub: PROTEIN_SUB, group: '栄養' });
   for (const g of await listGoals()) out.push({ type: 'goal', id: g.id, name: `目標:${g.title}`, sub: '目標値の履歴(実数の表示で出します)', group: '目標' });
   return out;
 }
@@ -118,6 +126,9 @@ async function load(item, rep, color, exMap, seriesMap, goals) {
   if (item.type === 'bodyweight') {
     return { name: '体重', sub: '', unit: 'kg', better: 'higher', color, dash: 'dot', points: (await listBodyweights()).map((b) => ({ date: b.date, value: b.kg })) };
   }
+  if (item.type === 'nutrition') {
+    return { name: PROTEIN_NAME, sub: PROTEIN_SUB, unit: 'g', better: 'higher', color, dash: 'dash', points: weeklyProtein(dailyIntakes(await listAllIntakes()), localDate(), MIN_WEEK_DAYS) };
+  }
   if (item.type === 'goal') {
     const g = goals.find((x) => x.id === item.id);
     if (!g) return null;
@@ -141,6 +152,80 @@ const SLOTS = [
   { name: 'A', side: 'left', sideLabel: '左の目盛り' },
   { name: 'B', side: 'right', sideLabel: '右の目盛り' },
 ];
+
+/**
+ * パターン(0.77.0、依頼者の依頼):系統A・Bと表示のしかたの組み合わせを名前を付けて保存し、ボタンで切り替える。
+ * 切り替えたあとに表示を変えても、保存した形は変わらない(「上書き」「新しく保存」「元に戻す」を出す。依頼者が案Aを選んだ)
+ */
+function viewsBar({ settings, ov, autoName, rerender }) {
+  const views = settings.overlayViews || [];
+  const active = views.find((v) => v.id === settings.overlayViewId) || null;
+  const changed = active && !sameView(active.view, ov);
+  if (!views.length && !ov.items.length) return null;
+  const write = async (patch) => { await saveSettings(patch); rerender(); };
+  // 一覧は押したときに読み直す(同期で届いたパターンを消さないように)
+  const fresh = async () => (await getSettings()).overlayViews || [];
+  const show = (v) => write({ overlay: { ...ov, ...viewOf(v.view) }, overlayViewId: v.id });
+  const askName = (cur) => (prompt('パターンの名前', cur) || '').trim();
+
+  async function saveNew() {
+    const list = await fresh();
+    const twin = list.find((v) => sameView(v.view, ov));
+    if (twin) {
+      toast(`今の表示は「${twin.name}」と同じです。系統や表示方法を変えてから保存してください`);
+      if (twin !== active) await write({ overlayViewId: twin.id });
+      return;
+    }
+    const name = askName(autoName);
+    if (!name) return;
+    const v = { id: crypto.randomUUID(), name, view: viewOf(ov) };
+    await write({ overlayViews: [...list, v], overlayViewId: v.id });
+    toast(`「${name}」を保存しました`);
+  }
+  async function update(patch, done) {
+    await write({ overlayViews: (await fresh()).map((v) => (v.id === active.id ? { ...v, ...patch } : v)) });
+    toast(done);
+  }
+  async function rename() {
+    const name = askName(active.name);
+    if (name && name !== active.name) await update({ name }, '名前を変えました');
+  }
+  const manage = () => openReorder({
+    title: 'パターンの並べ替え・削除',
+    rows: views.map((v) => ({ key: v.id, label: v.name, sub: MODES.find((x) => x.key === v.view.mode)?.label })),
+    deletable: true, deleteWhat: 'パターン', deleteNote: '記録は消えません。',
+    onDone: async (ids, removed) => {
+      const list = await fresh();
+      const keep = [...ids.map((id) => list.find((v) => v.id === id)).filter(Boolean), ...list.filter((v) => !ids.includes(v.id) && !removed.includes(v.id))];
+      await write({ overlayViews: keep, ...(removed.includes(settings.overlayViewId) ? { overlayViewId: null } : {}) });
+      toast(removed.length ? `${removed.length}件を削除し、並び順を保存しました` : '並び順を保存しました');
+    },
+  });
+
+  const chips = h('div', { class: 'chips view-chips', role: 'group', 'aria-label': '保存したパターン' },
+    views.map((v) => {
+      const on = v === active;
+      return h('button', {
+        type: 'button', class: 'chip', 'aria-pressed': String(on), 'aria-label': on ? `${v.name}(押すと名前を変える)` : v.name,
+        onclick: () => (on ? rename() : show(v)),
+      }, h('span', { class: 'view-name' }, v.name), on ? icon('edit', 14) : null);
+    }),
+    ov.items.length ? h('button', { type: 'button', class: 'chip view-add', onclick: saveNew }, views.length ? '+ 保存' : '+ 今の表示をパターンとして保存') : null);
+  // 描き直すと左端に戻るので、選んでいるパターンが見える位置に
+  requestAnimationFrame(() => {
+    const el = chips.querySelector('[aria-pressed="true"]');
+    if (el) chips.scrollLeft = el.offsetLeft - chips.offsetLeft - (chips.clientWidth - el.offsetWidth) / 2;
+  });
+  return h('div', { class: 'views' },
+    h('div', { class: 'views-row' }, chips,
+      views.length ? h('button', { type: 'button', class: 'link-btn sort-btn', 'aria-label': 'パターンの並べ替え・削除', onclick: manage }, icon('grip', 20)) : null),
+    changed ? h('div', { class: 'views-changed', role: 'group', 'aria-label': `「${active.name}」から変更中` },
+      h('span', { class: 'hint' }, `「${active.name}」から変更中(保存した形は変わりません)`),
+      h('div', { class: 'views-btns' },
+        h('button', { type: 'button', class: 'btn btn-ghost', disabled: !ov.items.length, onclick: () => update({ view: viewOf(ov) }, `「${active.name}」を上書きしました`) }, '上書き'),
+        h('button', { type: 'button', class: 'btn btn-ghost', disabled: !ov.items.length, onclick: saveNew }, '新しく保存'),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => show(active) }, '元に戻す'))) : null);
+}
 
 export async function compareSection(rerender, { title = true } = {}) {
   const settings = await getSettings();
@@ -173,6 +258,14 @@ export async function compareSection(rerender, { title = true } = {}) {
     seen.add(d.color);
   }
 
+  // パターンの名前の案(例「25m 自由形 × 懸垂(加重)」)
+  const autoName = viewName(ov.items.map((it, i) => {
+    const d = loaded.find((x) => x.slot === i);
+    const long = d ? d.group || d.name : '記録なし';
+    const short = it.type === 'series' && seriesMap.has(it.id) ? eventName(seriesMap.get(it.id).conditions) : long.replace(/\((週ごと|週の平均)\)$/, '');
+    return { short, long };
+  }));
+
   // 期間で絞り、表示方法に合わせて値を直す
   const inRange = (p) => !ov.range || daysBetween(p.date, today) <= ov.range;
   const notes = [];
@@ -199,6 +292,10 @@ export async function compareSection(rerender, { title = true } = {}) {
     if (visible && chartPts) lines.push({ ...d, points: chartPts, axis, invert, pointsOnly: !d.step && !ov.connect });
     return { d, pts, visible, change };
   });
+
+  if (loaded.some((d) => d.item.type === 'nutrition')) {
+    notes.push(`たんぱく質は「多いほど良い」ではなく、足りているかを見る値です。${ov.mode === 'real' ? '' : '「実数」で見てください。'}効果は数週間から数か月遅れて出ます。`);
+  }
 
   // 実数の目盛り:単位と、線の色(線が1色ならその色。まとめた系統など何色もあれば白)
   const realAxis = (slot) => {
@@ -233,7 +330,7 @@ export async function compareSection(rerender, { title = true } = {}) {
     },
     h('span', { class: 'legend-check', 'aria-hidden': 'true' }, visible ? icon('check', 14, 3) : null),
     lineSwatch({ color: d.color, dash: d.dash, step: d.step, pointsOnly: !d.step && (!ov.connect || pts.length < 2) }),
-    h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${d.item.type === 'swimweek' ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
+    h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${['swimweek', 'nutrition'].includes(d.item.type) ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
     h('span', { class: 'num delta' }, d.step ? '' : changeText(change, d))));
 
   // 枠(A・B)ごとに:見出し(枠の名前・目盛りの側・選ぶ/外す)と、その線の凡例
@@ -261,10 +358,11 @@ export async function compareSection(rerender, { title = true } = {}) {
     h('div', { class: 'trial-head' },
       title ? h('h2', {}, '推移を重ねて見る') : null,
       title ? h('span', { class: 'label' }, `${ov.items.length} / ${MAX_LINES} 系統`) : null),
+    viewsBar({ settings, ov, autoName, rerender }),
     seg(MODES.map((m) => [m.key, m.label]), ov.mode, (k) => save({ mode: k }), '表示方法'),
     h('p', { class: 'hint' }, MODES.find((m) => m.key === ov.mode).note, loaded.length ? ' グラフを押すと、近い点の日付と値が出ます(指でなぞると点が移ります)。' : ''),
     loaded.length ? overlayChart({ lines, axes, zeroLine: ov.mode === 'rate', label: `${loaded.map((d) => d.name).join('、')}の推移` })
-      : h('p', { class: 'empty', style: { padding: '24px 8px' } }, '下の「系統A」「系統B」で、練習タイムの系統・種目・試技・体重・目標を2つまで選んでください。'),
+      : h('p', { class: 'empty', style: { padding: '24px 8px' } }, '下の「系統A」「系統B」で、練習タイムの系統・種目・試技・体重・栄養・目標を2つまで選んでください。'),
     notes.length ? h('p', { class: 'hint' }, notes.join(' ')) : null,
     seg(RANGES, ov.range, (k) => save({ range: k }), '期間'),
     loaded.some((d) => d.item.type === 'series' || d.item.type === 'event')
@@ -283,7 +381,8 @@ export async function compareSection(rerender, { title = true } = {}) {
         icon('sort', 18, 2.4), ov.mode === 'real' ? 'A と B(左右の目盛り)を入れ替える' : 'A と B を入れ替える')
       : null,
     h('p', { class: 'caution' }, '同時に伸びていても因果とは限りません。期分けや技術練習の記録と合わせて判断してください。',
-      ov.mode === 'real' && ov.items.length === 2 ? ' 左右の目盛りはそれぞれの値に合わせて決まるので、線の傾きや交わる点は比べられません。伸びの大きさは「改善率」で比べてください。' : ''));
+      ov.mode === 'real' && ov.items.length === 2 ? ' 左右の目盛りはそれぞれの値に合わせて決まるので、線の傾きや交わる点は比べられません。' : '',
+      ov.mode === 'real' && ov.items.length === 2 && !ov.items.some((it) => it.type === 'nutrition') ? '伸びの大きさは「改善率」で比べてください。' : ''));
 }
 
 /** 枠(A・B)に入れる系統を1つ選ぶ。もう一方の枠のものを選ぶと、A と B を入れ替える */

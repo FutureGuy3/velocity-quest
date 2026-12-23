@@ -75,6 +75,7 @@ function articleBody(a, onLink) {
       if (b.h) return h('h2', { class: 'guide-h' }, b.h);
       if (b.p) return h('p', {}, b.p);
       if (b.ul) return h('ul', {}, b.ul.map((x) => h('li', {}, x)));
+      if (b.ol) return h('ol', {}, b.ol.map((x) => h('li', {}, x)));
       if (b.note) return h('p', { class: 'guide-note' }, b.note);
       if (b.table) {
         return h('div', { class: 'guide-table-wrap' },

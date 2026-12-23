@@ -29,6 +29,9 @@ import {
 } from '../../domain/swimPractice.js';
 import { navigate, back } from '../../router.js';
 
+/** ガイド「スイム練習のメニューの作り方」を開くボタン(スイムタブ・練習・ルーティンの画面。0.76.0) */
+const swimHelp = () => h('button', { type: 'button', class: 'link-btn series-help', 'aria-label': 'スイム練習のメニューの使い方', onclick: () => openGuide('swim-use') }, '使い方');
+
 /** スイム練習を始める(date を渡すと過去の日付で記録)。今日の分で記録中があればそれを開く
  *  routineId:スイムのルーティンのメニューで/fromSessionId:その練習のメニューで/どちらもなし:空 */
 export async function startPool({ date = null, routineId = null, fromSessionId = null } = {}) {
@@ -239,7 +242,8 @@ export async function renderSwimTab() {
   });
   mount(h('div', {},
     h('header', { class: 'topbar' }, h('div', { class: 'topbar-title' }, h('div', { class: 'topbar-title-row' }, h('h1', { class: 'topbar-h' }, 'スイム'),
-      foldToggle({ open: swimExtrasOpen, label: '「日付を選んで記録」と「タイム記録」', onToggle: () => { swimExtrasOpen = !swimExtrasOpen; renderSwimTab(); } })))),
+      foldToggle({ open: swimExtrasOpen, label: '「日付を選んで記録」と「タイム記録」', onToggle: () => { swimExtrasOpen = !swimExtrasOpen; renderSwimTab(); } }))),
+      swimHelp()),
     active ? h('section', { class: 'active-card', 'aria-label': '記録中のスイム練習' },
       h('div', {},
         h('p', { class: 'label', style: { color: 'var(--accent)', fontWeight: 700 } }, '記録中'),
@@ -636,6 +640,7 @@ export async function renderPool({ params }) {
       // ブロック(練習メニュー)
       h('div', { class: 'section-head' }, h('h2', {}, '練習メニュー'),
         h('div', { class: 'row', style: { gap: '16px' } },
+          swimHelp(),
           h('span', { class: 'label' }, `${session.blocks.length}ブロック`),
           session.blocks.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => reorderBlocks(session.blocks, async (next) => { await save({ blocks: next }); draw(true); }) }, icon('sort', 16), ' 並べ替え') : null)),
       h('div', { class: 'stack' },
@@ -757,6 +762,7 @@ export async function renderSwimRoutineEdit({ params }) {
           h('div', { class: 'cb' }, h('span', { class: 'k' }, 'AO の秒数'), h('span', { class: 'num big' }, `${t.aoUnknown && !t.aoSeconds ? '—' : `${Math.round(t.aoSeconds)}秒`}`)))),
       h('div', { class: 'section-head' }, h('h2', {}, 'メニュー'),
         h('div', { class: 'row', style: { gap: '16px' } },
+          swimHelp(),
           h('span', { class: 'label' }, `${r.blocks.length}ブロック`),
           r.blocks.length > 1 ? h('button', { class: 'link-btn', type: 'button', onclick: () => reorderBlocks(r.blocks, async (next) => { await save({ blocks: next }); draw(true); }) }, icon('sort', 16), ' 並べ替え') : null)),
       h('div', { class: 'stack' },
