@@ -1013,7 +1013,7 @@ export async function getPinnedGoals() {
 export const GOAL_METRICS = {
   manual: '手入力',
   trial: '試技',
-  e1rm: '推定1RM',
+  e1rm: '種目の推定1RM',
   bodyweight: '体重',
   series: '練習の系統',
   swim: '水泳タイム',

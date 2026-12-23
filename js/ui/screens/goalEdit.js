@@ -24,7 +24,7 @@ const METRICS = [
   { key: 'swim', label: '水泳タイム' },
   { key: 'series', label: '練習の系統' },
   { key: 'trial', label: '試技' },
-  { key: 'e1rm', label: '推定1RM' },
+  { key: 'e1rm', label: '種目の推定1RM' },
   { key: 'bodyweight', label: '体重' },
 ];
 const E1RM_TYPES = ['weight_reps', 'bw_plus', 'bw_minus'];
@@ -481,7 +481,7 @@ export async function renderGoalEdit({ params }) {
         : h('p', { class: 'hint' }, 'まだ系統がありません。スイム練習やタイム記録でタイムを入れると、条件ごとに系統ができます。')) : null,
       st.metricType === 'e1rm' ? [
         exerciseSelect(e1rmExercises),
-        h('p', { class: 'hint', style: { marginTop: '-10px' } }, '10回以下のセットから計算します。加重懸垂は体重+加重で計算します。'),
+        h('p', { class: 'hint', style: { marginTop: '-10px' } }, '懸垂(加重)やデッドリフトなど、選んだ種目で1回だけ挙げられる重さの目安です。ジムで記録した10回以下のセットから計算します(懸垂は体重も足します)。指標の「種目のベストの推移」に登録していない種目も選べます。'),
       ] : null,
 
       h('div', { class: 'row2' },
@@ -523,7 +523,7 @@ export async function renderGoalEdit({ params }) {
         h('span', { class: 'switch' },
           h('input', { type: 'checkbox', checked: st.pinned, onchange: (e) => { st.pinned = e.target.checked; } }),
           h('span', {}))),
-      h('p', { class: 'hint', style: { marginTop: '-10px' } }, '上部に表示する目標が複数あるときは、ホームで左右にスワイプして切り替えます。'),
+      h('p', { class: 'hint', style: { marginTop: '-10px' } }, '上部に表示する目標が複数あるときは、ホームで左右にスワイプして切り替えます。順番は指標タブの「目標」の「並べ替え」で変えられます。'),
 
       h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, isNew ? '目標を作る' : '保存'),
       !isNew ? h('button', { class: 'btn btn-danger btn-block', type: 'button', onclick: onDelete }, 'この目標を削除') : null,
