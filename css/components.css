@@ -923,3 +923,6 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .nutri-factor { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
 .series-help { flex-shrink: 0; min-width: 44px; justify-content: flex-end; }
+
+.head-actions { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+@media (max-width: 350px) { .metrics-head:has(.head-actions) { flex-wrap: wrap; row-gap: 0; } }

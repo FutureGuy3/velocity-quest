@@ -186,15 +186,6 @@ export function changeOf(points, better = 'higher') {
   return { diff, rate };
 }
 
-/** データの少ない系統(練習の間が平均20日以上)は線でつながず点だけにする */
-export function isSparse(points) {
-  if (points.length < 2) return true;
-  const day = (d) => Date.UTC(...d.split('-').map((n, i) => (i === 1 ? Number(n) - 1 : Number(n)))) / 86400000;
-  const gaps = [];
-  for (let i = 1; i < points.length; i++) gaps.push(day(points[i].date) - day(points[i - 1].date));
-  return gaps.reduce((a, b) => a + b, 0) / gaps.length >= 20;
-}
-
 /**
  * 数字キーの入力 → 秒。小数点がないときはストップウォッチの表示どおりに読む:
  *   3〜4桁は 秒・1/100秒(1308 → 13.08)

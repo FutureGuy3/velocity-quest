@@ -81,7 +81,8 @@ export async function renderMetrics() {
       const n = Math.min((settings.overlay?.items || []).length, 2);
       const open = isOpen('compare');
       return [
-        sectionHead('推移を重ねて見る', `${n} / 2 系統`, open, toggle('compare')),
+        sectionHead('推移を重ねて見る', `${n} / 2 系統`, open, toggle('compare'),
+          h('button', { class: 'link-btn', type: 'button', 'aria-label': '推移を重ねて見るの使い方', onclick: () => openGuide('metrics-use') }, '使い方')),
         open ? h('div', { class: 'stack' }, await compareSection(renderMetrics, { title: false })) : null,
       ];
     },
@@ -104,8 +105,10 @@ export async function renderMetrics() {
         renderMetrics();
       }
       return [
-        sectionHead('種目のベストの推移', `${tracked.length}種目`, open, toggle('progress'),
-          h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加')),
+        sectionHead('種目のベストの推移', open ? null : `${tracked.length}種目`, open, toggle('progress'),
+          h('div', { class: 'head-actions' },
+            h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加'),
+            h('button', { class: 'link-btn', type: 'button', 'aria-label': '種目のベストの推移の使い方', onclick: () => openGuide('metrics-use') }, '使い方'))),
         open ? h('div', { class: 'stack' },
           tracked.length
             ? tracked.map((ex, i) => progressCard(ex, progress[i], () => actionSheet({
