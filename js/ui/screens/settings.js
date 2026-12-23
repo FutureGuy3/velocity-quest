@@ -168,7 +168,8 @@ export async function renderSettings() {
       h('p', { class: 'hint' }, 'バーのある種目は、トレーニング中に「バー+プレート片側×2」で合計を出します。'),
       h('div', { class: 'gear-row label' }, h('span', {}, '名前'), h('span', {}, 'バー kg'), h('span', {})),
       gearRows,
-      h('button', { class: 'btn btn-ghost btn-block', onclick: async () => { await saveGear({ name: '新しいバー', barWeight: 20 }); renderSettings(); } }, '+ 器具を追加')),
+      h('button', { class: 'btn btn-ghost btn-block', onclick: async () => { await saveGear({ name: '新しいバー', barWeight: 20 }); renderSettings(); } }, '+ 器具を追加'),
+      h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('gym-use') }, '使い方を読む:ジムの記録とルーティン')),
 
     section('種目',
       h('button', { class: 'btn btn-ghost btn-block', onclick: () => openPicker({ mode: 'manage', context: '登録・編集・非表示' }) }, '種目の管理(登録・編集・非表示)')),
