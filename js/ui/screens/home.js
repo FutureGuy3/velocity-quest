@@ -1,7 +1,7 @@
-// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、栄養(設定で出す)、ガイドの入口。ルーティンはジムタブ・スイムタブから(0.35.0)
+// ホーム:記録中のトレーニング・スイム記録の再開、目標の常時表示、体重(過去の分も)、栄養(設定で出す)。上の i でガイド。ルーティンはジムタブ・スイムタブから(0.35.0)
 import { h, icon, mount, toast, formatDateJa, formatDateShort } from '../dom.js';
 import {
-  localDate, IS_PREVIEW,
+  localDate,
   getPinnedGoals, getGoalBest,
   getBodyweightOn, getLastEnteredBodyweight, bodyweightEntryDate, saveBodyweight,
   getActiveWorkout, deleteWorkout, getActivePoolSession, getSettings,
@@ -77,8 +77,9 @@ export async function renderHome() {
   mount(h('div', {},
     h('header', { class: 'topbar' },
       h('div', { class: 'topbar-title' },
-        h('span', { class: 'brand' }, 'VELOCITY QUEST', IS_PREVIEW ? h('span', { class: 'badge-test' }, 'テスト版') : null),
+        h('span', { class: 'brand' }, 'VELOCITY QUEST', h('span', { class: 'brand-ver', 'aria-label': `版 ${self.VQ_VERSION}` }, self.VQ_VERSION)),
         h('span', { class: 'topbar-sub' }, formatDateJa(today))),
+      h('button', { class: 'icon-btn', 'aria-label': 'ガイド', onclick: () => navigate('/guide') }, icon('info')),
       h('button', { class: 'icon-btn', 'aria-label': '設定', onclick: () => navigate('/settings') }, icon('settings'))),
 
     // 記録中があれば一番上に「再開」を出す
@@ -87,17 +88,6 @@ export async function renderHome() {
     goals.length ? goalCarousel(goals, bests, today) : goalEmpty(),
     bodyweightCard(today, lastBw, bwFirst),
     nutrition,
-
-    // 読み物の入口(筋トレが初めての人向け)
-    h('div', { class: 'section-head' }, h('h2', {}, 'ガイド')),
-    h('div', { class: 'stack' },
-      h('a', { class: 'goal-row', href: '#/guide' },
-        h('div', { class: 'info' },
-          h('span', { class: 'title' }, 'はじめての人へ'),
-          h('span', { class: 'sub' }, 'アプリの使い方、筋トレとスプリントの考え方')),
-        h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)))),
-
-    h('p', { class: 'version-note' }, `版 ${self.VQ_VERSION}`),
   ), { showNav: true, navKey: 'home' });
 }
 

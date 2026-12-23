@@ -17,8 +17,9 @@ import { CONDITIONS, MAIN_STROKES, SWIM_GOAL_DEFAULT, swimGoalName, matchesSwimG
 
 const SWIM_GOAL_DISTANCES = [25, 50, 100, 200, 400, 800, 1500];
 
+// 「手入力」は 0.69.0 で新しい目標から外した。前に作った手入力の目標を開いたときだけ選べる
+const MANUAL = { key: 'manual', label: '手入力' };
 const METRICS = [
-  { key: 'manual', label: '手入力' },
   { key: 'swim', label: '水泳タイム' },
   { key: 'series', label: '練習の系統' },
   { key: 'trial', label: '試技' },
@@ -62,10 +63,12 @@ export async function renderGoalEdit({ params }) {
     bestDate: existing.manualBest?.date || '',
     pinned: !!existing.pinned,
   } : {
-    title: '', metricType: 'manual', exerciseId: '', seriesId: '', stat: 'best', swim: { ...SWIM_GOAL_DEFAULT },
+    title: '', metricType: 'swim', exerciseId: '', seriesId: '', stat: 'best', swim: { ...SWIM_GOAL_DEFAULT },
     target: '', unit: '秒', direction: 'lower', deadline: '', bestValue: '', bestDate: '',
     pinned: true,
   };
+
+  const metrics = st.metricType === 'manual' ? [MANUAL, ...METRICS] : METRICS;
 
   function setMetric(type) {
     st.metricType = type;
@@ -460,7 +463,7 @@ export async function renderGoalEdit({ params }) {
       field('名前', textInput('goal-title', 'title', { placeholder: auto || '例:長水路 50m自由形', enterkeyhint: 'next' }),
         auto ? '空のままなら上の例の名前になります' : null),
 
-      segmented('何で測るか', METRICS, 'metricType', setMetric, 3),
+      segmented('何で測るか', metrics, 'metricType', setMetric, 3),
       st.metricType === 'swim' ? swimFields() : null,
 
       st.metricType === 'trial' ? [
@@ -501,7 +504,7 @@ export async function renderGoalEdit({ params }) {
         field('ベスト(なくてもよい)', textInput('goal-best', 'bestValue', { ...numProps, placeholder: '—' })),
         field('その日付', textInput('goal-best-date', 'bestDate', { type: 'date', max: localDate() }))) : null,
       existing && existing.manualBest && st.metricType !== 'manual'
-        ? h('p', { class: 'hint warn', style: { marginTop: '-10px' } }, `「${METRICS.find((m) => m.key === st.metricType)?.label}」の目標は記録からだけベストを出します。保存すると、手で入れたベスト(${(existing.bestLog || []).length || 1}件)は消えます。`)
+        ? h('p', { class: 'hint warn', style: { marginTop: '-10px' } }, `「${metrics.find((m) => m.key === st.metricType)?.label}」の目標は記録からだけベストを出します。保存すると、手で入れたベスト(${(existing.bestLog || []).length || 1}件)は消えます。`)
         : null,
       st.metricType === 'swim' ? swimCheck() : null,
       st.metricType === 'manual' && st.unit === '秒' && swimTimes.length

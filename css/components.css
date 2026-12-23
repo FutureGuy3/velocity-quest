@@ -2,6 +2,7 @@
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 20px 12px; }
 .topbar-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .brand { font-family: var(--font-num); font-weight: 700; font-size: 22px; letter-spacing: 0.08em; color: var(--accent); }
+.brand-ver { display: inline-block; margin-left: 8px; font-size: 14px; font-weight: 500; letter-spacing: 0.02em; color: var(--muted); }
 .topbar-sub { font-size: 12px; color: var(--muted); }
 .topbar-h { font-size: 18px; font-weight: 700; }
 /* 見出しの文字と、その右の開閉ボタン(∨ / ∧) */
@@ -153,8 +154,6 @@
 }
 .active-card .row { display: flex; gap: 8px; }
 .active-card .row .btn { flex: 1; }
-.version-note { text-align: center; color: var(--faint); font-size: 11px; padding: 24px 0 8px; }
-.badge-test { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--warm); color: var(--bg); font-size: 10px; font-weight: 700; vertical-align: middle; }
 
 /* ---- フォーム ---- */
 .form { display: flex; flex-direction: column; gap: 18px; padding: 4px var(--gutter) 0; }
