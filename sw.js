@@ -29,6 +29,7 @@ const PRECACHE = [
   './js/domain/recordTypes.js',
   './js/domain/calc.js',
   './js/domain/nutrition.js',
+  './js/domain/routineReflect.js',
   './js/ui/dom.js',
   './js/ui/screens/home.js',
   './js/ui/screens/placeholder.js',

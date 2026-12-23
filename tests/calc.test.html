@@ -24,6 +24,7 @@ import { SWIM_PRESET_GROUPS } from '../js/domain/swimPresets.js';
 import { PRESET_GROUPS } from '../js/domain/presets.js';
 import * as ti from '../js/domain/timeImport.js';
 import * as nu from '../js/domain/nutrition.js';
+import * as rr from '../js/domain/routineReflect.js';
 const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
 const results = [];
@@ -289,6 +290,32 @@ eq('栄養:内訳と合計(小数)', nu.intakeSummary([{ kind: 'powder', grams: 
 eq('栄養:平均は記録のある日だけ', nu.periodSummary([{ date: '2026-12-01', kind: 'dish', grams: 100 }, { date: '2026-12-03', kind: 'dish', grams: 50 }, { date: '2026-12-03', kind: 'staple', grams: 10 }, { date: '2026-12-04', kind: 'creatine', grams: null }]), { average: 80, proteinDays: 2, creatineDays: 1 });
 eq('栄養:ボタンの g(主食・おかず・一品もの)', nu.FOOD_GROUPS.map((g) => g.sizes.map((x) => x[1])), [[10, 5, 3], [50, 40, 30, 20, 10, 5], [40, 30, 20, 10]]);
 eq('日付をずらす:年をまたぐ', [c.shiftDate('2026-01-01', -1), c.shiftDate('2028-02-28', 1)], ['2025-12-31', '2028-02-29']);
+
+// ルーティンへの反映
+{
+  let n = 0;
+  const pl = (reps, restSec = 60, x = {}) => ({ warmup: false, reps, restSec, ...x });
+  const R = [
+    { key: 'a', exerciseId: 'A', restSec: 60, pap: false, link: null, setPlans: [pl(10, 60, { warmup: true }), pl(5), pl(4), pl(3)] },
+    { key: 'b', exerciseId: 'B', restSec: 60, pap: false, link: null, setPlans: [pl(12), pl(12)] },
+  ];
+  const W = () => R.map((it) => ({ ...it, key: `w${it.key}`, fromRoutineKey: it.key }));
+  const S = () => R.flatMap((it) => it.setPlans.map((p, i) => ({ ...p, id: `${it.key}${i}`, itemKey: `w${it.key}`, order: i, planIdx: i, weight: 50, done: true })));
+  const go = (items, sets) => rr.reflectedItems({ routineItems: R, workoutItems: items, sets, typeOf: () => 'weight_reps', newKey: () => `n${++n}` });
+  const reps = (it) => it.setPlans.map((p) => (p.warmup ? 'W' : '') + p.reps);
+  const ch = (x) => rr.reflectChanges(R, x);
+  eq('反映:重さ・回数・左右だけの違いは聞かず、ルーティンは同じ', (() => { const s = S().map((x) => ({ ...x, weight: 99, reps: 1, sideMode: 'split' })); const x = go(W(), s); return [ch(x), x.map(reps)]; })(), [[], [['W10', '5', '4', '3'], ['12', '12']]]);
+  eq('反映:✓ のないセットがあってもセット数は減らない', ch(go(W(), S().map((x) => ({ ...x, done: false })))), []);
+  eq('反映:途中のセットを消すと、その予定が消える', (() => { const x = go(W(), S().filter((x) => x.id !== 'a1')); return [ch(x), reps(x[0])]; })(), [['セット数'], ['W10', '4', '3']]);
+  eq('反映:足したセットは最後の予定の回数・重さなし', (() => { const x = go(W(), [...S(), { itemKey: 'wb', order: 9, reps: 7, weight: 70, restSec: 60 }]); return [ch(x), reps(x[1]), x[1].setPlans[2].weight ?? null]; })(), [['セット数'], ['12', '12', '12'], null]);
+  eq('反映:タイマーやセットだけの休憩の違いは入らない', ch(go(W(), S().map((x) => ({ ...x, restSec: 300 })))), []);
+  eq('反映:「休憩を変える」は本番の全セットに入り、済んだウォームアップは元のまま', (() => { const w = W(); w[0].restSec = 180; w[0].restEdited = true; const x = go(w, S()); return [ch(x), x[0].setPlans.map((p) => p.restSec), x[0].restSec]; })(), [['休憩'], [60, 180, 180, 180], 180]);
+  eq('反映:種目の入れ替え(1セットも終えていない)', (() => { const w = W(); w[1].exerciseId = 'C'; const x = go(w, S()); return [ch(x), x[1].key, x[1].exerciseId, reps(x[1])]; })(), [['種目'], 'b', 'C', ['12', '12']]);
+  eq('反映:途中で入れ替えたら新しい種目だけが全セットで残り、つなぎも保つ', (() => { const w = W(); w[0].link = { type: 'superset', toKey: 'wb' }; w.push({ key: 'wc', exerciseId: 'C', restSec: 60, pap: false, link: null, swappedFrom: 'wb' }); const x = go(w, S().map((s) => (s.id === 'b1' ? { ...s, itemKey: 'wc' } : s))); return [x.map((i) => i.exerciseId), reps(x[1]), x[0].link.toKey === x[1].key]; })(), [['A', 'C'], ['12', '12'], true]);
+  eq('反映:足した種目は今日の回数・セット数で、重さは空', (() => { const x = go([...W(), { key: 'wd', exerciseId: 'D', restSec: 90, link: null }], [...S(), { itemKey: 'wd', order: 1, reps: 8, weight: 30, restSec: 90 }]); return [ch(x), x[2].setPlans]; })(), [['種目'], [{ warmup: false, restSec: 90, reps: 8 }]]);
+  eq('反映:並べ替え・外す', [ch(go(W().reverse(), S())), ch(go(W().slice(0, 1), S()))], [['種目の順序'], ['種目']]);
+  eq('反映:planIdx のない古い記録でも同じ', ch(go(W(), S().map(({ planIdx, ...x }) => x))), []);
+}
 
 // 表示
 eq('時計:134秒 = 2:14', c.formatClock(134), '2:14');

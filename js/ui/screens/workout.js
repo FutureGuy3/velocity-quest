@@ -28,7 +28,7 @@ import { openValuePad, openRestPicker, cellButton, stepsFor, restText } from '..
 import {
   getWorkout, saveWorkout, listSets, saveSet, deleteSet, addSet, getExerciseMap, getGear,
   getBestSet, getRecentItemSessions, addWorkoutItems, addWorkoutItemsFromRoutine, removeWorkoutItem, finishWorkout, deleteWorkout,
-  workoutDiffersFromRoutine, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
+  workoutRoutineChanges, applyWorkoutToRoutine, getWorkoutTrial, saveTrial,
   saveBodyweight, getActiveWorkout, listRoutines, startWorkout, normalizeLinks, LINK_TYPES,
   changeWorkoutItemExercise, getRoutineLastDates, localDate, setWorkoutDate, getRecentExerciseMemos, getLastBaarDoneAt,
   applyRoutineListEdit, listBaarExerciseIds, createRoutineFromWorkout,
@@ -98,6 +98,7 @@ export async function renderWorkoutStart() {
   mount(h('div', {},
     h('header', { class: 'topbar' }, h('div', { class: 'topbar-title' }, h('div', { class: 'topbar-title-row' }, h('h1', { class: 'topbar-h' }, 'ジム'),
       foldToggle({ open: gymExtrasOpen, label: '「ルーティンなしで開始」と「日付を選んで記録」', onToggle: () => { gymExtrasOpen = !gymExtrasOpen; renderWorkoutStart(); } }))),
+      h('button', { type: 'button', class: 'link-btn series-help', 'aria-label': 'ジムの記録とルーティンの使い方', onclick: () => openGuide('gym-use') }, '使い方'),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': '種目の管理', onclick: () => openPicker({ mode: 'manage', context: '登録・編集・非表示' }) }, icon('listEdit'))),
     active ? h('section', { class: 'active-card', 'aria-label': '記録中のトレーニング' },
       h('div', {},
@@ -364,6 +365,7 @@ export async function renderWorkout({ params }) {
       title: `${nameOf(it)} の休憩(まだ完了していないセット)`, value: restOf(it),
       onDone: async (s) => {
         it.restSec = s;
+        it.restEdited = true; // ルーティンに反映する休憩は、ここで変えたものだけ(タイマーの +15 などは含めない)
         await saveW();
         for (const x of itemSets(it.key).filter((x) => !x.done)) { x.restSec = s; await saveSet(x); }
         redrawCard(it);
@@ -872,11 +874,12 @@ export async function renderWorkout({ params }) {
     sets = await listSets(w.id);
     const undone = sets.filter((x) => !x.done).length;
     const doneCount = sets.filter((x) => x.done).length;
-    const differs = await workoutDiffersFromRoutine(w);
+    const changes = await workoutRoutineChanges(w);
+    const differs = changes.length > 0;
     const note = [
       `完了したセット ${doneCount}`,
       undone ? `未完了のセット ${undone} は記録に残りません` : '',
-      differs ? '種目の並び・PAP・休憩がルーティンと違います' : '',
+      differs ? `ルーティンと違うところ:${changes.join('、')}` : '',
     ].filter(Boolean).join('。');
     const left = undone ? `(未完了のセット ${undone} は記録に残りません)` : '';
     const finish = async (apply) => {
@@ -1071,7 +1074,9 @@ export async function renderWorkout({ params }) {
       // 種目の見出し:並べ替え・削除はルーティンの編集と同じ位置に(0.38.0)
       w.items.length ? h('div', { class: 'section-head' },
         h('h2', {}, `種目(${w.items.length})`),
-        h('button', { class: 'link-btn', type: 'button', onclick: reorderItems }, icon('sort', 16), ' 並べ替え・削除')) : null,
+        h('div', { class: 'head-actions' },
+          h('button', { class: 'link-btn', type: 'button', 'aria-label': 'ジムの記録とルーティンの使い方', onclick: () => openGuide('gym-use') }, '使い方'),
+          h('button', { class: 'link-btn', type: 'button', onclick: reorderItems }, icon('sort', 16), ' 並べ替え・削除'))) : null,
       h('div', { class: 'ex-cards' }, w.items.length ? topAddRow() : null, w.items.flatMap((it, i) => (i < w.items.length - 1 ? [buildCard(it), betweenRow(it, w.items[i + 1])] : [buildCard(it)]))),
       !w.items.length ? h('p', { class: 'empty' }, '下の「種目を追加」から種目を足してください。') : null,
       h('div', { class: 'form-actions' },
@@ -1097,7 +1102,7 @@ export async function renderWorkout({ params }) {
         poolHome ? null : h('div', { class: 'field' }, h('label', { for: 'w-date' }, '練習した日'), dateField('w-date')),
         h('div', { class: 'field' }, h('label', { for: 'w-memo' }, 'この練習のメモ'), memoField('w-memo', false)),
         // スイム前・スイム後は、スイムのルーティンの「つなぐ」で作るので、ここからは保存しない
-        poolHome ? null : h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: saveAsRoutine }, 'このトレーニングをルーティンとして保存'),
+        poolHome ? null : h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: saveAsRoutine }, '以上を新しいルーティンとして保存'),
         finishBtn('btn-primary btn-block'),
         h('button', { class: 'btn btn-danger btn-block discard-btn', onclick: onDiscard }, live ? 'この練習を破棄' : 'この練習を削除')),
     ), { showNav: false, keepScroll: keepScroll && !first, redraw: !first });
