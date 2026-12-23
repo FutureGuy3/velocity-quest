@@ -8,6 +8,7 @@ import {
 } from '../../db/repo.js';
 import { parseNumber, fmt } from '../../domain/calc.js';
 import { back } from '../../router.js';
+import { openGuide } from './guide.js';
 import { accountSection, adminSection } from './account.js';
 import { currentUser } from '../../sync/cloud.js';
 import { syncNow, syncState } from '../../sync/sync.js';
@@ -147,6 +148,7 @@ export async function renderSettings() {
       h('div', {}, h('p', { style: { fontSize: '14px' } }, 'たんぱく質の目標'), h('p', { class: 'label' }, '体重1kgあたり(1日)')),
       h('div', { class: 'bw-adjust' }, factorBtn(-0.1), h('span', { class: 'num', style: { fontSize: '24px' } }, `${settings.proteinPerKg.toFixed(1)}g`), factorBtn(0.1))) : null,
     h('p', { class: 'hint' }, 'クレアチンを飲んだかどうかと、1日のたんぱく質の量を記録します。目標は一般的な目安で、医療の助言ではありません。腎臓の病気がある人、薬を飲んでいる人は、医師に相談してください。'),
+    h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('nutrition') }, '使い方を読む:栄養カードの使い方'),
   ];
 
   const adm = adminSection();

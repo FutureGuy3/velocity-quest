@@ -894,6 +894,7 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .nutri-check { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; font-size: 14px; font-weight: 700; }
 .nutri-check[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .nutri-powder { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 340px) { .nutri-powder { gap: 5px; } .nutri-powder .btn { min-width: 60px; padding: 0 10px; } }
 .nutri-powder label { font-size: 14px; font-weight: 700; flex: 1; white-space: nowrap; }
 .nutri-powder .input { width: 84px; flex-shrink: 0; }
 .nutri-powder .btn { min-width: 72px; flex-shrink: 0; }

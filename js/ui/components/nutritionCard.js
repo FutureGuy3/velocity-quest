@@ -6,6 +6,7 @@ import {
   getLatestBodyweight, getLastEnteredBodyweight, getSettings,
 } from '../../db/repo.js';
 import { PROTEIN_KINDS, KIND_NAMES, FOOD_GROUPS, proteinTarget, intakeSummary, periodSummary } from '../../domain/nutrition.js';
+import { openGuide } from '../screens/guide.js';
 import { parseNumber, fmt, shiftDate } from '../../domain/calc.js';
 
 // アプリを開いている間だけ覚えるもの(開閉と、選んだ日付。日付は日が変わったら今日に戻す)
@@ -59,7 +60,7 @@ export function nutritionCard() {
             onchange: (e) => { if (e.target.value && e.target.value <= today) setDate(e.target.value); },
           })),
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': '栄養の次の日', disabled: isToday, onclick: () => setDate(shiftDate(date, 1)) }, icon('forward'))),
-      isToday ? h('span', { class: 'nutri-side' }) : h('button', { type: 'button', class: 'link-btn nutri-side', onclick: () => setDate(today) }, '今日に戻す'));
+      isToday ? h('button', { type: 'button', class: 'link-btn nutri-side', 'aria-label': '栄養カードの使い方', onclick: () => openGuide('nutrition') }, '使い方') : h('button', { type: 'button', class: 'link-btn nutri-side', onclick: () => setDate(today) }, '今日に戻す'));
 
     /* ---------- 合計と目標 ---------- */
     const pct = target && sum.total != null ? Math.min(100, (sum.total / target) * 100) : 0;
