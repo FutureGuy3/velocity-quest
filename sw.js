@@ -56,6 +56,8 @@ const PRECACHE = [
   './js/ui/components/reorder.js',
   './js/ui/components/pads.js',
   './js/ui/components/nutritionCard.js',
+  './js/ui/components/nutritionTrend.js',
+  './js/ui/components/barChart.js',
   './js/domain/presets.js',
   './js/ui/components/miniChart.js',
   './js/ui/screens/bodyweight.js',

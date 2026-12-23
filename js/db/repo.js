@@ -825,6 +825,8 @@ export async function listIntakes(from, to = from) {
   return (await db.intakes.where('date').between(from, to, true, true).toArray()).filter(alive)
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
 }
+/** 栄養の記録すべて(推移に使う) */
+export async function listAllIntakes() { return (await db.intakes.toArray()).filter(alive); }
 /** 1回分を足す。kind は domain/nutrition.js の KINDS。grams はたんぱく質の量(クレアチンは null) */
 export function addIntake({ date, kind, grams = null, size = null }) {
   return put('intakes', { date, kind, grams, size });

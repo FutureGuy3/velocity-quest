@@ -333,6 +333,21 @@ eq('日付をずらす:年をまたぐ', [c.shiftDate('2026-01-01', -1), c.shift
   eq('パターン:関係ない系統なら同じものを返す', [vw.moveSeriesInView(v, 'zz', 's2') === v, vw.moveSeriesInView(undefined, 'a', 'b')], [true, undefined]);
 }
 
+// 栄養の推移(0.78.0)。2026-12-14 は月曜
+{
+  const P = (date, grams) => ({ date, kind: 'dish', grams });
+  const rows = [P('2026-12-16', 100), P('2026-12-14', 100), P('2026-12-14', 40), P('2026-12-15', 120), { date: '2026-12-17', kind: 'creatine', grams: null }, P('2026-12-18', 160), P('2026-12-21', 150), P('2026-12-22', 20)];
+  const d = nu.dailyIntakes(rows);
+  eq('栄養の推移:日ごとに足して古い順。クレアチンだけの日は null', d.map((x) => x.total), [140, 120, 100, null, 160, 150, 20]);
+  eq('栄養の推移:週の平均は記録のある日だけ、今日は数えない', nu.weeklyProtein(d, '2026-12-22'), [{ date: '2026-12-14', value: 130, days: 4 }, { date: '2026-12-21', value: 150, days: 1 }]);
+  eq('栄養の推移:4日に満たない週は出さない', nu.weeklyProtein(d, '2026-12-22', nu.MIN_WEEK_DAYS).map((x) => x.date), ['2026-12-14']);
+  const w = [{ date: '2026-12-15', kg: 70 }, { date: '2026-12-20', kg: 80 }];
+  eq('栄養の推移:その頃の体重(記録より前は一番古い記録)', ['2026-12-01', '2026-12-15', '2026-12-19', '2026-12-25'].map((x) => nu.weightAt(w, x)), [70, 70, 70, 80]);
+  eq('栄養の推移:体重がなければ null', nu.weightAt([], '2026-12-01'), null);
+  eq('栄養の推移:まとめ', nu.nutritionStats(d, { today: '2026-12-22', targetOf: () => 140 }), { average: 134, proteinDays: 5, reachedDays: 3, creatineDays: 1 });
+  eq('栄養の推移:期間の始まりと、目標なし', nu.nutritionStats(d, { from: '2026-12-18', today: '2026-12-22', targetOf: () => null }), { average: 155, proteinDays: 2, reachedDays: null, creatineDays: 0 });
+}
+
 // 表示
 eq('時計:134秒 = 2:14', c.formatClock(134), '2:14');
 eq('経過:42分15秒', c.formatElapsed((42 * 60 + 15) * 1000), '00:42:15');

@@ -5,10 +5,11 @@ import { overlayChart, lineSwatch } from '../components/overlayChart.js';
 import {
   getSettings, saveSettings, listSeries, getSeriesProgress, getSeriesSummary, saveSeries, getExerciseMap,
   seriesUsage, mergeSeries, deleteSeriesWithTimes, listSeriesSessions,
-  listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly,
+  listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly, listAllIntakes,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
 import { toShape, toRate, changeOf, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, seriesAutoName, normalizeConditions } from '../../domain/swim.js';
+import { dailyIntakes, weeklyProtein, MIN_WEEK_DAYS } from '../../domain/nutrition.js';
 import { viewOf, sameView, viewName } from '../../domain/overlayViews.js';
 import { openReorder } from '../components/reorder.js';
 import { fmtGoalValue } from '../goalFormat.js';
@@ -28,6 +29,9 @@ const SWIM_WEEK = [
   ['ao', 'AO の距離(週ごと)', 'AO(全力)で泳いだ距離の週の合計', 'm(AO)'],
   ['aosec', 'AO の秒数(週ごと)', 'AO(全力)で泳いだ秒数の週の合計', '秒(AO)'],
 ];
+
+const PROTEIN_NAME = 'たんぱく質(週の平均)';
+const PROTEIN_SUB = `1日の量。記録が${MIN_WEEK_DAYS}日以上ある週だけ`;
 
 /* ---------- 候補と、その値の読み込み ---------- */
 
@@ -70,6 +74,8 @@ async function candidates(ov) {
     if ((await getSwimWeekly(id)).length) out.push({ type: 'swimweek', id, name, sub, group: 'スイム練習の量(週ごと)' });
   }
   if ((await listBodyweights()).length) out.push({ type: 'bodyweight', id: null, name: '体重', sub: '', group: '体重' });
+  // たんぱく質(0.78.0)。1日ごとは上下が大きいので週の平均で。クレアチンは毎日飲むと横ばいの線になるだけなので出さない
+  if ((await listAllIntakes()).some((r) => r.kind !== 'creatine')) out.push({ type: 'nutrition', id: 'protein', name: PROTEIN_NAME, sub: PROTEIN_SUB, group: '栄養' });
   for (const g of await listGoals()) out.push({ type: 'goal', id: g.id, name: `目標:${g.title}`, sub: '目標値の履歴(実数の表示で出します)', group: '目標' });
   return out;
 }
@@ -119,6 +125,9 @@ async function load(item, rep, color, exMap, seriesMap, goals) {
   }
   if (item.type === 'bodyweight') {
     return { name: '体重', sub: '', unit: 'kg', better: 'higher', color, dash: 'dot', points: (await listBodyweights()).map((b) => ({ date: b.date, value: b.kg })) };
+  }
+  if (item.type === 'nutrition') {
+    return { name: PROTEIN_NAME, sub: PROTEIN_SUB, unit: 'g', better: 'higher', color, dash: 'dash', points: weeklyProtein(dailyIntakes(await listAllIntakes()), localDate(), MIN_WEEK_DAYS) };
   }
   if (item.type === 'goal') {
     const g = goals.find((x) => x.id === item.id);
@@ -253,7 +262,7 @@ export async function compareSection(rerender, { title = true } = {}) {
   const autoName = viewName(ov.items.map((it, i) => {
     const d = loaded.find((x) => x.slot === i);
     const long = d ? d.group || d.name : '記録なし';
-    const short = it.type === 'series' && seriesMap.has(it.id) ? eventName(seriesMap.get(it.id).conditions) : long.replace('(週ごと)', '');
+    const short = it.type === 'series' && seriesMap.has(it.id) ? eventName(seriesMap.get(it.id).conditions) : long.replace(/\((週ごと|週の平均)\)$/, '');
     return { short, long };
   }));
 
@@ -283,6 +292,10 @@ export async function compareSection(rerender, { title = true } = {}) {
     if (visible && chartPts) lines.push({ ...d, points: chartPts, axis, invert, pointsOnly: !d.step && !ov.connect });
     return { d, pts, visible, change };
   });
+
+  if (loaded.some((d) => d.item.type === 'nutrition')) {
+    notes.push(`たんぱく質は「多いほど良い」ではなく、足りているかを見る値です。${ov.mode === 'real' ? '' : '「実数」で見てください。'}効果は数週間から数か月遅れて出ます。`);
+  }
 
   // 実数の目盛り:単位と、線の色(線が1色ならその色。まとめた系統など何色もあれば白)
   const realAxis = (slot) => {
@@ -317,7 +330,7 @@ export async function compareSection(rerender, { title = true } = {}) {
     },
     h('span', { class: 'legend-check', 'aria-hidden': 'true' }, visible ? icon('check', 14, 3) : null),
     lineSwatch({ color: d.color, dash: d.dash, step: d.step, pointsOnly: !d.step && (!ov.connect || pts.length < 2) }),
-    h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${d.item.type === 'swimweek' ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
+    h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${['swimweek', 'nutrition'].includes(d.item.type) ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
     h('span', { class: 'num delta' }, d.step ? '' : changeText(change, d))));
 
   // 枠(A・B)ごとに:見出し(枠の名前・目盛りの側・選ぶ/外す)と、その線の凡例
@@ -349,7 +362,7 @@ export async function compareSection(rerender, { title = true } = {}) {
     seg(MODES.map((m) => [m.key, m.label]), ov.mode, (k) => save({ mode: k }), '表示方法'),
     h('p', { class: 'hint' }, MODES.find((m) => m.key === ov.mode).note, loaded.length ? ' グラフを押すと、近い点の日付と値が出ます(指でなぞると点が移ります)。' : ''),
     loaded.length ? overlayChart({ lines, axes, zeroLine: ov.mode === 'rate', label: `${loaded.map((d) => d.name).join('、')}の推移` })
-      : h('p', { class: 'empty', style: { padding: '24px 8px' } }, '下の「系統A」「系統B」で、練習タイムの系統・種目・試技・体重・目標を2つまで選んでください。'),
+      : h('p', { class: 'empty', style: { padding: '24px 8px' } }, '下の「系統A」「系統B」で、練習タイムの系統・種目・試技・体重・栄養・目標を2つまで選んでください。'),
     notes.length ? h('p', { class: 'hint' }, notes.join(' ')) : null,
     seg(RANGES, ov.range, (k) => save({ range: k }), '期間'),
     loaded.some((d) => d.item.type === 'series' || d.item.type === 'event')
@@ -368,7 +381,8 @@ export async function compareSection(rerender, { title = true } = {}) {
         icon('sort', 18, 2.4), ov.mode === 'real' ? 'A と B(左右の目盛り)を入れ替える' : 'A と B を入れ替える')
       : null,
     h('p', { class: 'caution' }, '同時に伸びていても因果とは限りません。期分けや技術練習の記録と合わせて判断してください。',
-      ov.mode === 'real' && ov.items.length === 2 ? ' 左右の目盛りはそれぞれの値に合わせて決まるので、線の傾きや交わる点は比べられません。伸びの大きさは「改善率」で比べてください。' : ''));
+      ov.mode === 'real' && ov.items.length === 2 ? ' 左右の目盛りはそれぞれの値に合わせて決まるので、線の傾きや交わる点は比べられません。' : '',
+      ov.mode === 'real' && ov.items.length === 2 && !ov.items.some((it) => it.type === 'nutrition') ? '伸びの大きさは「改善率」で比べてください。' : ''));
 }
 
 /** 枠(A・B)に入れる系統を1つ選ぶ。もう一方の枠のものを選ぶと、A と B を入れ替える */

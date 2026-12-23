@@ -3,7 +3,7 @@ import { openGuide } from './guide.js';
 import { h, icon, mount, toast } from '../dom.js';
 import {
   listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials, listSeries,
-  getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights, listExerciseIdsWithRecords,
+  getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights, listExerciseIdsWithRecords, listAllIntakes,
 } from '../../db/repo.js';
 import { openOverlay } from '../components/overlay.js';
 import { openReorder } from '../components/reorder.js';
@@ -13,6 +13,9 @@ import { actionSheet } from '../components/overlay.js';
 import { formatSet } from '../setFormat.js';
 import { trialStats, fmt, fmtTrial } from '../../domain/calc.js';
 import { formatDateShort, formatDateAuto } from '../dom.js';
+import { nutritionTrend } from '../components/nutritionTrend.js';
+import { dailyIntakes, nutritionStats } from '../../domain/nutrition.js';
+import { shiftDate } from '../../domain/calc.js';
 import { goalTexts } from '../goalFormat.js';
 
 /*
@@ -22,7 +25,7 @@ import { goalTexts } from '../goalFormat.js';
  */
 const SECTIONS = [
   ['goals', '目標'], ['compare', '推移を重ねて見る'], ['series', 'タイム系統の管理'],
-  ['progress', '種目のベストの推移'], ['bodyweight', '体重'], ['trials', '試技'],
+  ['progress', '種目のベストの推移'], ['bodyweight', '体重'], ['nutrition', '栄養'], ['trials', '試技'],
 ];
 const DEFAULT_FOLDED = ['series']; // タイム系統の管理はふだん使わないので、最初はたたんでおく(前の版と同じ)
 
@@ -30,7 +33,10 @@ export function metricsLayout(settings) {
   const l = settings.metricsLayout || {};
   const keys = SECTIONS.map(([k]) => k);
   const saved = (l.order || []).filter((k) => keys.includes(k));
-  return { order: [...saved, ...keys.filter((k) => !saved.includes(k))], folded: new Set(Array.isArray(l.folded) ? l.folded : DEFAULT_FOLDED) };
+  // あとから増えた欄(0.78.0 の栄養)は、最初の並びで1つ前にある欄のすぐ下に入れる
+  const order = [...saved];
+  keys.forEach((k, i) => { if (!order.includes(k)) order.splice(i ? order.indexOf(keys[i - 1]) + 1 : 0, 0, k); });
+  return { order, folded: new Set(Array.isArray(l.folded) ? l.folded : DEFAULT_FOLDED) };
 }
 
 /** 欄の見出し:左(名前・件数・∨)を押すとたたむ/開く。右は開いているときだけ出す操作 */
@@ -55,6 +61,9 @@ export async function renderMetrics() {
     renderMetrics();
   };
   const exMap = await getExerciseMap();
+  // 栄養の欄は、栄養カードを使っている人か、記録がある人だけに出す(使わない人の画面を変えない)
+  const intakes = await listAllIntakes();
+  const shown = layout.order.filter((k) => k !== 'nutrition' || settings.nutritionShow || intakes.length);
 
   const build = {
     async goals() {
@@ -142,6 +151,15 @@ export async function renderMetrics() {
           h('span', { style: { color: 'var(--faint)', display: 'inline-flex' } }, icon('forward', 18)))) : null,
       ];
     },
+    async nutrition() {
+      const open = isOpen('nutrition');
+      const wk = nutritionStats(dailyIntakes(intakes), { from: shiftDate(today, -7), today, targetOf: () => null });
+      return [
+        sectionHead('栄養', wk.average == null ? null : `7日平均 ${wk.average}g`, open, toggle('nutrition'),
+          h('button', { class: 'link-btn', type: 'button', 'aria-label': '栄養の使い方', onclick: () => openGuide('nutrition') }, '使い方')),
+        open ? h('div', { class: 'stack' }, nutritionTrend({ rows: intakes, weights: await listBodyweights(), perKg: settings.proteinPerKg, today })) : null,
+      ];
+    },
     async trials() {
       // 試技は 飛び込み水平速度 を最上段に(初期データの order の順)
       const trialExercises = (await listExercises()).filter((e) => e.recordType === 'trials').sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
@@ -153,18 +171,18 @@ export async function renderMetrics() {
     },
   };
 
-  const parts = await Promise.all(layout.order.map((k) => build[k]()));
+  const parts = await Promise.all(shown.map((k) => build[k]()));
   const reorderSections = () => openReorder({
     title: '欄の並べ替え',
-    rows: layout.order.map((k) => ({ key: k, label: SECTIONS.find(([x]) => x === k)[1], sub: layout.folded.has(k) ? 'たたんでいる' : '開いている' })),
-    onDone: async (keys) => { await saveSettings({ metricsLayout: { order: keys, folded: [...layout.folded] } }); toast('欄の順番を保存しました'); renderMetrics(); },
+    rows: shown.map((k) => ({ key: k, label: SECTIONS.find(([x]) => x === k)[1], sub: layout.folded.has(k) ? 'たたんでいる' : '開いている' })),
+    onDone: async (keys) => { await saveSettings({ metricsLayout: { order: [...keys, ...layout.order.filter((k) => !keys.includes(k))], folded: [...layout.folded] } }); toast('欄の順番を保存しました'); renderMetrics(); },
   });
 
   mount(h('div', {},
     h('header', { class: 'topbar' },
       h('div', { class: 'topbar-title' }, h('h1', { class: 'topbar-h' }, '指標と目標')),
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: reorderSections }, icon('sort', 16), ' 欄の並べ替え')),
-    parts.map((p, i) => h('div', { class: 'metrics-sec', 'data-sec': layout.order[i] }, p)),
+    parts.map((p, i) => h('div', { class: 'metrics-sec', 'data-sec': shown[i] }, p)),
   ), { showNav: true, navKey: 'metrics' });
 }
 
