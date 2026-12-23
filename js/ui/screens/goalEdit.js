@@ -12,6 +12,7 @@ import { openOverlay } from '../components/overlay.js';
 import { miniChart } from '../components/miniChart.js';
 import { BODY_PARTS } from '../../domain/recordTypes.js';
 import { GOAL_UNITS, fmtGoalValue } from '../goalFormat.js';
+import { openGuide } from './guide.js';
 import { back } from '../../router.js';
 import { CONDITIONS, MAIN_STROKES, SWIM_GOAL_DEFAULT, swimGoalName, matchesSwimGoal, normalizeConditions, optionLabel } from '../../domain/swim.js';
 
@@ -198,7 +199,7 @@ export async function renderGoalEdit({ params }) {
           sw.timings = sw.timings.includes(v) ? sw.timings.filter((x) => x !== v) : [...sw.timings, v];
           render();
         })))),
-      h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'スイム練習・タイム記録のタイムのうち、この距離・泳法・プールで選んだ計測方法のタイムからベストを出します。過去の大会の記録は、スイムタブの「タイム記録」で日付を選んで入れてください。'),
+      h('p', { class: 'hint', style: { marginTop: '-10px' } }, 'スイム練習・タイム記録のタイムのうち、この距離・泳法・プールで選んだ計測方法のタイムからベストを出します(フィンなどの器具を使ったタイムは数えません)。過去の大会の記録は、スイムタブの「タイム記録」で日付を選んで入れてください。'),
     ];
   }
 
@@ -215,6 +216,7 @@ export async function renderGoalEdit({ params }) {
       const r = [];
       if (sw.pool !== 'any' && n.pool !== sw.pool) r.push(`プールが${optionLabel('pool', n.pool)}`);
       if (!sw.timings.includes(n.timing)) r.push(`計測が${optionLabel('timing', n.timing)}`);
+      if (n.gear !== 'none') r.push(`器具が${n.gear === 'other' ? (n.gearOther || 'その他') : optionLabel('gear', n.gear)}`);
       return r.join('、');
     };
     const notCounted = sameEvent.filter((t) => !matchesSwimGoal(t.conditions, sw)).sort((a, b) => b.date.localeCompare(a.date));
@@ -231,7 +233,7 @@ export async function renderGoalEdit({ params }) {
       notCounted.length ? [
         h('p', { class: 'label', style: { marginTop: '10px' } }, `同じ距離・泳法で数えていないタイム(${notCounted.length}本)`),
         notCounted.map((t) => line(t, reasonOf(t))),
-        h('p', { class: 'hint' }, '数えたいときは、上のプールや計測方法のボタンで足すか、そのタイムを開いて条件を直してください。'),
+        h('p', { class: 'hint' }, '数えたいときは、上のプールや計測方法のボタンで足すか、そのタイムを開いて条件を直してください。器具を使ったタイムの目標は「練習の系統」で作れます。'),
       ] : null);
   }
 
@@ -530,7 +532,8 @@ export async function renderGoalEdit({ params }) {
     mount(h('div', {},
       h('header', { class: 'topbar' },
         h('button', { class: 'icon-btn', 'aria-label': '戻る', onclick: () => back('/metrics') }, icon('back')),
-        h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-h' }, isNew ? '目標を作る' : '目標の編集'))),
+        h('div', { class: 'topbar-title' }, h('span', { class: 'topbar-h' }, isNew ? '目標を作る' : '目標の編集')),
+        h('button', { type: 'button', class: 'link-btn series-help', 'aria-label': '目標の使い方', onclick: () => openGuide('goal-use') }, '使い方')),
       historySection,
       form,
       h('div', { style: { height: '24px' } })), { showNav: false, keepScroll: !firstRender });

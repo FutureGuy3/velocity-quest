@@ -123,6 +123,7 @@ export function matchesSwimGoal(conditions, m) {
   const n = normalizeConditions(conditions);
   const g = { ...SWIM_GOAL_DEFAULT, ...(m || {}) };
   return Number(n.distance) === Number(g.distance) && n.stroke === g.stroke
+    && n.gear === 'none' // 器具を使ったタイムは数えない(0.71.0。器具ありの目標は「練習の系統」で作る)
     && (g.pool === 'any' || n.pool === g.pool)
     && (g.timings || []).includes(n.timing);
 }

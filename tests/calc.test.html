@@ -246,6 +246,7 @@ eq('種目:系統の短い名前', sw.seriesShortName({ pool: 'long', distance: 
 eq('水泳の目標:大会公式は数える', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), true);
 eq('水泳の目標:手動は数えない(既定)', sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'hand' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), false);
 eq('水泳の目標:プールが違えば数えない', sw.matchesSwimGoal({ pool: 'short', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'long', timings: ['official'] }), false);
+eq('水泳の目標:器具を使ったタイムは数えない', ['none', 'fins', 'other'].map((gear) => sw.matchesSwimGoal({ pool: 'long', distance: 50, stroke: 'free', timing: 'hand', gear }, { distance: 50, stroke: 'free', pool: 'long', timings: ['hand'] })), [true, false, false]);
 eq('水泳の目標:どちらでも', sw.matchesSwimGoal({ pool: 'short', distance: 50, stroke: 'free', timing: 'official' }, { distance: 50, stroke: 'free', pool: 'any', timings: ['official'] }), true);
 eq('水泳の目標:名前', sw.swimGoalName({ distance: 50, stroke: 'free', pool: 'long' }), '長水路 50m 自由形');
 
