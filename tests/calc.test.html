@@ -361,6 +361,7 @@ for (const [id, want] of Object.entries({
   const f = gd.findArticle(id);
   eq(`ガイド:${id} の場所`, f && [f.article.id, ...f.open].join('>'), want);
 }
+eq('ガイド:ほかの記事へのリンク先がある', gd.GUIDE.flatMap((a) => a.blocks || []).filter((b) => b.go).map((b) => gd.findArticle(b.go)?.open.length), [0, 0, 0]);
 eq('ガイド:ない id は null', gd.findArticle('none'), null);
 
 // 表示

@@ -76,6 +76,11 @@ function articleBlocks(blocks, open = [], depth = 0) {
         h('summary', {}, h(depth ? 'h4' : 'h3', { class: `guide-sec-h ${depth ? 'l3' : 'l2'}` }, f.title), h('span', { class: 'guide-chev', 'aria-hidden': 'true' })),
         h('div', { class: 'guide-fold-body' }, articleBlocks(f.blocks, open, depth + 1)));
     }
+    // ほかの記事へ:上に重ねて開き、閉じると元の位置に戻る
+    if (b.go) {
+      return h('button', { type: 'button', class: 'guide-link guide-go', onclick: () => openGuide(b.go) },
+        h('span', {}, findArticle(b.go).article.title), icon('forward', 16));
+    }
     if (b.h) return h(depth ? 'h4' : 'h2', { class: 'guide-h' }, b.h);
     if (b.p) return h('p', {}, b.p);
     if (b.ul) return h('ul', {}, b.ul.map((x) => h('li', {}, x)));

@@ -734,6 +734,7 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .guide-var { font-family: Georgia, 'Times New Roman', serif; }
 .guide-links { display: flex; flex-direction: column; gap: 6px; }
 .guide-links .label { font-size: 12px; color: var(--muted); }
+.guide-go { min-height: 48px; font-size: 17px; font-weight: 700; line-height: 1.45; color: var(--accent); }
 .guide-artlink { color: var(--accent); font-weight: 700; }
 .guide-refs-list { font-size: 12px; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
 
