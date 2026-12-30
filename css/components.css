@@ -947,11 +947,3 @@ button.hist-row.pick { width: 100%; text-align: left; font: inherit; cursor: poi
 .nutri-pick { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .nutri-pick .num { font-size: 22px; }
 .nutri-stats { justify-content: space-between; }
-
-/* 設定の「削除済みデータの整理」の件数の表(0.83.0) */
-.purge-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.purge-table th, .purge-table td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
-.purge-table th { color: var(--muted); font-weight: 400; white-space: nowrap; }
-.purge-table th:first-child { text-align: left; }
-.purge-table td { font-family: var(--font-num, inherit); font-size: 16px; }
-.purge-table tbody tr:last-child > * { border-bottom: 0; color: var(--text); font-weight: 700; }

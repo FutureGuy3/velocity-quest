@@ -31,7 +31,6 @@ const PRECACHE = [
   './js/domain/nutrition.js',
   './js/domain/routineReflect.js',
   './js/domain/overlayViews.js',
-  './js/domain/purge.js',
   './js/ui/dom.js',
   './js/ui/screens/home.js',
   './js/ui/screens/placeholder.js',

@@ -94,9 +94,15 @@ function stamp(obj, { touch = true } = {}) {
   };
 }
 
-/** すべての保存はここを通す */
+/**
+ * すべての保存はここを通す。
+ * _new: 1 は「この端末で番号(id)を振ったセットで、まだ一度もクラウドに送っていない」印(0.84.0。removeSet で使う)。
+ * 付けるのは番号を振るここだけ。画面が持っている古い写しに残った印は信用しない(今の印は、表の中の記録から hook が引き継ぐ)
+ */
 async function put(table, obj) {
-  const rec = stamp(obj);
+  const { _new, ...rest } = obj;
+  const rec = stamp(rest);
+  if (table === 'sets' && !obj.id) rec._new = 1;
   await db[table].put(rec);
   return rec;
 }
@@ -106,6 +112,20 @@ async function remove(table, id) {
   const rec = await db[table].get(id);
   if (!rec) return null;
   return put(table, { ...rec, deleted: true });
+}
+
+/**
+ * セットを消す(0.84.0)。✓ を押しておらず、まだ一度もクラウドに送っていないセットは、削除の印を残さずその場で消す
+ * (どの端末にも伝わっていないので、復活しない)。それ以外は今までどおり論理削除
+ */
+async function removeSet(id) {
+  const gone = await db.transaction('rw', db.sets, async () => {
+    const cur = await db.sets.get(id);
+    if (!cur || cur._new !== 1 || cur.done) return false;
+    await db.sets.delete(id);
+    return true;
+  });
+  return gone ? null : remove('sets', id);
 }
 
 const alive = (r) => r && !r.deleted;
@@ -625,7 +645,7 @@ export async function changeWorkoutItemExercise(workout, itemKey, newExerciseId)
     if (exNew.recordType !== 'time' && exNew.recordType !== 'distance_band' && x.reps != null) p.reps = x.reps;
     return p;
   });
-  for (const x of undone) await remove('sets', x.id);
+  for (const x of undone) await removeSet(x.id);
   const startOrder = undone[0]?.order ?? (mine[mine.length - 1]?.order ?? 0) + 0.001;
   const lastNew = await getLastSets(newExerciseId, { excludeWorkoutId: w.id });
   const items = w.items.slice();
@@ -650,7 +670,7 @@ export async function changeWorkoutItemExercise(workout, itemKey, newExerciseId)
 
 /** 種目を練習から外す(その種目のセットと試技も論理削除) */
 export async function removeWorkoutItem(workout, itemKey) {
-  for (const x of (await listSets(workout.id)).filter((x) => x.itemKey === itemKey)) await remove('sets', x.id);
+  for (const x of (await listSets(workout.id)).filter((x) => x.itemKey === itemKey)) await removeSet(x.id);
   for (const t of (await db.trials.where('workoutId').equals(workout.id).toArray()).filter((t) => alive(t) && t.itemKey === itemKey)) await remove('trials', t.id);
   return put('workouts', { ...workout, items: workout.items.filter((it) => it.key !== itemKey) });
 }
@@ -688,17 +708,17 @@ export async function applyWorkoutToRoutine(workout) {
 export function getWorkout(id) { return getAlive('workouts', id); }
 export function saveWorkout(w) { return put('workouts', w); }
 
-/** 終了。完了にしていないセットは記録に残さない(論理削除) */
+/** 終了。完了にしていないセットは記録に残さない(removeSet) */
 export async function finishWorkout(id) {
   const w = await db.workouts.get(id);
   if (!w) return null;
-  for (const x of await listSets(id)) if (!x.done) await remove('sets', x.id);
+  for (const x of await listSets(id)) if (!x.done) await removeSet(x.id);
   return put('workouts', { ...w, status: 'done', endedAt: w.endedAt || nowIso(), timer: null });
 }
 
 export async function deleteWorkout(id) {
   const sets = await db.sets.where('workoutId').equals(id).toArray();
-  for (const s of sets.filter(alive)) await remove('sets', s.id);
+  for (const s of sets.filter(alive)) await removeSet(s.id);
   const trials = await db.trials.where('workoutId').equals(id).toArray();
   for (const t of trials.filter(alive)) await remove('trials', t.id);
   return remove('workouts', id);
@@ -720,7 +740,7 @@ export async function listSets(workoutId) {
   return rows.filter(alive).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
 export function saveSet(s) { return put('sets', s); }
-export function deleteSet(id) { return remove('sets', id); }
+export function deleteSet(id) { return removeSet(id); }
 
 /** ある種目の、ある日付より前の完了済みセット(新しい日付順) */
 export async function listSetsForExercise(exerciseId, { beforeDate = '￿' } = {}) {
@@ -1632,7 +1652,7 @@ export function schemaVersion() { return db.verno; }
 
 export async function exportAll() {
   const tables = {};
-  for (const t of SYNC_TABLES) tables[t] = (await db[t].toArray()).map(clean); // 論理削除済みも含める(同期と同じ)
+  for (const t of SYNC_TABLES) tables[t] = (t === 'sets' ? await forgetNewSets() : await db[t].toArray()).map(clean); // 論理削除済みも含める(同期と同じ)
   return {
     format: BACKUP_FORMAT,
     schemaVersion: db.verno,
@@ -1650,6 +1670,7 @@ export async function exportAll() {
  * 読み込みは importAll の統合(同じ id は新しい方を残す)で行い、端末のほかのデータは消さない。
  */
 export async function exportSelected({ workoutIds = [], poolSessionIds = [], withDayExtras = true } = {}) {
+  await forgetNewSets();
   const workouts = (await db.workouts.bulkGet(workoutIds)).filter(alive);
   const poolSessions = (await db.poolSessions.bulkGet(poolSessionIds)).filter(alive);
   const ids = new Set(workouts.map((w) => w.id));
@@ -1760,7 +1781,7 @@ function stableJson(v) {
 /** 記録の中身が同じか(版の時刻・端末・同期の印は比べない) */
 function sameContent(a, b) {
   const norm = (o) => {
-    const { updatedAt, deviceId: _d, _dirty, ...rest } = o;
+    const { updatedAt, deviceId: _d, _dirty, _new, ...rest } = o;
     rest.deleted = rest.deleted === true;
     return stableJson(rest);
   };
@@ -1806,8 +1827,8 @@ const REMOTE = '__vqRemote'; // クラウドから受け取った書き込みの
 
 /** 記録から同期の印を外す(書き出し・送信用) */
 function clean(r) {
-  if (!r || !('_dirty' in r)) return r;
-  const { _dirty, ...rest } = r;
+  if (!r || !('_dirty' in r || '_new' in r)) return r;
+  const { _dirty, _new, ...rest } = r;
   return rest;
 }
 
@@ -1818,23 +1839,27 @@ function installDirtyHooks() {
       if (trans[REMOTE]) return undefined;
       const keys = Object.keys(mods);
       if (keys.length === 1 && keys[0] === '_dirty') return undefined;
-      return { _dirty: 1 };
+      // _new は表の中の記録のものを引き継ぐ(書き込む側の値では付けも外しもしない)
+      return obj._new === 1 || '_new' in mods ? { _dirty: 1, _new: obj._new === 1 ? 1 : 0 } : { _dirty: 1 };
     });
   }
 }
 
-/** 送っていない記録(同期の印を外して返す) */
+/** 送っていない記録(同期の印を外して返す)。
+ * セットの _new は、送る前にここで外す(送ったあとに外すと、クラウドに届いた直後に閉じたとき、届いていないと取り違える) */
 export async function listDirtyRows(table) {
-  return (await db[table].filter((r) => r._dirty === 1).toArray()).map(clean);
+  const rows = table === 'sets' ? await forgetNewSets() : await db[table].toArray();
+  return rows.filter((r) => r._dirty === 1).map(clean);
 }
 
-/** すべての表の記録(削除済みと同期の印も含む)。完全に消してよい記録を調べるのに使う(js/domain/purge.js)。読むだけ */
-export async function readAllRaw() {
-  const tables = {};
-  await db.transaction('r', SYNC_TABLES.map((t) => db[t]), async () => {
-    for (const t of SYNC_TABLES) tables[t] = await db[t].toArray();
+/** すべてのセットから「まだ送っていない」の印(_new)を外す。クラウドに送る前と、ファイルに書き出す前に呼ぶ(ほかの端末に渡るため)。
+ * 外してから読むまでの間に新しいセットが入らないよう、読むのも同じ処理の中で行い、その全件を返す */
+async function forgetNewSets() {
+  return db.transaction('rw', db.sets, async (tx) => {
+    tx[REMOTE] = true;
+    await db.sets.filter((r) => r._new === 1).modify({ _new: 0 });
+    return db.sets.toArray();
   });
-  return tables;
 }
 
 export async function countDirty() {

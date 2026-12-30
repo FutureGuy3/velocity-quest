@@ -27,7 +27,6 @@ import * as nu from '../js/domain/nutrition.js';
 import * as vw from '../js/domain/overlayViews.js';
 import * as gd from '../js/domain/guide.js';
 import * as rr from '../js/domain/routineReflect.js';
-import * as pg from '../js/domain/purge.js';
 const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
 const results = [];
@@ -364,34 +363,6 @@ for (const [id, want] of Object.entries({
 }
 eq('ガイド:ほかの記事へのリンク先がある', gd.GUIDE.flatMap((a) => a.blocks || []).filter((b) => b.go).map((b) => gd.findArticle(b.go)?.open.length), [0, 0, 0]);
 eq('ガイド:ない id は null', gd.findArticle('none'), null);
-
-// 削除済みデータの整理(0.83.0)
-{
-  const DAY = 86400000;
-  const now = Date.parse('2027-02-01T00:00:00Z');
-  const ago = (d) => new Date(now - d * DAY).toISOString();
-  const del = (id, days, x = {}) => ({ id, deleted: true, updatedAt: ago(days), ...x });
-  const live = (id, x = {}) => ({ id, deleted: false, updatedAt: ago(90), ...x });
-  const plan = (tables, arrive = {}) => {
-    const arrivedAt = Object.fromEntries(Object.entries(tables).map(([t, rows]) => [t, new Map(rows.filter((r) => r.deleted && arrive[r.id] !== null)
-      .map((r) => [r.id, now - (arrive[r.id] ?? (now - Date.parse(r.updatedAt)) / DAY) * DAY]))]));
-    return pg.planPurge({ tables, arrivedAt, now });
-  };
-  const of = (p, t) => [p.tables[t].purge, p.tables[t].referenced, p.tables[t].waiting, p.tables[t].keep];
-  eq('整理:32日前は消せる、31日ちょうど・10日前は待つ', of(plan({ sets: [del('a', 32), del('b', 31), del('c', 10), live('d')] }), 'sets'), [['a'], [], ['b', 'c'], []]);
-  eq('整理:40日前に削除しても、クラウドに届いたのが5日前なら待つ', of(plan({ sets: [del('a', 40)] }, { a: 5 }), 'sets'), [[], [], ['a'], []]);
-  eq('整理:クラウドに届いた時刻が分からなければ待つ', of(plan({ sets: [del('a', 40)] }, { a: null }), 'sets'), [[], [], ['a'], []]);
-  eq('整理:送っていない削除は待つ', of(plan({ sets: [del('a', 40, { _dirty: 1 })] }), 'sets'), [[], [], ['a'], []]);
-  eq('整理:更新の時刻がなければ待つ', of(plan({ sets: [del('a', 40, { updatedAt: undefined })] }, { a: 40 }), 'sets'), [[], [], ['a'], []]);
-  eq('整理:生きているセットが使う種目は残す', of(plan({ exercises: [del('e1', 90), del('e2', 90)], sets: [live('s', { exerciseId: 'e1' })] }), 'exercises'), [['e2'], ['e1'], [], []]);
-  eq('整理:入れ子の参照(練習の種目の並び)', of(plan({ exercises: [del('e1', 90)], workouts: [live('w', { items: [{ key: 'k', exerciseId: 'e1' }] })] }), 'exercises'), [[], ['e1'], [], []]);
-  eq('整理:設定(推移を見る種目)の参照', of(plan({ exercises: [del('e1', 90)], settings: [live('settings', { trackedExercises: ['e1'] })] }), 'exercises'), [[], ['e1'], [], []]);
-  eq('整理:参照をたどる(練習 → 消したルーティン → 消した種目)', (() => { const p = plan({ exercises: [del('e1', 90)], routines: [del('r', 90, { items: [{ exerciseId: 'e1' }] })], workouts: [live('w', { routineId: 'r' })] }); return [of(p, 'routines'), of(p, 'exercises')]; })(), [[[], ['r'], [], []], [[], ['e1'], [], []]]);
-  eq('整理:消したものどうしの参照だけなら、両方消せる', (() => { const p = plan({ workouts: [del('w', 90)], sets: [del('s', 90, { workoutId: 'w' })] }); return [p.tables.workouts.purge, p.tables.sets.purge]; })(), [['w'], ['s']]);
-  eq('整理:まだ待つ記録が参照しているものは残す', (() => { const p = plan({ poolSessions: [del('p', 90)], swimTimes: [del('t', 5, { sessionId: 'p' })] }); return [of(p, 'poolSessions'), of(p, 'swimTimes')]; })(), [[[], ['p'], [], []], [[], [], ['t'], []]]);
-  eq('整理:最初からある種目と設定は対象外', (() => { const p = plan({ exercises: [del('b', 90, { builtin: true })], settings: [del('settings', 90)] }); return [of(p, 'exercises'), of(p, 'settings')]; })(), [[[], [], [], ['b']], [[], [], [], ['settings']]]);
-  eq('整理:次に日数を満たす日', new Date(plan({ sets: [del('a', 10), del('b', 20), del('c', 40)] }).nextAt).toISOString().slice(0, 10), '2027-02-12');
-}
 
 // 表示
 eq('時計:134秒 = 2:14', c.formatClock(134), '2:14');

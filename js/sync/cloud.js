@@ -235,14 +235,6 @@ export async function pullRows(uid, table, sinceMs, onPage, pageSize = 300) {
   return total;
 }
 
-/** 削除済みの記録がクラウドに届いた時刻 → Map(id → ミリ秒)。読む件数は、削除済みの件数だけ(0件でも1件と数える) */
-export async function readDeletedArrivals(uid, table) {
-  const snap = await getDocs(query(tableRef(uid, table), where('d', '==', true)));
-  const out = new Map();
-  for (const d of snap.docs) { const s = d.data().s; if (s) out.set(d.id, s.toMillis()); }
-  return out;
-}
-
 /** 自分の利用者の情報を書く(管理者の一覧に出す) */
 export async function touchProfile(u, extra = {}) {
   await setDoc(userRef(u.uid), {

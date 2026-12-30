@@ -4,11 +4,10 @@
 // 同期するとき(0.63.0、2026-12-22 依頼者):アプリを起動したとき(30分以上たって戻ったときも起動とみなす)と、設定の「今すぐ同期する」を押したときだけ。
 // 記録は端末に残り、送っていない記録には _dirty の印が付いているので、急に閉じても次の起動で送られる。
 import {
-  getMeta, setMeta, listDirtyRows, markClean, markAllDirty, applyRemoteRows, countDirty, tidySeries, readAllRaw,
+  getMeta, setMeta, listDirtyRows, markClean, markAllDirty, applyRemoteRows, countDirty, tidySeries,
 } from '../db/repo.js';
 import { SYNC_TABLES } from '../db/schema.js';
-import { currentUser, pullRows, pushRows, touchProfile, readDeletedArrivals, ENV } from './cloud.js';
-import { planPurge } from '../domain/purge.js';
+import { currentUser, pullRows, pushRows, touchProfile, ENV } from './cloud.js';
 
 const META_UID = `sync.${ENV}.uid`;          // この端末の記録がつながっているアカウント
 const META_CURSOR = (t) => `sync.${ENV}.cursor.${t}`; // 表ごとの「ここまで受け取った」サーバーの時刻(ミリ秒)
@@ -114,17 +113,4 @@ async function run() {
   state.pending = await countDirty();
   emit({ changed });
   return changed > 0;
-}
-
-/**
- * 削除済みの記録のうち、完全に消せる件数を調べる(0.83.0。数えるだけで、何も消さない)。
- * 参照を見落とさないよう、先に同期を済ませる。同期できなければ例外
- */
-export async function checkPurge() {
-  await syncNow();
-  const user = currentUser();
-  if (!user || state.status !== 'done') throw new Error(state.error || '電波のある場所で、もう一度行ってください');
-  const arrivedAt = {};
-  for (const t of SYNC_TABLES) arrivedAt[t] = await readDeletedArrivals(user.uid, t);
-  return planPurge({ tables: await readAllRaw(), arrivedAt, now: Date.now() });
 }
