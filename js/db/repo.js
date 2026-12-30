@@ -1828,6 +1828,15 @@ export async function listDirtyRows(table) {
   return (await db[table].filter((r) => r._dirty === 1).toArray()).map(clean);
 }
 
+/** すべての表の記録(削除済みと同期の印も含む)。完全に消してよい記録を調べるのに使う(js/domain/purge.js)。読むだけ */
+export async function readAllRaw() {
+  const tables = {};
+  await db.transaction('r', SYNC_TABLES.map((t) => db[t]), async () => {
+    for (const t of SYNC_TABLES) tables[t] = await db[t].toArray();
+  });
+  return tables;
+}
+
 export async function countDirty() {
   let n = 0;
   for (const t of SYNC_TABLES) n += await db[t].filter((r) => r._dirty === 1).count();

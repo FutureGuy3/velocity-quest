@@ -11,7 +11,7 @@ import { back } from '../../router.js';
 import { openGuide } from './guide.js';
 import { accountSection, adminSection } from './account.js';
 import { currentUser } from '../../sync/cloud.js';
-import { syncNow, syncState } from '../../sync/sync.js';
+import { syncNow, syncState, checkPurge } from '../../sync/sync.js';
 
 const ACCENTS = [
   ['#FF6A1A', 'オレンジ'], ['#FFB020', 'イエロー'], ['#3DDC97', 'グリーン'], ['#4DA3FF', 'ブルー'],
@@ -21,6 +21,23 @@ const LABELS = {
   bodyweights: '体重', trials: '試技', goals: '目標', settings: '設定',
   poolSessions: 'スイム', swimTimes: 'タイム', series: 'タイム系統', intakes: '栄養',
 };
+
+/** 「件数を調べる」の結果 */
+function purgeResult({ tables, nextAt }) {
+  const rows = Object.entries(tables).filter(([, r]) => r.deleted);
+  if (!rows.length) return h('p', { class: 'hint' }, '削除済みの記録はありません。');
+  const cols = [['purge', '消せる'], ['referenced', '参照あり'], ['waiting', '待ち'], ['keep', '対象外']];
+  const sum = (k) => rows.reduce((n, [, r]) => n + r[k].length, 0);
+  const line = (name, vals) => h('tr', {}, h('th', { scope: 'row' }, name), vals.map((v) => h('td', {}, String(v))));
+  return h('div', { class: 'card stack' },
+    h('p', {}, '完全に消せる記録 ', h('strong', { class: 'num', style: { fontSize: '24px' } }, String(sum('purge'))), ' 件'),
+    h('table', { class: 'purge-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, ''), cols.map(([, l]) => h('th', { scope: 'col' }, l)))),
+      h('tbody', {}, rows.map(([t, r]) => line(LABELS[t] || t, cols.map(([k]) => r[k].length))),
+        line('合計', cols.map(([k]) => sum(k))))),
+    h('p', { class: 'hint' }, '参照あり:ほかの記録が使っているので残します。待ち:削除か、削除がクラウドに届いてから、まだ30日(と余裕の1日)たっていません。対象外:最初から入っている種目・器具と、設定です。'),
+    nextAt ? h('p', { class: 'hint' }, `次に30日を過ぎるのは ${formatDateShort(localDate(new Date(nextAt)))} です。`) : null);
+}
 
 /**
  * 最新の版を読み込み直す:この配信場所(本番 or テスト版)の Service Worker とキャッシュだけを消して読み込み直す。
@@ -151,6 +168,17 @@ export async function renderSettings() {
     h('button', { type: 'button', class: 'link-btn', onclick: () => openGuide('nutrition') }, '使い方を読む:栄養カードの使い方'),
   ];
 
+  /* ---------- 削除済みデータの整理(0.83.0。今は件数を調べるだけ) ---------- */
+  const purgeOut = h('div', { class: 'stack', 'aria-live': 'polite' });
+  const purgeBtn = h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: async () => {
+    purgeBtn.disabled = true;
+    purgeOut.replaceChildren(h('p', { class: 'hint' }, '同期してから調べています…'));
+    try { purgeOut.replaceChildren(purgeResult(await checkPurge())); } catch (e) {
+      console.warn(e);
+      purgeOut.replaceChildren(h('p', { class: 'hint warn' }, `調べられませんでした。${e?.message || e}`));
+    } finally { purgeBtn.disabled = false; }
+  } }, '件数を調べる');
+
   const adm = adminSection();
   mount(h('div', {},
     h('header', { class: 'topbar' },
@@ -183,6 +211,10 @@ export async function renderSettings() {
       h('button', { class: 'btn btn-light btn-block', onclick: doExport }, '書き出す'),
       h('button', { class: 'btn btn-ghost btn-block', onclick: () => fileInput.click() }, '読み込む'),
       fileInput),
+
+    currentUser() ? section('削除済みデータの整理',
+      h('p', { class: 'hint' }, '削除した記録は、画面に出なくなっても、同期のために削除の印を付けて残してあります。削除から30日を過ぎて、完全に消せるものが何件あるかを調べます。今は調べるだけで、何も消しません。'),
+      purgeBtn, purgeOut) : null,
 
     section('アプリの情報',
       h('div', { class: 'card' },
