@@ -3,6 +3,7 @@
 // 同期(js/sync/sync.js)は _dirty の記録を送り、送り終えたら _dirty: 0 にする。
 import { openDb, SYNC_TABLES, IS_PREVIEW, migrateItem, migrateGoal, migrateBackupTables } from './schema.js';
 import { setEstimate1RM, trialStats, betterBest, bestSet, goalProgress } from '../domain/calc.js';
+import { workoutVolume } from '../domain/gymVolume.js';
 import { DEFAULT_REST_SEC, BAAR, baarPlans } from '../domain/recordTypes.js';
 import {
   normalizeConditions, seriesKey, seriesAutoName, seriesAutoNameV053, SERIES_COLORS, sessionValue, DEFAULT_CONDITIONS, matchesSwimGoal,
@@ -765,6 +766,23 @@ export async function getBestSet(exerciseId, recordType, { excludeWorkoutId = nu
   const bws = await listBodyweights();
   const bwOn = (date) => bodyweightNear(bws, date);
   return bestSet(recordType, sets, (x) => bwOn(x.date));
+}
+
+/**
+ * 終えたジムの練習(スイム前・スイム後も)ごとの総挙上重量と、種目ごとの内訳。古い順(0.85.0)
+ * → [{ workoutId, date, volume, byExercise: Map }]
+ */
+export async function listGymVolumes() {
+  const exMap = await getExerciseMap();
+  const byWorkout = new Map();
+  await db.sets.each((x) => {
+    if (!alive(x) || !x.done) return;
+    if (!byWorkout.has(x.workoutId)) byWorkout.set(x.workoutId, []);
+    byWorkout.get(x.workoutId).push(x);
+  });
+  return (await listWorkouts({ limit: Infinity })).reverse().map((w) => ({
+    workoutId: w.id, date: w.date, ...workoutVolume(byWorkout.get(w.id) || [], (id) => exMap.get(id)?.recordType, w.bodyweight),
+  }));
 }
 
 /**

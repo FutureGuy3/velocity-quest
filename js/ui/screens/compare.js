@@ -5,11 +5,12 @@ import { overlayChart, lineSwatch } from '../components/overlayChart.js';
 import {
   getSettings, saveSettings, listSeries, getSeriesProgress, getSeriesSummary, saveSeries, getExerciseMap,
   seriesUsage, mergeSeries, deleteSeriesWithTimes, listSeriesSessions,
-  listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly, listAllIntakes,
+  listExerciseIdsWithRecords, getExerciseProgress, listTrials, listBodyweights, listGoals, localDate, getSwimWeekly, listAllIntakes, listGymVolumes,
 } from '../../db/repo.js';
 import { fmt, formatSeconds, trialStats, daysBetween } from '../../domain/calc.js';
 import { toShape, toRate, changeOf, conditionsText, SERIES_COLORS, eventKey, eventName, seriesShortName, seriesAutoName, normalizeConditions } from '../../domain/swim.js';
 import { dailyIntakes, weeklyProtein, MIN_WEEK_DAYS } from '../../domain/nutrition.js';
+import { weeklyVolume } from '../../domain/gymVolume.js';
 import { viewOf, sameView, viewName } from '../../domain/overlayViews.js';
 import { openReorder } from '../components/reorder.js';
 import { fmtGoalValue } from '../goalFormat.js';
@@ -30,6 +31,11 @@ const SWIM_WEEK = [
   ['aosec', 'AO の秒数(週ごと)', 'AO(全力)で泳いだ秒数の週の合計', '秒(AO)'],
 ];
 
+/** ジムの総挙上重量(0.85.0)。途中の今週は、急に減ったように見えるので入れない */
+const GYM_NAME = '総挙上重量(週ごと)';
+const GYM_SUB = 'ジムの全種目の「重さ×回数」の週の合計。今週は終わってから出す。練習量なので、多いほど良いとは限らない';
+const gymWeeks = async () => weeklyVolume(await listGymVolumes(), localDate()).filter((w) => !w.current).map(({ date, value }) => ({ date, value }));
+
 const PROTEIN_NAME = 'たんぱく質(週の平均)';
 const PROTEIN_SUB = `1日の量。記録が${MIN_WEEK_DAYS}日以上ある週だけ`;
 
@@ -39,7 +45,7 @@ const G_EVENT = '練習タイム:距離・泳法でまとめる';
 const G_SERIES = '練習タイム:条件ごと';
 const G_EX = '種目';
 
-/** 選べるものの一覧。種目は、指標の「種目のベストの推移」に入れたものだけ(0.65.0 依頼者)。今選んでいる種目は、外したあとも出す */
+/** 選べるものの一覧。種目は、指標の「種目の推移」に入れたものだけ(0.65.0 依頼者)。今選んでいる種目は、外したあとも出す */
 async function candidates(ov) {
   const exMap = await getExerciseMap();
   const out = [];
@@ -73,6 +79,7 @@ async function candidates(ov) {
   for (const [id, name, sub] of SWIM_WEEK) {
     if ((await getSwimWeekly(id)).length) out.push({ type: 'swimweek', id, name, sub, group: 'スイム練習の量(週ごと)' });
   }
+  if ((await gymWeeks()).length) out.push({ type: 'gymweek', id: 'volume', name: GYM_NAME, sub: GYM_SUB, group: 'ジムの練習量(週ごと)' });
   if ((await listBodyweights()).length) out.push({ type: 'bodyweight', id: null, name: '体重', sub: '', group: '体重' });
   // たんぱく質(0.78.0)。1日ごとは上下が大きいので週の平均で。クレアチンは毎日飲むと横ばいの線になるだけなので出さない
   if ((await listAllIntakes()).some((r) => r.kind !== 'creatine')) out.push({ type: 'nutrition', id: 'protein', name: PROTEIN_NAME, sub: PROTEIN_SUB, group: '栄養' });
@@ -122,6 +129,9 @@ async function load(item, rep, color, exMap, seriesMap, goals) {
     const def = SWIM_WEEK.find(([id]) => id === item.id);
     if (!def) return null;
     return { name: def[1], sub: def[2], unit: def[3], better: 'higher', color, dash: 'dash', points: await getSwimWeekly(item.id) };
+  }
+  if (item.type === 'gymweek') {
+    return { name: GYM_NAME, sub: GYM_SUB, unit: 'kg', better: 'higher', color, dash: 'dash', points: await gymWeeks() };
   }
   if (item.type === 'bodyweight') {
     return { name: '体重', sub: '', unit: 'kg', better: 'higher', color, dash: 'dot', points: (await listBodyweights()).map((b) => ({ date: b.date, value: b.kg })) };
@@ -330,7 +340,7 @@ export async function compareSection(rerender, { title = true } = {}) {
     },
     h('span', { class: 'legend-check', 'aria-hidden': 'true' }, visible ? icon('check', 14, 3) : null),
     lineSwatch({ color: d.color, dash: d.dash, step: d.step, pointsOnly: !d.step && (!ov.connect || pts.length < 2) }),
-    h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${['swimweek', 'nutrition'].includes(d.item.type) ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
+    h('span', { class: 'info' }, h('span', { class: 'name' }, d.name), h('span', { class: 'sub' }, [d.sub, d.step ? '' : `${pts.length}${['swimweek', 'gymweek', 'nutrition'].includes(d.item.type) ? '週分' : '回分'}`].filter(Boolean).join(' · '))),
     h('span', { class: 'num delta' }, d.step ? '' : changeText(change, d))));
 
   // 枠(A・B)ごとに:見出し(枠の名前・目盛りの側・選ぶ/外す)と、その線の凡例
@@ -412,7 +422,7 @@ async function chooseItem(ov, slot, save) {
       const head = (g, rows, ul) => {
         if (g !== G_SERIES) {
           return [h('h3', { class: 'month-head' }, g),
-            g === G_EX ? h('p', { class: 'hint pick-hint' }, '指標の「種目のベストの推移」に入れた種目のうち、記録のあるものが出ます。') : null];
+            g === G_EX ? h('p', { class: 'hint pick-hint' }, '指標の「種目の推移」に入れた種目のうち、記録のあるものが出ます。') : null];
         }
         const inside = rows.some((c) => keyOf(c) === cur);
         const ic = h('span', { class: 'fold-icon', 'aria-hidden': 'true' });

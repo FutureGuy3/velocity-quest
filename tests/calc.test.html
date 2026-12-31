@@ -27,6 +27,7 @@ import * as nu from '../js/domain/nutrition.js';
 import * as vw from '../js/domain/overlayViews.js';
 import * as gd from '../js/domain/guide.js';
 import * as rr from '../js/domain/routineReflect.js';
+import * as gv from '../js/domain/gymVolume.js';
 const EX = Object.fromEntries((await (await fetch('../data/exercises.json')).json()).exercises.map((e) => [e.id, e]));
 
 const results = [];
@@ -363,6 +364,24 @@ for (const [id, want] of Object.entries({
 }
 eq('ガイド:ほかの記事へのリンク先がある', gd.GUIDE.flatMap((a) => a.blocks || []).filter((b) => b.go).map((b) => gd.findArticle(b.go)?.open.length), [0, 0, 0]);
 eq('ガイド:ない id は null', gd.findArticle('none'), null);
+
+// 総挙上重量の推移(0.85.0)
+{
+  const rt = (id) => ({ press: 'weight_reps', pull: 'bw_plus', 'back-pullup-weighted': 'bw_plus', plank: 'time' })[id];
+  const S = (exerciseId, weight, reps, x = {}) => ({ exerciseId, weight, reps, done: true, ...x });
+  const sets = [S('press', 100, 10), S('press', 50, 10, { warmup: true }), S('press', 100, 5, { done: false }),
+    { exerciseId: 'back-pullup-weighted', added: 10, reps: 5, done: true }, { exerciseId: 'plank', seconds: 30, done: true },
+    { exerciseId: 'press', sideMode: 'split', left: { weight: 20, reps: 10 }, right: { weight: 20, reps: 8 }, done: true }];
+  const v = gv.workoutVolume(sets, rt, 70);
+  eq('挙上重量:種目ごと(ウォームアップと片側を含み、未完了は除く)', v.byExercise.get('press'), { volume: 1860, sets: 3, reps: 38 });
+  eq('挙上重量:懸垂は体重の92%+加重', v.byExercise.get('back-pullup-weighted').volume, 372);
+  eq('挙上重量:秒数の種目は0', v.byExercise.get('plank').volume, 0);
+  eq('挙上重量:種目の合計が、履歴の総挙上重量と同じ', [v.volume, [...v.byExercise.values()].reduce((n, x) => n + x.volume, 0)], [c.workoutTotals(sets, rt, 70).volume, 2232]);
+  const w = gv.weeklyVolume([{ date: '2026-12-13', volume: 100 }, { date: '2026-12-14', volume: 200 }, { date: '2026-12-20', volume: 50 }, { date: '2026-12-31', volume: 30 }, { date: '2026-12-30', volume: 0 }], '2026-12-31');
+  eq('挙上重量:週ごと(月曜始まり。記録のない週は0、今週に印)', w.map((x) => [x.date, x.value, x.count, x.current]), [['2026-12-07', 100, 1, false], ['2026-12-14', 250, 2, false], ['2026-12-21', 0, 0, false], ['2026-12-28', 30, 1, true]]);
+  eq('挙上重量:週の平均は今週を入れず、0の週は数える', gv.averageWeek(w), 117);
+  eq('挙上重量:記録がなければ空・平均なし', [gv.weeklyVolume([], '2026-12-31'), gv.averageWeek([])], [[], null]);
+}
 
 // 表示
 eq('時計:134秒 = 2:14', c.formatClock(134), '2:14');

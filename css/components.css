@@ -386,7 +386,7 @@ body.overlay-open { overflow: hidden; }
 .detail-set .face { color: var(--text-2); display: inline-flex; }
 
 /* ---- 指標:試技 ---- */
-.trial-card { display: flex; flex-direction: column; gap: 10px; }
+.trial-card, .progress-body { display: flex; flex-direction: column; gap: 10px; }
 .trial-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .trial-head h2 { font-size: 16px; font-weight: 700; }
 .trial-chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }

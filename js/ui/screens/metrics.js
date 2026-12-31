@@ -1,9 +1,9 @@
-// 指標と目標:目標の一覧、選んだ種目のベストの推移、試技(飛び込み水平速度・立ち幅跳び・垂直跳び)
+// 指標と目標:目標の一覧、選んだ種目の推移(ベスト・挙上重量)、総挙上重量、試技(飛び込み水平速度・立ち幅跳び・垂直跳び)
 import { openGuide } from './guide.js';
 import { h, icon, mount, toast } from '../dom.js';
 import {
   listGoals, getGoalBest, localDate, GOAL_METRICS, listExercises, listTrials, listSeries,
-  getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights, listExerciseIdsWithRecords, listAllIntakes,
+  getSettings, saveSettings, getExerciseMap, getExerciseProgress, reorderGoals, listBodyweights, listExerciseIdsWithRecords, listAllIntakes, listGymVolumes,
 } from '../../db/repo.js';
 import { openOverlay } from '../components/overlay.js';
 import { openReorder } from '../components/reorder.js';
@@ -14,6 +14,8 @@ import { formatSet } from '../setFormat.js';
 import { trialStats, fmt, fmtTrial } from '../../domain/calc.js';
 import { formatDateShort, formatDateAuto } from '../dom.js';
 import { nutritionTrend } from '../components/nutritionTrend.js';
+import { volumeTrend } from '../components/volumeTrend.js';
+import { weeklyVolume } from '../../domain/gymVolume.js';
 import { dailyIntakes, nutritionStats } from '../../domain/nutrition.js';
 import { shiftDate } from '../../domain/calc.js';
 import { goalTexts } from '../goalFormat.js';
@@ -25,7 +27,7 @@ import { goalTexts } from '../goalFormat.js';
  */
 const SECTIONS = [
   ['goals', '目標'], ['compare', '推移を重ねて見る'], ['series', 'タイム系統の管理'],
-  ['progress', '種目のベストの推移'], ['bodyweight', '体重'], ['nutrition', '栄養'], ['trials', '試技'],
+  ['progress', '種目の推移'], ['volume', '総挙上重量'], ['bodyweight', '体重'], ['nutrition', '栄養'], ['trials', '試技'],
 ];
 const DEFAULT_FOLDED = ['series']; // タイム系統の管理はふだん使わないので、最初はたたんでおく(前の版と同じ)
 
@@ -64,6 +66,8 @@ export async function renderMetrics() {
   // 栄養の欄は、栄養カードを使っている人か、記録がある人だけに出す(使わない人の画面を変えない)
   const intakes = await listAllIntakes();
   const shown = layout.order.filter((k) => k !== 'nutrition' || settings.nutritionShow || intakes.length);
+
+  const volumes = isOpen('progress') || isOpen('volume') ? await listGymVolumes() : [];
 
   const build = {
     async goals() {
@@ -114,10 +118,10 @@ export async function renderMetrics() {
         renderMetrics();
       }
       return [
-        sectionHead('種目のベストの推移', open ? null : `${tracked.length}種目`, open, toggle('progress'),
+        sectionHead('種目の推移', open ? null : `${tracked.length}種目`, open, toggle('progress'),
           h('div', { class: 'head-actions' },
             h('button', { class: 'link-btn', type: 'button', onclick: addTracked }, '+ 種目を追加'),
-            h('button', { class: 'link-btn', type: 'button', 'aria-label': '種目のベストの推移の使い方', onclick: () => openGuide('metrics-use') }, '使い方'))),
+            h('button', { class: 'link-btn', type: 'button', 'aria-label': '種目の推移の使い方', onclick: () => openGuide('metrics-use') }, '使い方'))),
         open ? h('div', { class: 'stack' },
           // 並べ替え(0.74.0)。見出しは幅が足りないので、一覧の上に置く。推移を重ねて見るの候補も同じ順になる
           tracked.length > 1 ? h('button', { class: 'link-btn', type: 'button', style: { alignSelf: 'flex-end', marginTop: '-10px' }, 'aria-label': '種目の並べ替え', onclick: () => openReorder({
@@ -132,10 +136,20 @@ export async function renderMetrics() {
             },
           }) }, icon('sort', 16), ' 並べ替え') : null,
           tracked.length
-            ? tracked.map((ex, i) => progressCard(ex, progress[i], () => actionSheet({
+            ? tracked.map((ex, i) => progressCard(ex, progress[i], volumeRows(volumes, ex.id), () => actionSheet({
               title: ex.name, actions: [{ label: '推移の一覧から外す', danger: true, onSelect: () => untrack(ex.id) }],
             })))
-            : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '加重懸垂やルーマニアンデッドリフトなど、ベストの推移を見たい種目を「+ 種目を追加」で選んでください。')) : null,
+            : h('p', { class: 'empty', style: { padding: '8px 4px' } }, '加重懸垂やルーマニアンデッドリフトなど、推移を見たい種目を「+ 種目を追加」で選んでください。')) : null,
+      ];
+    },
+    async volume() {
+      const open = isOpen('volume');
+      const weeks = open ? weeklyVolume(volumes, today) : [];
+      return [
+        sectionHead('総挙上重量', open ? null : '週ごと', open, toggle('volume'),
+          h('button', { class: 'link-btn', type: 'button', 'aria-label': '総挙上重量の使い方', onclick: () => openGuide('metrics-use') }, '使い方')),
+        open ? h('div', { class: 'stack' }, weeks.length ? volumeTrend({ weeks, today })
+          : h('p', { class: 'empty', style: { padding: '8px 4px' } }, 'まだ記録がありません。ジムのトレーニングを終えると、週ごとの合計が出ます。')) : null,
       ];
     },
     async bodyweight() {
@@ -224,7 +238,7 @@ async function openTrackedPicker(current, exMap) {
       } }, '完了');
       function draw() {
         body.replaceChildren(...[
-          h('p', { class: 'hint' }, 'チェックを入れた種目のベストの推移を出します。チェックを外すと推移から外れます(記録は消えません)。'),
+          h('p', { class: 'hint' }, 'チェックを入れた種目の推移を出します。チェックを外すと推移から外れます(記録は消えません)。'),
           TRACK_PRESETS.map((g) => group(g.title, g.ids.filter((id) => exMap.has(id)))),
           group('そのほか', extra),
           h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: () => openPicker({
@@ -318,7 +332,7 @@ function trialSection(ex, records) {
     h('a', { class: 'btn btn-ghost btn-block', href: `#/trial/new?ex=${encodeURIComponent(ex.id)}` }, '+ 記録する'));
 }
 
-/* ---------- 種目のベストの推移 ---------- */
+/* ---------- 種目の推移 ---------- */
 
 const SCORE = {
   weight_reps: { label: '推定1RM', unit: 'kg', digits: 1 },
@@ -332,18 +346,64 @@ const SCORE = {
   distance_band: { label: '最長', unit: 'm', digits: 1 },
 };
 
-function progressCard(ex, rows, onMenu) {
+/** その種目の1回ごとの挙上重量(古い順)。数えられない種目(秒数の種目など)は空 */
+function volumeRows(volumes, id) {
+  return volumes.map((v) => ({ date: v.date, workoutId: v.workoutId, ...v.byExercise.get(id) })).filter((r) => r.volume > 0);
+}
+
+const volumeView = new Set(); // 「挙上重量」を出している種目(アプリを開いている間だけ覚える)
+
+/** 種目のカード。挙上重量を数えられる種目には「ベスト/挙上重量」の切り替えを付ける(0.85.0) */
+function progressCard(ex, rows, vols, onMenu) {
+  const box = h('div', { class: 'progress-body' });
+  const draw = () => {
+    const vol = vols.length > 0 && volumeView.has(ex.id);
+    box.replaceChildren(...[
+      vols.length ? h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': `${ex.name}の表示` }, [[false, 'ベスト'], [true, '挙上重量']].map(([v, l]) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(vol === v), onclick: () => { if (v) volumeView.add(ex.id); else volumeView.delete(ex.id); draw(); },
+      }, l))) : null,
+      vol ? volumeBody(ex, vols) : bestBody(ex, rows)].flat(Infinity).filter(Boolean));
+  };
+  draw();
+  return h('section', { class: 'card trial-card', 'aria-label': `${ex.name}の推移` },
+    h('div', { class: 'trial-head' },
+      h('h2', {}, ex.name),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${ex.name}のメニュー`, onclick: onMenu }, icon('more'))),
+    box);
+}
+
+const VOLUME = { unit: 'kg', digits: 0 };
+
+function volumeBody(ex, rows) {
+  const f = (v) => `${fmt(v, 0)}kg`;
+  const last = rows[rows.length - 1];
+  const prev = rows[rows.length - 2];
+  const most = rows.reduce((b, r) => (!b || r.volume > b.volume ? r : b), null);
+  return [
+    h('div', { class: 'calc-box' },
+      h('div', { class: 'cb' }, h('span', { class: 'k' }, '最新(重さ×回数の合計)'), h('span', { class: 'num big' }, f(last.volume)),
+        h('span', { class: 'k' }, `${formatDateShort(last.date)} · ${last.sets}セット · ${last.reps}回${prev ? ` · 前回から ${signed(last.volume - prev.volume, VOLUME)}` : ''}`)),
+      h('div', { class: 'cb' }, h('span', { class: 'k' }, '最多'), h('span', { class: 'num' }, f(most.volume)),
+        h('span', { class: 'k' }, formatDateShort(most.date)))),
+    rows.length > 1 ? sparkline(rows.map((r) => ({ score: r.volume })), '挙上重量') : null,
+    pastList(`volume:${ex.id}`, rows.slice().reverse().map((r, i) => {
+      const p = rows[rows.length - 1 - i - 1];
+      return h('a', { href: `#/history/${r.workoutId}` },
+        h('span', {}, formatDateAuto(r.date)),
+        h('span', { class: 'num' }, `${r.sets}セット · ${r.reps}回 → ${f(r.volume)}${p ? `(${signed(r.volume - p.volume, VOLUME)})` : ''}`));
+    })),
+    h('p', { class: 'hint' }, '練習量の目安です。ウォームアップも含みます。重い重さに進む時期は、減るのが普通です。'),
+  ];
+}
+
+function bestBody(ex, rows) {
   const sc = SCORE[ex.recordType] || { label: 'ベスト', unit: '', digits: 1 };
   const f = (v) => (v == null ? '—' : `${fmt(v, sc.digits)}${sc.unit}`);
   const best = rows.reduce((b, r) => (!b || r.score > b.score ? r : b), null);
   const last = rows[rows.length - 1];
   const first = rows[0];
   const recent = rows.slice().reverse(); // 新しい順にすべて(ふだんは5回まで出し、残りは「すべて見る」)
-  return h('section', { class: 'card trial-card', 'aria-label': `${ex.name}の推移` },
-    h('div', { class: 'trial-head' },
-      h('h2', {}, ex.name),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${ex.name}のメニュー`, onclick: onMenu }, icon('more'))),
-    rows.length ? [
+  return rows.length ? [
       h('div', { class: 'calc-box' },
         h('div', { class: 'cb' }, h('span', { class: 'k' }, `ベスト(${sc.label})`), h('span', { class: 'num big' }, f(best.score)),
           h('span', { class: 'k' }, `${formatDateShort(best.date)} · ${formatSet(ex.recordType, best.set)}`)),
@@ -356,7 +416,7 @@ function progressCard(ex, rows, onMenu) {
           h('span', {}, formatDateAuto(r.date), r === best ? h('span', { class: 'tag-mini accent', style: { marginLeft: '6px' } }, 'ベスト') : null),
           h('span', { class: 'num' }, `${formatSet(ex.recordType, r.set)} → ${f(r.score)}${prev ? `(${signed(r.score - prev.score, sc)})` : ''}`));
       })),
-    ] : h('p', { class: 'hint' }, 'まだ記録がありません。トレーニングで完了したセットから出します。'));
+    ] : h('p', { class: 'hint' }, 'まだ記録がありません。トレーニングで完了したセットから出します。');
 }
 
 function signed(d, sc) {
@@ -366,7 +426,7 @@ function signed(d, sc) {
 }
 
 /** 練習ごとのベストを結んだ小さな折れ線(複数の指標を重ねるグラフは段階2) */
-function sparkline(rows) {
+function sparkline(rows, what = 'ベスト') {
   const W = 320, H = 64, P = 6;
   const pts = rows; // 全期間(0.58.0。前は直近20回だけだった)
   const vals = pts.map((r) => r.score);
@@ -377,7 +437,7 @@ function sparkline(rows) {
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('class', 'sparkline');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `${pts.length}回分のベストの推移`);
+  svg.setAttribute('aria-label', `${pts.length}回分の${what}の推移`);
   svg.innerHTML = `<polyline points="${xy.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`
     + (pts.length <= 40 ? xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="var(--accent)"/>`).join('') : ''); // 点が多いと潰れるので線だけ
   return svg;
