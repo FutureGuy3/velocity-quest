@@ -2,9 +2,11 @@
 // 1回の同期 = 表ごとに「受け取る(前回より後にクラウドに届いた記録)」→「送る(_dirty の記録)」。
 // 同じ記録は updatedAt が新しい方を残す。削除は deleted: true の記録として伝わる。
 // 同期するとき(0.63.0、2026-12-22 依頼者):アプリを起動したとき(30分以上たって戻ったときも起動とみなす)と、設定の「今すぐ同期する」を押したときだけ。
+// ジムの記録中・スイム練習の記録中は、自動の同期をしない(0.84.1、依頼者。設定のボタンはいつでも使える)。
 // 記録は端末に残り、送っていない記録には _dirty の印が付いているので、急に閉じても次の起動で送られる。
 import {
   getMeta, setMeta, listDirtyRows, markClean, markAllDirty, applyRemoteRows, countDirty, tidySeries,
+  getActiveWorkout, getActivePoolSession,
 } from '../db/repo.js';
 import { SYNC_TABLES } from '../db/schema.js';
 import { currentUser, pullRows, pushRows, touchProfile, ENV } from './cloud.js';
@@ -18,6 +20,8 @@ const OVERLAP_MS = 60 * 1000;                // 受け取りは1分さかのぼ�
 // これがないと、まとめて届いた記録(初回の送信・上書きなど)を、同期のたびに全部読み直して1日の上限に達する(0.62.0 まで)
 const SETTLE_MS = 10 * 60 * 1000;
 const RESUME_MS = 30 * 60 * 1000;            // これ以上たって戻ったら、起動と同じに扱う
+
+const RECORDING_MAX_MS = 12 * 60 * 60 * 1000; // 始めてから12時間を過ぎた記録は、終了の押し忘れとみなして同期を止めない
 
 let enabled = false;
 let running = null;
@@ -39,11 +43,24 @@ export async function startSync() {
   enabled = true;
   state.lastAt = (await getMeta(META_LAST)) || null;
   // 起動のときに電波がなかったら、つながったときに行う
-  window.addEventListener('online', () => { if (state.status === 'offline') syncNow(); });
+  window.addEventListener('online', () => { if (state.status === 'offline') autoSync(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - lastTryAt >= RESUME_MS) syncNow();
+    if (document.visibilityState === 'visible' && Date.now() - lastTryAt >= RESUME_MS) autoSync();
   });
-  syncNow();
+  autoSync();
+}
+
+/** 記録中(ジム・スイム練習)か */
+async function isRecording() {
+  const rows = [await getActiveWorkout({ includeSwimParts: true }), await getActivePoolSession()];
+  return rows.some((r) => r && Date.now() - Date.parse(r.startedAt) < RECORDING_MAX_MS);
+}
+
+/** 自動の同期(起動・戻ったとき・電波が戻ったとき)。記録中はしない。終えたあと、次に開いたときか戻ったときに行う */
+async function autoSync() {
+  // まだ一度もつないでいない端末は、記録中でも先につなぐ
+  if ((await linkedUid()) && await isRecording()) return;
+  await syncNow();
 }
 
 export function stopSync() { enabled = false; }
